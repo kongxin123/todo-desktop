@@ -1,0 +1,19 @@
+# Build output
+/bin/
+*.exe
+
+# Local task data, SQLite sidecars, and legacy data
+data/
+data.json
+*.sqlite*
+*.db
+*.db-*
+*.db.*
+.todo-*.tmp
+
+# Local secrets and editor settings
+.env
+.env.*
+*.key
+*.pem
+/.claude/settings.local.json

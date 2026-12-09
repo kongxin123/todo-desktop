@@ -1,0 +1,231 @@
+package tasks
+
+import (
+	"database/sql"
+	_ "embed"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"net/url"
+	"os"
+	"path/filepath"
+	"strings"
+
+	_ "modernc.org/sqlite"
+)
+
+const (
+	DatabaseName  = "tasks.sqlite3"
+	LegacyName    = "data.json"
+	applicationID = 0x54434c44
+	schemaVersion = 4
+)
+
+//go:embed schema.sql
+var schemaV1 string
+
+//go:embed schema_subtasks.sql
+var schemaSubtasks string
+
+//go:embed schema_schedule.sql
+var schemaSchedule string
+
+//go:embed schema_blank_double_click.sql
+var schemaBlankDoubleClick string
+
+// Store is owned by the desktop UI thread. The in-memory snapshot is published
+// only after the SQLite transaction commits.
+type Store struct {
+	db       *sql.DB
+	state    State
+	revision int64
+}
+
+// Open initializes an empty database from the old JSON next to it, or from
+// fallbackJSON (the former default location). It never changes a JSON file.
+func Open(path, fallbackJSON string) (*Store, error) {
+	abs, err := filepath.Abs(path)
+	if err != nil {
+		return nil, err
+	}
+	store, err := openSQLite(abs, fallbackJSON)
+	if err != nil {
+		return nil, fmt.Errorf("无法打开 SQLite 数据（请确认数据目录可写）：%w", err)
+	}
+	return store, nil
+}
+
+func openSQLite(path, fallbackJSON string) (*Store, error) {
+	initial := func() (State, error) {
+		return importJSON(filepath.Join(filepath.Dir(path), LegacyName), fallbackJSON)
+	}
+	var seed *State
+	if info, err := os.Stat(path); errors.Is(err, os.ErrNotExist) || err == nil && info.Size() == 0 {
+		// Read and validate first, so a bad legacy file does not even create a
+		// new database. Recheck the schema inside the transaction below.
+		state, err := initial()
+		if err != nil {
+			return nil, err
+		}
+		seed = &state
+	} else if err != nil {
+		return nil, err
+	}
+	if err := os.MkdirAll(filepath.Dir(path), 0700); err != nil {
+		return nil, err
+	}
+	// Use an escaped file URI so spaces, non-ASCII and '#' in a portable
+	// program path are interpreted as part of the filename, not URI syntax.
+	name := filepath.ToSlash(path)
+	if !strings.HasPrefix(name, "/") {
+		name = "/" + name
+	}
+	query := url.Values{"_pragma": {"busy_timeout(1500)", "foreign_keys(ON)", "trusted_schema(OFF)"}, "_txlock": {"immediate"}}
+	dsn := (&url.URL{Scheme: "file", Path: name, RawQuery: query.Encode()}).String()
+	db, err := sql.Open("sqlite", dsn)
+	if err != nil {
+		return nil, err
+	}
+	db.SetMaxOpenConns(1)
+	s, err := openSnapshot(db, seed, initial)
+	if err != nil {
+		db.Close()
+		return nil, err
+	}
+	return s, nil
+}
+
+func openSnapshot(db *sql.DB, seed *State, initial func() (State, error)) (*Store, error) {
+	tx, err := db.Begin()
+	if err != nil {
+		return nil, err
+	}
+	defer tx.Rollback()
+	var id, version int
+	if err = tx.QueryRow("PRAGMA application_id").Scan(&id); err != nil {
+		return nil, err
+	}
+	if err = tx.QueryRow("PRAGMA user_version").Scan(&version); err != nil {
+		return nil, err
+	}
+	s := &Store{db: db}
+	switch {
+	case id == applicationID && version >= 1 && version <= schemaVersion:
+		// Schema changes commit only after the upgraded snapshot validates.
+		if version < 2 {
+			if _, err = tx.Exec(schemaSubtasks); err != nil {
+				return nil, fmt.Errorf("无法升级子任务数据：%w", err)
+			}
+		}
+		if version < 3 {
+			if _, err = tx.Exec(schemaSchedule); err != nil {
+				return nil, fmt.Errorf("无法升级周期日程设置：%w", err)
+			}
+		}
+		if version < 4 {
+			if _, err = tx.Exec(schemaBlankDoubleClick); err != nil {
+				return nil, fmt.Errorf("无法升级列表鼠标设置：%w", err)
+			}
+		}
+		s.state, s.revision, err = readSnapshot(tx)
+		if err != nil {
+			return nil, err
+		}
+		if err = s.state.validate(); err != nil {
+			return nil, fmt.Errorf("数据库内容无效，原数据未改动：%w", err)
+		}
+	case id == 0 && version == 0:
+		var count int
+		if err = tx.QueryRow("SELECT count(*) FROM sqlite_schema").Scan(&count); err != nil {
+			return nil, err
+		}
+		if count != 0 {
+			return nil, errors.New("这不是任务日程数据库，未修改原文件")
+		}
+		if seed == nil {
+			state, err := initial()
+			if err != nil {
+				return nil, err
+			}
+			seed = &state
+		}
+		s.state = *seed
+		if _, err = tx.Exec(schemaV1 + "\n" + schemaSubtasks + "\n" + schemaSchedule + "\n" + schemaBlankDoubleClick); err != nil {
+			return nil, err
+		}
+		if err = writeSnapshot(tx, State{}, s.state, 0); err != nil {
+			return nil, err
+		}
+	default:
+		return nil, errors.New("无法识别此数据库或数据库版本不受支持，未修改原文件")
+	}
+	if err = tx.Commit(); err != nil {
+		return nil, err
+	}
+	return s, nil
+}
+
+func importJSON(paths ...string) (State, error) {
+	for _, path := range paths {
+		if path == "" {
+			continue
+		}
+		data, err := os.ReadFile(path)
+		if errors.Is(err, os.ErrNotExist) {
+			continue
+		}
+		if err != nil {
+			return State{}, fmt.Errorf("无法读取旧数据：%w", err)
+		}
+		// Older JSON may not include the right-click or schedule display settings.
+		state := State{Settings: Settings{RightClick: EditTask, ScheduleDays: DefaultScheduleDays}}
+		if json.Unmarshal(data, &state) != nil {
+			return State{}, fmt.Errorf("旧数据不是有效的 JSON 文件，原文件未改动：%s", path)
+		}
+		if err = state.validate(); err != nil {
+			return State{}, fmt.Errorf("旧数据内容无效，原文件未改动：%w", err)
+		}
+		return state, nil
+	}
+	return DefaultState(), nil
+}
+
+func (s *Store) Close() error    { return s.db.Close() }
+func (s *Store) Snapshot() State { return s.state.clone() }
+
+func (s *Store) Update(change func(*State) error) error {
+	next := s.state.clone()
+	if err := change(&next); err != nil {
+		return err
+	}
+	if err := next.validate(); err != nil {
+		return err
+	}
+	err := s.save(next)
+	if err != nil {
+		return fmt.Errorf("保存 SQLite 数据失败：%w", err)
+	}
+	s.state, s.revision = next, s.revision+1
+	return nil
+}
+
+func (s *Store) save(next State) error {
+	tx, err := s.db.Begin()
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback()
+	// A process with a stale snapshot must not overwrite newer rows, even
+	// if two launches reached the same file through different Windows paths.
+	var revision int64
+	if err = tx.QueryRow("SELECT revision FROM settings WHERE id = 1").Scan(&revision); err != nil {
+		return err
+	}
+	if revision != s.revision {
+		return errors.New("数据库已在其他窗口中改动，请退出后重新打开")
+	}
+	if err = writeSnapshot(tx, s.state, next, s.revision+1); err != nil {
+		return err
+	}
+	return tx.Commit()
+}

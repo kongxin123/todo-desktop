@@ -1,0 +1,628 @@
+package winui
+
+import (
+	"errors"
+	"strconv"
+	"time"
+
+	ui "todo-desktop/internal/imgui"
+	"todo-desktop/internal/tasks"
+)
+
+const (
+	frameTimer        = 2 // independent of the 1s reminder timer
+	wmShowWindow      = 0x0018
+	wmEnterSizeMove   = 0x0231
+	wmExitSizeMove    = 0x0232
+	frameChanged      = 0x0037 // FRAMECHANGED | NOACTIVATE | NOZORDER | NOMOVE | NOSIZE
+	firstClickTimerID = 100
+)
+
+var pValidate = user.NewProc("ValidateRect")
+
+type imguiView struct {
+	a              *app
+	main           imguiWindow
+	alert          *imguiWindow
+	alertAt        time.Time
+	frameErr       error
+	board          imguiBoard
+	mode           imguiBoardMode
+	scheduleStart  tasks.Day
+	scheduleReveal tasks.Day // Keep an explicitly chosen date visible in a wide grid.
+	filter         tasks.Filter
+	selected       tasks.Ref
+	revision       uint64
+	footer         string
+
+	modals       []imguiModal
+	modalID      uint64
+	modalSeen    uint64
+	after        []func()
+	clickID      uintptr
+	clickSeq     uintptr
+	clickAction  func()
+	clickRef     tasks.Ref
+	doubleRef    tasks.Ref // second press of a double-click, not yet released
+	blankClick   string    // column with a pending blank-area single click
+	blankDouble  string    // same column required on the second release
+	dragTask     tasks.Ref
+	dragCategory string
+
+	testModal  uint64
+	testResult string
+}
+
+type imguiModal struct {
+	id    uint64
+	title string
+	size  ui.Vec
+	draw  func()
+}
+
+// Each visible surface has its own ImGui context. The reminder's HWND and
+// render target are independent of the (possibly hidden) main window.
+type imguiWindow struct {
+	h        hwnd
+	view     *imguiView
+	chrome   windowChrome
+	surface  *ui.Surface
+	draw     func()
+	interval uintptr
+	painting bool
+}
+
+func (v *imguiView) setup() error {
+	v.clickSeq = firstClickTimerID
+	return v.main.init(v, v.a.h, true, v.drawDesktop)
+}
+
+func (w *imguiWindow) init(v *imguiView, h hwnd, main bool, draw func()) error {
+	w.h, w.view, w.draw = h, v, draw
+	w.chrome = windowChrome{a: v.a, h: h, resizable: main}
+	if main {
+		x, _, _ := pMetrics.Call(32) // SM_CXSIZEFRAME
+		y, _, _ := pMetrics.Call(33) // SM_CYSIZEFRAME
+		padding, _, _ := pMetrics.Call(92)
+		w.chrome.edgeX, w.chrome.edgeY = int32(x+padding), int32(y+padding)
+		w.chrome.captionTargets = 3
+	}
+	var err error
+	if w.surface, err = ui.New(uintptr(h), v.a.dpi); err != nil {
+		return err
+	}
+	if main {
+		windowProcs[h] = v.message
+	} else {
+		windowProcs[h] = w.message
+	}
+	if ok, _, err := pSetWindowPos.Call(uintptr(h), 0, 0, 0, 0, 0, frameChanged); ok == 0 {
+		return err
+	}
+	return nil
+}
+
+func (w *imguiWindow) dispose() {
+	if w.interval != 0 {
+		pKillTimer.Call(uintptr(w.h), frameTimer)
+		w.interval = 0
+	}
+	w.surface.Close()
+	w.surface = nil
+}
+
+func (w *imguiWindow) scheduleFrames() {
+	interval := uintptr(0)
+	if visible(w.h) && !minimized(w.h) {
+		interval = 16
+		if !focused(w.h) {
+			interval = 80
+		}
+	}
+	if w.interval == interval {
+		return
+	}
+	pKillTimer.Call(uintptr(w.h), frameTimer)
+	w.interval = 0
+	if interval != 0 {
+		if r, _, _ := pSetTimer.Call(uintptr(w.h), frameTimer, interval, 0); r != 0 {
+			w.interval = interval
+		}
+		invalidatePaint(w.h)
+	}
+}
+
+func (w *imguiWindow) paint() {
+	pValidate.Call(uintptr(w.h), 0)
+	if w.painting || w.surface == nil || w.view.frameErr != nil {
+		return
+	}
+	w.painting = true
+	err := w.surface.Render(func() {
+		ui.Root()
+		w.draw()
+		ui.EndRoot()
+	})
+	w.painting = false
+	v := w.view
+	if err != nil {
+		v.frameErr = err
+		pPostQuit.Call(1)
+		return
+	}
+	// Native window changes can send messages synchronously. Do them only
+	// after submitting the current ImGui frame and releasing its context.
+	pending := v.after
+	v.after = nil
+	for _, f := range pending {
+		f()
+	}
+}
+
+func (w *imguiWindow) message(m uint32, wp, lp uintptr) (uintptr, bool) {
+	if w.surface != nil {
+		if result, handled := w.surface.Message(m, wp, lp); handled {
+			return result, true
+		}
+	}
+	switch m {
+	case wmNCCalcSize, wmNCHitTest, wmEraseBackground:
+		return w.chrome.message(m, wp, lp)
+	case wmPaint:
+		w.paint()
+		return 0, true
+	case wmTimer:
+		if wp == frameTimer {
+			invalidatePaint(w.h)
+			return 0, true
+		}
+	case wmSize, wmSetFocus, wmKillFocus, wmEnterSizeMove, wmExitSizeMove:
+		w.scheduleFrames()
+	case wmShowWindow:
+		// During WM_SHOWWINDOW the visible flag may not have changed yet.
+		// WM_WINDOWPOSCHANGED (before the next paint) also updates the timer.
+		if wp == 0 && w.interval != 0 {
+			pKillTimer.Call(uintptr(w.h), frameTimer)
+			w.interval = 0
+		}
+	case 0x0047: // WM_WINDOWPOSCHANGED
+		w.scheduleFrames()
+	case wmClose:
+		// Forced reminder: no close/minimize action before acknowledgement.
+		return 0, true
+	case wmDestroy:
+		w.dispose()
+		return 0, true
+	case wmMouseMove, wmMouseLeave, wmKeyDown, wmKeyUp,
+		0x0102, 0x0106, // WM_CHAR, WM_SYSCHAR
+		0x010d, 0x010e, 0x010f, // IME start, end, composition
+		0x0201, wmLButtonUp, 0x0204, wmRButtonUp, 0x020a, 0x020e:
+		if visible(w.h) && !minimized(w.h) {
+			invalidatePaint(w.h)
+		}
+	}
+	return 0, false
+}
+
+func (v *imguiView) message(m uint32, w, l uintptr) (uintptr, bool) {
+	a := v.a
+	switch m {
+	case a.tray.taskbarCreated:
+		if m != 0 {
+			a.tray.added, a.tray.version4 = false, false
+			a.restoreTray()
+			return 0, true
+		}
+	case wmTrayIcon:
+		a.trayCallback(w, l)
+		return 0, true
+	case wmActivateInstance:
+		a.activate()
+		return 0, true
+	case wmGetMinMax:
+		if l != 0 {
+			info := readNative[minMaxInfo](l)
+			area := workArea(a.h)
+			info.MinTrack.X, info.MinTrack.Y = int32(min(a.px(930), area.width())), int32(min(a.px(565), area.height()))
+			writeNative(l, &info)
+		}
+		return 0, true
+	case wmTimer:
+		switch w {
+		case clockTimer:
+			a.tick(time.Now())
+			return 0, true
+		case v.clickID:
+			if w != 0 {
+				action := v.clickAction
+				v.cancelClick()
+				if a.canClose() && visible(a.h) && !minimized(a.h) {
+					action()
+				}
+				return 0, true
+			}
+		}
+	case wmKillFocus:
+		if v.blankClick != "" {
+			v.cancelClick()
+		}
+		v.blankDouble = ""
+	case wmClose:
+		if !a.canClose() {
+			return 0, true
+		}
+		if a.addTray() {
+			v.cancelClick()
+			show(a.h, false)
+			return 0, true
+		}
+		return 0, false // OS destroys the window when the tray isn't usable.
+	case wmDestroy:
+		v.cancelClick()
+		v.main.dispose()
+		a.removeTray()
+		pPostQuit.Call(0)
+		return 0, true
+	}
+	return v.main.message(m, w, l)
+}
+
+func (v *imguiView) onFrame(action func()) { v.after = append(v.after, action) }
+
+func (v *imguiView) drawDesktop() {
+	if count := ui.LeftPressCount(); count != 0 {
+		v.blankDouble = ""
+		if column := v.blankClick; column != "" {
+			// A new press supersedes the pending blank-area click. A double-click
+			// will open the editor only when that press ends in the same column.
+			v.cancelClick()
+			if count == 2 {
+				v.blankDouble = column
+			}
+		}
+	}
+	if (v.dragTask.TaskID != "" || v.dragCategory != "") && !ui.DragActive() {
+		v.dragTask = tasks.Ref{}
+		v.dragCategory = ""
+	}
+	bounds := ui.Available()
+	v.drawTitle(bounds.X)
+	p := ui.Vec{X: epPagePadding, Y: epChromeHeight}
+	width, height := max(1, bounds.X-2*p.X), max(1, bounds.Y-p.Y-36)
+	sideWidth, gap := min(116, width/3), min(20, width/8)
+	ui.Place(p)
+	if ui.Child("app-sidebar", ui.Vec{X: sideWidth, Y: height}, ui.ChildNoScroll) {
+		v.drawSidebar()
+	}
+	ui.EndChild()
+
+	divider := p.X + sideWidth + gap/2
+	ui.Rule(ui.Vec{X: divider, Y: p.Y}, ui.Vec{X: divider, Y: p.Y + height}, epBorderLighter)
+	ui.Place(ui.Vec{X: p.X + sideWidth + gap, Y: p.Y})
+	if ui.Child("app-body", ui.Vec{X: max(1, width-sideWidth-gap), Y: height}, ui.ChildNoScroll) {
+		v.drawMain()
+	}
+	ui.EndChild()
+	line := bounds.Y - 32
+	ui.Rule(ui.Vec{X: 20, Y: line}, ui.Vec{X: bounds.X - 20, Y: line}, epBorderLighter)
+	ui.TextAt(ui.Vec{X: 20, Y: line}, ui.Vec{X: bounds.X - 20, Y: bounds.Y}, v.footer, epTextSecondary, 12, 0)
+	v.drawModal()
+}
+
+func (v *imguiView) drawTitle(width float32) {
+	const size = epChromeButton
+	h := v.a.h
+	maximized := v.main.chrome.maximized()
+	ui.TextAt(ui.Vec{X: epChromePadding}, ui.Vec{X: width - 3*size, Y: epChromeHeight}, "任务日程", epTextPrimary, epTitleSize, 0)
+	labels := [3]string{"关闭到托盘", "最大化", "最小化"}
+	if maximized {
+		labels[1] = "还原"
+	}
+	for i, label := range labels {
+		p := ui.Vec{X: width - float32((i+1)*size)}
+		ui.Place(p)
+		hit := ui.Hit(label, ui.Vec{X: size, Y: size})
+		if hit.Hovered || hit.Active {
+			color := uint32(epPrimaryLight9)
+			if hit.Active {
+				color = epPrimaryLight8
+			}
+			ui.Box(p, ui.Vec{X: p.X + size, Y: size}, color, ui.NoColor, epRadius)
+		}
+		drawCaptionIcon(ui.Vec{X: p.X + size/2, Y: size / 2}, i, maximized, hit.Hovered || hit.Focused)
+		ui.Tip(label)
+		if !hit.Pressed {
+			continue
+		}
+		v.onFrame(func() {
+			switch i {
+			case frameClose:
+				send(h, wmClose, 0, 0)
+			case frameMinimize:
+				v.cancelClick()
+				send(h, wmSysCommand, scMinimize, 0)
+			case frameMaximize:
+				command := uintptr(scMaximize)
+				if maximized {
+					command = scRestore
+				}
+				send(h, wmSysCommand, command, 0)
+			}
+		})
+	}
+}
+
+// Element Plus Close, Minus and FullScreen icon paths, at a 16px scale.
+func drawCaptionIcon(at ui.Vec, icon int, maximized, hot bool) {
+	rgb := uint32(epTextSecondary)
+	if hot {
+		rgb = epPrimary
+	}
+	stroke := func(x, y, endX, endY float32) {
+		ui.Rule(ui.Vec{X: at.X + x, Y: at.Y + y}, ui.Vec{X: at.X + endX, Y: at.Y + endY}, rgb)
+	}
+	switch {
+	case icon == frameClose:
+		stroke(-5, -5, 5, 5)
+		stroke(5, -5, -5, 5)
+	case icon == frameMinimize:
+		stroke(-6, 0, 6, 0)
+	case maximized:
+		stroke(-2, -4, -2, -6)
+		stroke(-2, -6, 6, -6)
+		stroke(6, -6, 6, 2)
+		stroke(6, 2, 4, 2)
+		ui.Box(ui.Vec{X: at.X - 5, Y: at.Y - 3}, ui.Vec{X: at.X + 3, Y: at.Y + 5}, ui.NoColor, rgb, 0)
+	default:
+		for _, x := range []float32{-1, 1} {
+			for _, y := range []float32{-1, 1} {
+				stroke(x*6, y*2, x*6, y*6)
+				stroke(x*6, y*6, x*2, y*6)
+			}
+		}
+	}
+}
+
+func (v *imguiView) open(title string, size ui.Vec, draw func()) {
+	v.cancelClick()
+	v.modalID++
+	v.modals = append(v.modals, imguiModal{v.modalID, title, size, draw})
+	invalidatePaint(v.a.h)
+}
+
+func (v *imguiView) close() {
+	if n := len(v.modals); n != 0 {
+		v.modals[n-1] = imguiModal{}
+		v.modals = v.modals[:n-1]
+	}
+}
+
+func (v *imguiView) drawModal() {
+	if len(v.modals) == 0 {
+		return
+	}
+	m := v.modals[len(v.modals)-1]
+	if !ui.Modal("##application-dialog", m.size) {
+		return
+	}
+	if v.modalSeen != m.id {
+		ui.ClearActive()
+		v.modalSeen = m.id
+	}
+	ui.PushID(strconv.FormatUint(m.id, 10))
+	p, width := ui.Cursor(), ui.Available().X
+	ui.TextAt(p, ui.Vec{X: p.X + width - 34, Y: p.Y + 32}, m.title, epTextPrimary, 18, 0)
+	ui.Place(ui.Vec{X: p.X + width - 28, Y: p.Y})
+	close := ui.Hit("关闭对话框", ui.Vec{X: 28, Y: 28})
+	drawCaptionIcon(ui.Vec{X: p.X + width - 14, Y: p.Y + 14}, frameClose, false, close.Hovered || close.Focused)
+	ui.Tip("关闭")
+	if close.Pressed || ui.KeyPressed(ui.Escape) {
+		v.close()
+	} else {
+		ui.Place(ui.Vec{X: p.X, Y: p.Y + 42})
+		m.draw()
+	}
+	ui.PopID()
+	if len(v.modals) == 0 {
+		ui.ClosePopup()
+	}
+	ui.EndModal()
+}
+
+func (v *imguiView) prompt(title, body string, confirmed func()) {
+	first := true
+	v.open(title, ui.Vec{X: 490, Y: 262}, func() {
+		if ui.Child("prompt-text", ui.Vec{Y: max(1, ui.Available().Y-49)}, 0) {
+			ui.Wrap(body, ui.TextRegular)
+		}
+		ui.EndChild()
+		width := float32(92)
+		if confirmed != nil {
+			width += 100
+		}
+		p := ui.Cursor()
+		p.X += max(0, ui.Available().X-width)
+		ui.Place(p)
+		if first {
+			ui.FocusNext(true)
+			first = false
+		}
+		if confirmed == nil {
+			if ui.Button("知道了", 92, ui.Primary) {
+				v.close()
+			}
+			return
+		}
+		cancel := ui.Button("取消", 92, ui.Plain)
+		ui.SameLine()
+		yes := ui.Button("确定", 92, ui.Primary)
+		if cancel || yes {
+			v.close()
+			if yes {
+				confirmed()
+			}
+		}
+	})
+}
+
+func (v *imguiView) confirm(title, body string, confirmed func()) { v.prompt(title, body, confirmed) }
+func (v *imguiView) warn(body string)                             { v.prompt("任务日程", body, nil) }
+func (v *imguiView) notice(s string)                              { v.footer = s }
+
+func (v *imguiView) refresh(keep tasks.Ref) {
+	v.cancelClick()
+	v.selected = keep
+	v.revision++
+	invalidatePaint(v.a.h)
+}
+
+func (v *imguiView) update(change func(*tasks.State) error) error {
+	if err := v.a.update(change); err != nil {
+		return err
+	}
+	v.refresh(v.selected)
+	return nil
+}
+
+func (v *imguiView) changeStatus(row tasks.Occurrence, status tasks.Status) bool {
+	if row.Status == status {
+		return true
+	}
+	ref := row.Ref()
+	if err := v.update(func(s *tasks.State) error { return s.SetStatus(ref, status) }); err != nil {
+		v.warn(err.Error())
+		return false
+	}
+	v.selected = ref
+	v.notice("状态已更新：" + status.Label())
+	return true
+}
+
+func (v *imguiView) queueClick(ref tasks.Ref) {
+	if v.queueSingleClick(func() { v.perform(ref, v.a.state.Settings.SingleClick) }) {
+		v.clickRef = ref
+	}
+}
+
+func (v *imguiView) queueSingleClick(action func()) bool {
+	v.cancelClick()
+	v.clickSeq++
+	interval, _, _ := pDoubleClickTime.Call()
+	v.clickID, _, _ = pSetTimer.Call(uintptr(v.a.h), v.clickSeq, interval+25, 0)
+	if v.clickID == 0 {
+		action()
+		return false
+	}
+	v.clickAction = action
+	return true
+}
+
+func (v *imguiView) cancelClick() {
+	if v.clickID != 0 {
+		pKillTimer.Call(uintptr(v.a.h), v.clickID)
+		v.clickID = 0
+	}
+	v.clickAction = nil
+	v.clickRef, v.doubleRef = tasks.Ref{}, tasks.Ref{}
+	v.blankClick, v.blankDouble = "", ""
+}
+
+func (v *imguiView) perform(ref tasks.Ref, action tasks.Action) {
+	if len(v.modals) != 0 || v.alert != nil {
+		return
+	}
+	row, ok := v.a.state.Occurrence(ref)
+	if !ok {
+		return
+	}
+	switch action {
+	case tasks.ViewTask:
+		v.taskViewer(row)
+	case tasks.EditTask:
+		v.taskEditor(row.Task)
+	case tasks.FinishTask:
+		v.changeStatus(row, tasks.Done)
+	case tasks.ToggleDone:
+		status := tasks.Done
+		if row.Status == tasks.Done {
+			status = tasks.Pending
+		}
+		v.changeStatus(row, status)
+	case tasks.StartTask:
+		v.changeStatus(row, tasks.Active)
+	}
+}
+
+func (v *imguiView) showReminder(item tasks.Reminder) {
+	if v.alert != nil || time.Now().Before(v.alertAt) {
+		return
+	}
+	v.cancelClick()
+	a := v.a
+	var owner hwnd
+	if visible(a.h) && !minimized(a.h) {
+		owner = a.h
+	}
+	const title = "任务日程 · 强制提醒"
+	x, y, width, height := center(owner, a.px(508), a.px(240))
+	h, err := createWindow(wsExTopMost, wsPopup|wsCaption, reminderWindowClass, title, x, y, width, height, owner, 0)
+	if err != nil {
+		v.notice("无法打开强制提醒窗口，将重试")
+		v.alertAt = time.Now().Add(15 * time.Second)
+		return
+	}
+	window := &imguiWindow{}
+	var failed string
+	if err := window.init(v, h, false, func() {
+		bounds := ui.Available()
+		ui.Box(ui.Vec{}, bounds, epWhite, epBorderLight, 0)
+		ui.TextAt(ui.Vec{X: 16}, ui.Vec{X: bounds.X - 16, Y: epChromeHeight}, title, epTextPrimary, 18, 0)
+		ui.Place(ui.Vec{X: 20, Y: 58})
+		if ui.Child("reminder-body", ui.Vec{X: bounds.X - 40, Y: bounds.Y - 114}, 0) {
+			ui.Wrap(item.Title, ui.TextTitle)
+			ui.Text("任务时间："+item.Due.Format("2006-01-02 15:04"), ui.TextRegular)
+			ui.Wrap("确认仅记录已读，不会改变任务状态。", ui.TextMuted)
+			if failed != "" {
+				ui.Wrap(failed, ui.TextDanger)
+			}
+		}
+		ui.EndChild()
+		ui.Place(ui.Vec{X: bounds.X - 136, Y: bounds.Y - 48})
+		if ui.Button("确认提醒", 116, ui.Primary) {
+			err := v.update(func(s *tasks.State) error { return s.RecordReminder(item.Key, true, false, time.Local) })
+			if err != nil && !errors.Is(err, tasks.ErrStaleReminder) {
+				failed = err.Error()
+				return
+			}
+			v.notice("已确认提醒 · 任务状态不变")
+			v.onFrame(v.closeReminder)
+		}
+	}); err != nil {
+		window.dispose()
+		pDestroyWindow.Call(uintptr(h))
+		v.notice("无法绘制强制提醒，将重试：" + err.Error())
+		v.alertAt = time.Now().Add(15 * time.Second)
+		return
+	}
+	v.alert = window
+	enable(a.h, false)
+	show(h, true)
+	window.scheduleFrames()
+	pSetForeground.Call(uintptr(h))
+	pMessageBeep.Call(mbWarning)
+}
+
+func (v *imguiView) closeReminder() {
+	if v.alert == nil {
+		return
+	}
+	alert := v.alert
+	v.alert = nil
+	// Re-enable before destroying the active popup to restore focus normally.
+	enable(v.a.h, true)
+	pDestroyWindow.Call(uintptr(alert.h))
+	alert.dispose()
+	if visible(v.a.h) && !minimized(v.a.h) {
+		pSetForeground.Call(uintptr(v.a.h))
+	}
+}

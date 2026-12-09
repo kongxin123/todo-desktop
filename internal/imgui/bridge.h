@@ -1,0 +1,64 @@
+// Narrow C ABI for Go. Application state and layout stay in Go.
+#pragma once
+#include <stdint.h>
+#ifdef __cplusplus
+extern "C" {
+#endif
+
+typedef struct tc_surface tc_surface;
+typedef struct { float x, y; } tc_vec;
+
+tc_surface* tc_create(uintptr_t window, int dpi, int32_t* error);
+void tc_destroy(tc_surface*);
+intptr_t tc_message(tc_surface*, uint32_t message, uintptr_t w, uintptr_t l);
+// 1 for a new frame, 0 for a hidden/empty window, negative HRESULT on failure.
+int32_t tc_begin_frame(tc_surface*);
+int32_t tc_end_frame(tc_surface*);
+
+void tc_root(void);
+void tc_end_root(void);
+int tc_modal(const char* id, tc_vec size);
+void tc_end_modal(void);
+void tc_close_popup(void);
+void tc_clear_active(void);
+int tc_child(const char* id, tc_vec size, int flags);
+void tc_end_child(void);
+void tc_set_scroll_x(float offset);
+tc_vec tc_available(void);
+tc_vec tc_cursor(void);
+void tc_place(tc_vec position);
+void tc_space(float height);
+void tc_same_line(void);
+void tc_separator(void);
+void tc_push_id(const char* id);
+void tc_pop_id(void);
+void tc_text(const char* text, int kind, int wrap);
+void tc_tip(const char* text);
+int tc_button(const char* label, float width, int kind);
+void tc_disabled(int disabled);
+void tc_end_disabled(void);
+int tc_combo(const char* id, const char* preview, float width);
+void tc_end_combo(void);
+int tc_option(const char* label, int selected);
+int tc_check(const char* label, int* checked);
+char* tc_input(const char* id, const char* value, tc_vec size, int flags, int* submitted);
+int tc_color_picker(const char* id, uint32_t* rgb);
+void tc_focus_next(int show_cursor);
+int tc_key(int key);
+int tc_input_active(void);
+unsigned tc_hit(const char* id, tc_vec size);
+int tc_left_press_count(void);
+int tc_click_area(const char* id, tc_vec min, tc_vec max);
+enum tc_drag_kind { TC_DRAG_TASK, TC_DRAG_CATEGORY };
+int tc_drag_source(int kind, const char* preview);
+int tc_drag_handle(const char* id, tc_vec size, int kind, const char* preview);
+int tc_drag_active(void);
+int tc_drop_target(int kind, const char* id, tc_vec min, tc_vec max);
+void tc_drag_scroll_x(float margin, float speed);
+void tc_box(tc_vec min, tc_vec max, uint32_t fill, uint32_t border, float rounding);
+void tc_rule(tc_vec min, tc_vec max, uint32_t color);
+void tc_text_at(tc_vec min, tc_vec max, const char* text, uint32_t color, float font_size, float align, int strike);
+
+#ifdef __cplusplus
+} // extern "C"
+#endif
