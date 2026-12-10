@@ -1,10 +1,10 @@
 package tasks
 
 import (
-	"errors"
-	"fmt"
 	"strings"
 	"unicode/utf8"
+
+	"todo-desktop/internal/i18n"
 )
 
 // Subtask is a named checklist item. A completed one-off item uses the empty
@@ -41,7 +41,7 @@ func (o Occurrence) SubtaskProgress() (done, total int) {
 func (s *State) SetSubtaskDone(ref Ref, id string, done bool) error {
 	i := s.taskIndex(ref.TaskID)
 	if i < 0 || !s.Tasks[i].occursOn(ref.Day) {
-		return errors.New("这一次任务已不存在")
+		return i18n.Error("validation.task.occurrenceNotFound")
 	}
 	t := &s.Tasks[i]
 	for i := range t.Subtasks {
@@ -58,7 +58,7 @@ func (s *State) SetSubtaskDone(ref Ref, id string, done bool) error {
 			return nil
 		}
 	}
-	return errors.New("子任务不存在")
+	return i18n.Error("validation.subtask.notFound")
 }
 
 func (s *Subtask) complete(day Day) {
@@ -111,15 +111,15 @@ func (t Task) validateSubtasks() error {
 	seen := make(map[string]bool, len(t.Subtasks))
 	for i, item := range t.Subtasks {
 		if item.ID == "" || seen[item.ID] || strings.ContainsRune(item.ID, 0) {
-			return errors.New("子任务编号无效或重复")
+			return i18n.Error("validation.subtask.id")
 		}
 		seen[item.ID] = true
 		if strings.TrimSpace(item.Title) == "" || utf8.RuneCountInString(item.Title) > 120 || strings.ContainsAny(item.Title, "\x00\r") {
-			return fmt.Errorf("第 %d 项子任务名称需填写 1–120 个字符", i+1)
+			return i18n.Error("validation.subtask.titleLength", i+1)
 		}
 		for day := range item.Completed {
 			if t.Repeats() && !t.occursOn(day) || !t.Repeats() && day != "" {
-				return errors.New("子任务完成记录的日期无效")
+				return i18n.Error("validation.subtask.completionDate")
 			}
 		}
 	}

@@ -124,12 +124,15 @@ static ImFont* system_font(const wchar_t* name, const ImFontConfig& config) {
     return ImGui::GetIO().Fonts->AddFontFromFileTTF(utf8.c_str(), 0, &config);
 }
 
-static void add_symbols(ImFont* font) {
-    ImFontConfig symbols;
-    symbols.MergeMode = true;
-    symbols.DstFont = font;
-    symbols.Flags |= ImFontFlags_NoLoadError;
-    system_font(L"seguisym.ttf", symbols);
+static void add_fallbacks(ImFont* font, bool has_segoe = false) {
+    ImFontConfig cfg;
+    cfg.MergeMode = true;
+    cfg.DstFont = font;
+    cfg.Flags |= ImFontFlags_NoLoadError;
+    // Keep the chosen face where it has a glyph, and fill gaps with the
+    // standard Windows UI face (accents, Greek, Cyrillic) and symbol font.
+    if (!has_segoe) system_font(L"segoeui.ttf", cfg);
+    system_font(L"seguisym.ttf", cfg);
 }
 
 static ImFont* named_font(tc_surface* s, int style) {
@@ -138,7 +141,7 @@ static ImFont* named_font(tc_surface* s, int style) {
         ImFontConfig cfg;
         cfg.Flags |= ImFontFlags_NoLoadError;
         font = system_font(font_files[style], cfg);
-        if (font) add_symbols(font);
+        if (font) add_fallbacks(font);
     }
     return font;
 }
@@ -154,9 +157,13 @@ static ImFont* surface_font(tc_surface* s, int style) {
     for (const auto candidate : order) {
         if (auto* font = named_font(s, candidate)) return fallback = font;
     }
-    // Keep startup diagnostics legible without the optional Chinese fonts.
-    fallback = ImGui::GetIO().Fonts->AddFontDefault();
-    if (fallback) add_symbols(fallback);
+    // Windows without optional Chinese fonts still gets a scalable UI face.
+    ImFontConfig cfg;
+    cfg.Flags |= ImFontFlags_NoLoadError;
+    fallback = system_font(L"segoeui.ttf", cfg);
+    const bool has_segoe = fallback != nullptr;
+    if (!fallback) fallback = ImGui::GetIO().Fonts->AddFontDefault();
+    if (fallback) add_fallbacks(fallback, has_segoe);
     return fallback;
 }
 

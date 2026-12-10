@@ -2,11 +2,12 @@ package winui
 
 import (
 	"errors"
-	"fmt"
 	"strings"
 
 	"golang.org/x/sys/windows"
 	"golang.org/x/sys/windows/registry"
+
+	"todo-desktop/internal/i18n"
 )
 
 const (
@@ -95,7 +96,7 @@ func (s autoStart) upgrade() error {
 
 func (s autoStart) set(enabled bool) error {
 	if err := s.write(enabled); err != nil {
-		return fmt.Errorf("未能更改开机自启：%w", err)
+		return i18n.Wrap("settings.startup.write_failed", err)
 	}
 	return nil
 }
@@ -109,7 +110,7 @@ func (s autoStart) write(enabled bool) error {
 		}
 		// Windows documents a 260-character command limit for the Run key.
 		if len(wide)-1 > 260 {
-			return errors.New("启动命令超过 Windows 的长度限制，请缩短程序或数据目录路径")
+			return i18n.Error("settings.startup.path_too_long")
 		}
 		key, _, err := registry.CreateKey(registry.CURRENT_USER, s.key, registry.SET_VALUE)
 		if err != nil {

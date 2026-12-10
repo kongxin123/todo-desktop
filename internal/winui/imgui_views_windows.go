@@ -111,11 +111,15 @@ func (v *imguiView) boardChecklist() *imguiBoardChecklist {
 	}
 	if key.filter.ByCategory {
 		id := key.filter.CategoryID
-		add(id, s.CategoryName(id))
+		add(id, v.a.categoryText(id))
 	} else {
 		ids, names := checklistColumnIDs(s)
 		for i := range ids {
-			add(ids[i], names[i])
+			name := names[i]
+			if ids[i] == "" {
+				name = tr("category.uncategorized")
+			}
+			add(ids[i], name)
 		}
 	}
 	v.board.checklist = c
@@ -160,7 +164,7 @@ func (v *imguiView) drawMain() {
 func (v *imguiView) drawSidebar() {
 	p := ui.Cursor()
 	ui.Place(ui.Vec{X: p.X + 4, Y: p.Y + 4})
-	if ui.IconButton("新建任务", ui.AddIcon) {
+	if ui.IconButton(tr("action.new-task"), ui.AddIcon) {
 		draft := tasks.Task{Start: v.a.today, CategoryID: v.filter.CategoryID, ColorID: tasks.DefaultColorID}
 		if v.mode == imguiCalendar || v.mode == imguiSchedule {
 			draft.Start = v.a.day
@@ -171,11 +175,11 @@ func (v *imguiView) drawSidebar() {
 		v.taskEditor(draft)
 	}
 	ui.Place(ui.Vec{X: p.X + 4, Y: ui.Cursor().Y})
-	if ui.IconButton("设置", ui.SettingsIcon) {
+	if ui.IconButton(tr("board.settings"), ui.SettingsIcon) {
 		v.settingsEditor()
 	}
 	ui.Place(ui.Vec{X: p.X + 4, Y: ui.Cursor().Y})
-	if ui.IconButton("关于", ui.InfoIcon) {
+	if ui.IconButton(tr("board.about"), ui.InfoIcon) {
 		v.aboutEditor()
 	}
 }
@@ -198,27 +202,27 @@ func (v *imguiView) setBoardMode(mode imguiBoardMode) {
 func (v *imguiView) drawBoardTabs(r imguiBoardRect) {
 	r.bottomRule(ui.LightBorder)
 	gap := min(20, r.w/10)
-	width := min(84, (r.w-3*gap)/4)
-	for i, label := range [...]string{"任务清单", "任务日历", "周期日程", "重复任务"} {
+	width := min(126, (r.w-3*gap)/4)
+	for i, label := range [...]string{tr("board.tab.checklist"), tr("board.tab.calendar"), tr("board.tab.schedule"), tr("board.tab.series")} {
 		mode := imguiBoardMode(i)
 		kind := ui.Tab
 		if mode == v.mode {
 			kind = ui.SelectedTab
 		}
 		ui.Place(imguiBoardPoint(r.x+float32(i)*(width+gap), r.y+r.h-epControlHeight))
-		if ui.Button(label, width, kind) {
+		if ui.Button(label+"###tab/"+strconv.Itoa(i), width, kind) {
 			v.setBoardMode(mode)
 		}
 	}
 }
 
 func (v *imguiView) boardCategoryPreview() string {
-	const all = "全部分类"
+	all := tr("board.allCategories")
 	if !v.filter.ByCategory {
 		return all
 	}
 	if v.filter.CategoryID == "" {
-		return tasks.DefaultCategoryName
+		return tr("category.uncategorized")
 	}
 	for _, c := range v.a.state.Categories {
 		if c.ID == v.filter.CategoryID {
@@ -238,20 +242,20 @@ func (v *imguiView) setBoardCategory(byCategory bool, id string) {
 }
 
 func (v *imguiView) drawBoardFilters(r imguiBoardRect, category string) {
-	const labelWidth, gap = 43, 22
+	const labelWidth, gap = 72, 16
 	space := r.w - 2*labelWidth - gap
 	if space <= 0 {
 		return
 	}
 	categoryWidth := min(166, space*166/(166+139))
 	statusWidth := min(139, space-categoryWidth)
-	imguiBoardRect{r.x, r.y, labelWidth, r.h}.text("分类", ui.TextColor, epFontSize, 0)
+	imguiBoardRect{r.x, r.y, labelWidth, r.h}.text(tr("board.category"), ui.TextColor, epFontSize, 0)
 	ui.Place(imguiBoardPoint(r.x+labelWidth, r.y))
 	if ui.Combo("board-category", category, categoryWidth) {
-		if imguiBoardOption("all", "全部分类", !v.filter.ByCategory) {
+		if imguiBoardOption("all", tr("board.allCategories"), !v.filter.ByCategory) {
 			v.setBoardCategory(false, "")
 		}
-		if imguiBoardOption("uncategorized", tasks.DefaultCategoryName, v.filter.ByCategory && v.filter.CategoryID == "") {
+		if imguiBoardOption("uncategorized", tr("category.uncategorized"), v.filter.ByCategory && v.filter.CategoryID == "") {
 			v.setBoardCategory(true, "")
 		}
 		for _, category := range v.a.state.Categories {
@@ -263,11 +267,11 @@ func (v *imguiView) drawBoardFilters(r imguiBoardRect, category string) {
 	}
 
 	x := r.x + labelWidth + categoryWidth + gap
-	imguiBoardRect{x, r.y, labelWidth, r.h}.text("状态", ui.TextColor, epFontSize, 0)
+	imguiBoardRect{x, r.y, labelWidth, r.h}.text(tr("board.status"), ui.TextColor, epFontSize, 0)
 	ui.Place(imguiBoardPoint(x+labelWidth, r.y))
-	if ui.Combo("board-status", v.filter.Status.Label(), statusWidth) {
+	if ui.Combo("board-status", statusText(v.filter.Status), statusWidth) {
 		choose := func(status tasks.Status) {
-			if imguiBoardOption("status/"+string(status), status.Label(), v.filter.Status == status) && v.filter.Status != status {
+			if imguiBoardOption("status/"+string(status), statusText(status), v.filter.Status == status) && v.filter.Status != status {
 				v.cancelClick()
 				v.filter.Status = status
 			}
@@ -322,17 +326,17 @@ func (v *imguiView) drawBoardMonth(r imguiBoardRect) *imguiBoardMonth {
 	gap := min(8, (r.w-2*pad)/12)
 	width := min(48, (r.w-2*pad-2*gap)/3)
 	x := r.x + r.w - pad - 3*width - 2*gap
-	for _, button := range [...]struct {
+	for i, button := range [...]struct {
 		label string
 		day   tasks.Day
 	}{
-		{"上月", tasks.DayOf(first.AddDate(0, -1, 0))},
-		{"今天", v.a.today},
-		{"下月", tasks.DayOf(first.AddDate(0, 1, 0))},
+		{tr("calendar.previous"), tasks.DayOf(first.AddDate(0, -1, 0))},
+		{tr("common.today"), v.a.today},
+		{tr("calendar.next"), tasks.DayOf(first.AddDate(0, 1, 0))},
 	} {
 		ui.Place(imguiBoardPoint(x, r.y+2))
 		ui.Disabled(button.day == "")
-		if ui.Button(button.label, width, ui.Plain) {
+		if ui.Button(button.label+"###month-nav/"+strconv.Itoa(i), width, ui.Plain) {
 			v.setBoardDay(button.day)
 		}
 		ui.EndDisabled()
@@ -341,14 +345,15 @@ func (v *imguiView) drawBoardMonth(r imguiBoardRect) *imguiBoardMonth {
 	first = imguiBoardMonthStart(v.a.day)
 	m := v.boardMonth(first)
 	labelWidth := r.w - 2*pad - 3*width - 2*gap - 8
-	imguiBoardRect{r.x + pad, r.y, labelWidth, headerHeight}.text(fmt.Sprintf("%d 年 %d 月", first.Year(), first.Month()), ui.Ink, epFontSize, 0)
+	imguiBoardRect{r.x + pad, r.y, labelWidth, headerHeight}.text(monthText(first), ui.Ink, epFontSize, 0)
 
 	grid := imguiBoardRect{r.x + 8, r.y + headerHeight + 25, r.w - 16, r.h - headerHeight - 25 - 8}
 	if grid.h <= 0 {
 		return m
 	}
 	cellWidth, cellHeight := grid.w/7, grid.h/6
-	for i, label := range weekLabels {
+	for i := range weekLabels {
+		label := shortWeekday(i)
 		imguiBoardRect{grid.x + float32(i)*cellWidth, grid.y - 20, cellWidth, 19}.text(label, ui.TextColor, epFontSize, .5)
 	}
 	cellBounds := func(i int) imguiBoardRect {
@@ -424,7 +429,7 @@ func (v *imguiView) drawBoardCell(r imguiBoardRect, cell calendarDay, month time
 	if more := len(cell.preview) - shown; more > 0 {
 		summary = "+" + strconv.Itoa(more)
 	} else if len(cell.preview) == 0 && cell.total > 0 {
-		summary = strconv.Itoa(cell.total) + " 项"
+		summary = tr("board.count", cell.total)
 	}
 	if summary != "" {
 		imguiBoardRect{title.x + numberWidth + 3, title.y, title.w - numberWidth - 3, title.h}.text(summary, ui.MutedInk, epSmallFontSize, 1)
@@ -449,32 +454,37 @@ func (v *imguiView) drawCalendarMark(r imguiBoardRect, mark tasks.DayMark, dayIn
 		return
 	}
 	label := ""
-	if settings.CalendarFestival && mark.Festival != "" {
-		label = mark.Festival
-	} else if settings.CalendarLunar {
-		label = mark.LunarLabel()
-	} else if settings.CalendarFestival && mark.Holiday != "" {
-		label = mark.Holiday
+	festival := settings.CalendarFestival && mark.Festival != ""
+	switch {
+	case festival:
+		label = festivalText(mark.Festival)
+	case settings.CalendarLunar:
+		label = lunarText(mark, true)
+	case settings.CalendarFestival && mark.Holiday != "":
+		label = festivalText(mark.Holiday)
 	}
 	// Only statutory arrangements get a badge. A plain weekend needs none, and
 	// marking every Saturday and Sunday would drown out the holidays. 班 uses
 	// the accent color so an adjusted workday stands apart from a red 休.
 	if settings.CalendarWorkday && mark.Holiday != "" {
-		text := "休"
+		text := tr("calendar.rest")
 		ink, bg, edge := ui.DangerInk, ui.DangerSoft, ui.DangerEdge
 		if mark.Workday == tasks.WorkdayShift {
-			text = "班"
+			text = tr("calendar.work")
 			ink, bg, edge = ui.AccentText, ui.AccentSoft, ui.AccentEdge
 		}
-		badge := imguiBoardRect{r.x + r.w - 16, r.y + 1, 16, r.h - 2}
+		badgeWidth := float32(16)
+		if len([]rune(text)) > 1 {
+			badgeWidth = min(34, r.w)
+		}
+		badge := imguiBoardRect{r.x + r.w - badgeWidth, r.y + 1, badgeWidth, r.h - 2}
 		badge.box(bg, edge, 2)
 		badge.text(text, ink, epSmallFontSize, .5)
-		r.w -= 18
+		r.w -= badgeWidth + 2
 	}
 	if label == "" || r.w <= 0 {
 		return
 	}
-	festival := settings.CalendarFestival && mark.Festival != "" && label == mark.Festival
 	ink := ui.MutedInk
 	if festival || mark.Holiday != "" {
 		ink = ui.DangerInk
@@ -489,29 +499,28 @@ func (v *imguiView) drawBoardDayTable(r imguiBoardRect, rows []tasks.Occurrence)
 	actionsY := r.y + r.h - actionsHeight
 	if r.h >= 33 {
 		day := v.a.day
-		week := weekLabels[tasks.WeekdayIndex(day.CalendarTime())]
-		heading := fmt.Sprintf("%s  星期%s", day, week)
+		week := weekdayText(tasks.WeekdayIndex(day.CalendarTime()))
+		heading := tr("calendar.dayHeading", day, week) + " · " + tr("board.count", len(rows))
 		mark := v.a.holidays.Mark(day)
 		if mark.Lunar != "" || mark.Festival != "" {
 			// Show the lunar date and festival next to the date so the day
 			// table matches what the month cells display.
-			extra := mark.Lunar
+			extra := lunarText(mark, false)
 			if mark.Festival != "" {
-				extra = mark.Festival
+				extra = festivalText(mark.Festival)
 				if mark.Lunar != "" {
-					extra += " · " + mark.Lunar
+					extra += " · " + lunarText(mark, false)
 				}
 			}
 			heading += " · " + extra
 		}
 		if mark.Holiday != "" && v.a.state.Settings.CalendarWorkday {
 			if mark.Workday == tasks.WorkdayShift {
-				heading += " · 班（调休上班）"
+				heading += " · " + tr("calendar.shift")
 			} else {
-				heading += " · 休（" + mark.Holiday + "）"
+				heading += " · " + tr("calendar.holidayRest", festivalText(mark.Holiday))
 			}
 		}
-		heading += fmt.Sprintf("   ·   %d 项", len(rows))
 		imguiBoardRect{r.x, r.y + 9, r.w, 24}.text(heading, ui.Ink, epFontSize, 0)
 	}
 	list := imguiBoardRect{r.x, r.y + 42, r.w, actionsY - 9 - (r.y + 42)}
@@ -519,8 +528,8 @@ func (v *imguiView) drawBoardDayTable(r imguiBoardRect, rows []tasks.Occurrence)
 		// Reserve a scrollbar gutter so the header and row columns stay aligned.
 		titleWidth := max(50, r.w-78-19)
 		header := imguiBoardRect{list.x, list.y, list.w, epTableHeight}
-		imguiBoardRect{header.x + epInputPadding, header.y, titleWidth - 2*epInputPadding, header.h}.text(columns[0], ui.MutedInk, epFontSize, 0)
-		imguiBoardRect{header.x + titleWidth + epInputPadding, header.y, header.w - titleWidth - epInputPadding, header.h}.text(columns[1], ui.MutedInk, epFontSize, 0)
+		imguiBoardRect{header.x + epInputPadding, header.y, titleWidth - 2*epInputPadding, header.h}.text(tr("calendar.dayTitle"), ui.MutedInk, epFontSize, 0)
+		imguiBoardRect{header.x + titleWidth + epInputPadding, header.y, header.w - titleWidth - epInputPadding, header.h}.text(tr("board.status"), ui.MutedInk, epFontSize, 0)
 		header.bottomRule(ui.Divider)
 		v.drawBoardTaskList(imguiBoardRect{list.x, list.y + header.h, list.w, list.h - header.h}, "day-tasks/"+string(v.a.day), rows, titleWidth, false, nil, nil)
 		list.bottomRule(ui.Divider)
@@ -535,11 +544,11 @@ func (v *imguiView) drawBoardChecklist(r imguiBoardRect) int {
 	count := len(c.rows)
 	if r.h >= 43 {
 		line := imguiBoardRect{r.x, r.y + 19, r.w, 24}
-		line.text(fmt.Sprintf("任务清单   ·   %d 项", count), ui.Ink, epFontSize, 0)
+		line.text(tr("board.checklistHeading", tr("board.count", count)), ui.Ink, epFontSize, 0)
 		if len(c.columns) > 1 {
-			hint := "按住任务拖到另一列"
+			hint := tr("board.dragTasks")
 			if len(v.a.state.Categories) > 1 {
-				hint = "拖动标题调整分类顺序 · 拖动任务更换分类"
+				hint = tr("board.dragTasksAndLists")
 			}
 			line.text(hint, ui.MutedInk, epSmallFontSize, 1)
 		}
@@ -602,7 +611,7 @@ func (v *imguiView) drawBoardColumns(r imguiBoardRect, columns []imguiBoardColum
 			}
 			if sortEnabled && column.id != "" && v.dragTask.TaskID == "" {
 				ui.Place(header.start())
-				if ui.DragHandle("sort/"+id, imguiBoardPoint(width-addWidth, header.h), ui.CategoryDrag, "排序："+column.name) {
+				if ui.DragHandle("sort/"+id, imguiBoardPoint(width-addWidth, header.h), ui.CategoryDrag, tr("board.sortTip", column.name)) {
 					v.dragCategory = column.id
 					v.cancelClick()
 				}
@@ -622,7 +631,7 @@ func (v *imguiView) drawBoardColumns(r imguiBoardRect, columns []imguiBoardColum
 			if ui.Button("＋", addWidth, ui.Link) {
 				addTask()
 			}
-			ui.Tip("在「" + column.name + "」新建任务")
+			ui.Tip(tr("board.newInList", column.name))
 			ui.PopID()
 			var blankClick, blankDouble func()
 			if len(v.modals) == 0 && v.alert == nil {
@@ -730,10 +739,10 @@ func (v *imguiView) drawColumnResizers(start ui.Vec, board imguiBoardRect, colum
 		s.Settings.ColumnWidths[resize.category] = width
 		return nil
 	}); err != nil {
-		v.warn(err.Error())
+		v.warn(trError(err))
 		return
 	}
-	v.notice("列宽已保存")
+	v.notice(tr("board.savedWidth"))
 }
 
 func (v *imguiView) drawCategoryDropTargets(board, first imguiBoardRect, gap float32, id string, from, count int, widths []float32) {
@@ -770,10 +779,10 @@ func (v *imguiView) drawCategoryDropTargets(board, first imguiBoardRect, gap flo
 			}
 			v.onFrame(func() {
 				if err := v.update(func(s *tasks.State) error { return s.MoveCategory(id, position) }); err != nil {
-					v.warn(err.Error())
+					v.warn(trError(err))
 					return
 				}
-				v.notice("分类顺序已保存")
+				v.notice(tr("board.savedOrder"))
 			})
 		}
 		return
@@ -800,7 +809,7 @@ func (v *imguiView) drawBoardTaskList(r imguiBoardRect, id string, rows []tasks.
 				imguiBoardRect{start.X, y, width, height}.bottomRule(ui.Divider)
 			}
 		} else if len(rows) == 0 {
-			r.text("暂无任务", ui.MutedInk, epFontSize, .5)
+			r.text(tr("board.empty"), ui.MutedInk, epFontSize, .5)
 		}
 		for i, row := range rows {
 			if width <= 0 {
@@ -810,7 +819,7 @@ func (v *imguiView) drawBoardTaskList(r imguiBoardRect, id string, rows []tasks.
 			ui.Place(line.start())
 			ref := row.Ref()
 			hit := ui.Hit("task/"+imguiBoardIDs.Replace(ref.TaskID)+"/"+string(ref.Day), line.size())
-			if dragEnabled && v.dragCategory == "" && hit.Active && ui.DragSource(ui.TaskDrag, "移动："+row.Task.Title) {
+			if dragEnabled && v.dragCategory == "" && hit.Active && ui.DragSource(ui.TaskDrag, tr("board.dragTip", row.Task.Title)) {
 				v.dragTask = ref
 				v.cancelClick()
 			}
@@ -922,21 +931,21 @@ func (v *imguiView) paintBoardRow(r imguiBoardRect, row tasks.Occurrence, ref ta
 				clock, fromReminder := row.Task.ScheduleClock()
 				label := string(row.Day) + " " + clock
 				if fromReminder {
-					label += "（提醒时间）"
+					label = tr("board.reminderClockSuffix", label)
 				}
-				ui.Tip(row.Task.Title + "\n" + label + " · " + row.Status.Label())
+				ui.Tip(row.Task.Title + "\n" + label + " · " + statusText(row.Status))
 			}
 		} else {
 			imguiBoardChecklistRow(r, row, edge, bg)
 			if hit.Hovered {
 				tip := row.Task.Title + "\n" + imguiTaskDialogTime(row)
 				if row.Task.Deadline != "" {
-					tip += "\n截止：" + string(row.Task.Deadline)
+					tip += "\n" + tr("board.deadlineTip", row.Task.Deadline)
 					if row.Task.DeadlineClock != "" {
 						tip += " " + row.Task.DeadlineClock
 					}
 				}
-				ui.Tip(tip + " · " + row.Status.Label())
+				ui.Tip(tip + " · " + statusText(row.Status))
 			}
 		}
 	}
@@ -986,7 +995,7 @@ func imguiBoardChecklistRow(r imguiBoardRect, row tasks.Occurrence, rgb, bg uint
 		if row.Task.Overdue(time.Now()) {
 			deadlineInk = ui.DangerInk
 		}
-		imguiBoardRect{label.x + label.w - 90, label.y, 90, label.h}.text("截止 "+string(row.Task.Deadline), deadlineInk, epSmallFontSize, 0)
+		imguiBoardRect{label.x + label.w - 90, label.y, 90, label.h}.text(tr("board.deadlineShort", row.Task.Deadline), deadlineInk, epSmallFontSize, 0)
 		label.w -= 96
 	}
 	if done, total := row.SubtaskProgress(); total > 0 {
@@ -1012,7 +1021,7 @@ func imguiBoardStatusTag(r imguiBoardRect, status tasks.Status) {
 	case tasks.Canceled:
 		ink, bg, edge = ui.DangerInk, ui.DangerSoft, ui.DangerEdge
 	}
-	label := status.Label()
+	label := statusText(status)
 	tag := imguiBoardRect{r.x, r.y + (r.h-epSmallHeight)/2, min(r.w, float32(18+utf8.RuneCountInString(label)*epSmallFontSize)), epSmallHeight}
 	tag.box(bg, edge, epRadius)
 	tag.text(label, ink, epSmallFontSize, .5)
@@ -1038,20 +1047,20 @@ func (v *imguiView) drawBoardActions(r imguiBoardRect, rows []tasks.Occurrence, 
 		run   func()
 	}
 	items := []action{
-		{"查看所选…", func() { v.taskViewer(row) }},
-		{"编辑所选…", func() { v.taskEditor(row.Task) }},
-		{"设置状态…", func() { v.statusEditor(row) }},
-		{"删除所选…", func() { v.deleteTask(row) }},
+		{tr("board.action.view"), func() { v.taskViewer(row) }},
+		{tr("board.action.edit"), func() { v.taskEditor(row.Task) }},
+		{tr("board.action.status"), func() { v.statusEditor(row) }},
+		{tr("board.action.delete"), func() { v.deleteTask(row) }},
 	}
 	if v.mode == imguiChecklist || v.mode == imguiRepeating {
-		items = append(items, action{"移到清单…", func() { v.moveTask(row) }})
+		items = append(items, action{tr("board.action.move"), func() { v.moveTask(row) }})
 		if len(row.Task.Subtasks) > 0 {
-			items = append(items, action{"子任务…", func() { v.subtaskChecklist(row.Ref()) }})
+			items = append(items, action{tr("board.action.subtasks"), func() { v.subtaskChecklist(row.Ref()) }})
 		}
 	}
 	if v.mode == imguiRepeating {
-		items[1].label = "编辑系列…"
-		items[3].label = "删除系列…"
+		items[1].label = tr("board.action.editSeries")
+		items[3].label = tr("board.action.deleteSeries")
 	}
 	perRow := len(items)
 	gap := min(12, r.w/float32(3*perRow))
@@ -1064,7 +1073,7 @@ func (v *imguiView) drawBoardActions(r imguiBoardRect, rows []tasks.Occurrence, 
 	ui.Disabled(!ok)
 	for i, item := range items {
 		ui.Place(imguiBoardPoint(r.x+float32(i%perRow)*(width+gap), r.y+float32(i/perRow)*(epControlHeight+8)))
-		if ui.Button(item.label, width, ui.Plain) && ok {
+		if ui.Button(item.label+"###task-action/"+strconv.Itoa(i), width, ui.Plain) && ok {
 			v.cancelClick()
 			item.run()
 		}
@@ -1073,23 +1082,22 @@ func (v *imguiView) drawBoardActions(r imguiBoardRect, rows []tasks.Occurrence, 
 }
 
 func (v *imguiView) drawBoardHelp(r imguiBoardRect, count int) {
-	help := "此视图暂无任务。可以新建任务，或更改分类、状态和日期筛选。"
+	help := tr("board.help.empty")
 	if count == 0 && v.mode == imguiSchedule {
-		help = "当前日期范围内没有符合筛选条件的周期任务（需有任务时间或固定提醒时间）。可翻页、调整筛选，或新建周期任务。"
+		help = tr("board.help.emptySchedule")
 	}
 	if count == 0 && v.mode == imguiRepeating {
-		help = "没有符合筛选条件的重复任务。可在任务编辑器中设置重复规则，或更改分类、状态筛选。"
+		help = tr("board.help.emptySeries")
 	}
 	if count != 0 {
 		name := func(action tasks.Action) string {
 			if action == tasks.NoAction {
-				return "仅选择"
+				return tr("board.help.selectOnly")
 			}
-			return action.Label()
+			return actionText(action)
 		}
 		s := v.a.state.Settings
-		help = "左键：" + name(s.SingleClick) + "    右键：" + name(s.RightClick) +
-			"    双击：" + name(s.DoubleClick) + "    Enter：编辑    Delete：删除"
+		help = tr("board.help.shortcuts", name(s.SingleClick), name(s.RightClick), name(s.DoubleClick))
 	}
 	r.text(help, ui.MutedInk, epSmallFontSize, 0)
 }

@@ -2,12 +2,11 @@ package winui
 
 import (
 	"context"
-	"errors"
-	"fmt"
 	"strconv"
 	"strings"
 	"time"
 
+	"todo-desktop/internal/i18n"
 	ui "todo-desktop/internal/imgui"
 	"todo-desktop/internal/tasks"
 )
@@ -29,7 +28,7 @@ func (input holidayYearInputs) years() (tasks.HolidayYears, error) {
 	first, err1 := strconv.Atoi(from)
 	last, err2 := strconv.Atoi(to)
 	if len(from) != 4 || len(to) != 4 || err1 != nil || err2 != nil || first == 0 || last == 0 {
-		return tasks.HolidayYears{}, errors.New("请填写两个四位年份，或将两栏都留空")
+		return tasks.HolidayYears{}, i18n.Error("holiday.settings.invalid_years")
 	}
 	years := tasks.HolidayYears{From: first, To: last}
 	return years, years.Validate()
@@ -38,28 +37,30 @@ func (input holidayYearInputs) years() (tasks.HolidayYears, error) {
 func (v *imguiView) drawHolidaySettings(next *tasks.Settings, input *holidayYearInputs) {
 	a := v.a
 	sync := &a.holidaySync
-	ui.Check("自动更新班休（需联网）", &next.CalendarHolidaySync)
-	ui.Text("缓存年份", ui.TextRegular)
+	imguiSettingsCheck("holiday.settings.auto_update", &next.CalendarHolidaySync, ui.Available().X)
+	ui.Text(tr("holiday.settings.cache_years"), ui.TextRegular)
 	ui.SameLine()
-	ui.Input("班休起始年", &input.from, ui.Vec{X: 84}, 0)
+	ui.Text(tr("holiday.settings.from_year"), ui.TextRegular)
 	ui.SameLine()
-	ui.Text("至", ui.TextRegular)
+	ui.Input("##holiday-year-from", &input.from, ui.Vec{X: 84}, 0)
 	ui.SameLine()
-	ui.Input("班休结束年", &input.to, ui.Vec{X: 84}, 0)
-	ui.Wrap(fmt.Sprintf("两栏留空时用今年和明年，最多可选 %d 年。立即更新使用当前输入；自动更新使用已保存的范围。", tasks.MaxHolidayYears), ui.TextSmall)
+	ui.Text(tr("holiday.settings.to_year"), ui.TextRegular)
+	ui.SameLine()
+	ui.Input("##holiday-year-to", &input.to, ui.Vec{X: 84}, 0)
+	ui.Wrap(tr("holiday.settings.years_hint", tasks.MaxHolidayYears), ui.TextSmall)
 	if sync.cacheLabel == "" {
 		sync.cacheLabel = holidayCacheLabel(a.holidays.CachedYears())
 	}
 	ui.Wrap(sync.cacheLabel, ui.TextSmall)
 	ui.Disabled(sync.busy())
-	update := ui.Button("立即更新", 104, ui.Plain)
+	update := ui.Button(tr("holiday.settings.update_now")+"###holiday-update", 0, ui.Plain)
 	ui.SameLine()
-	importFiles := ui.Button("导入离线数据…", 148, ui.Plain)
+	importFiles := ui.Button(tr("holiday.settings.import_offline")+"###holiday-import", 0, ui.Plain)
 	ui.EndDisabled()
 	if update {
 		years, err := input.years()
 		if err != nil {
-			v.warn(err.Error())
+			v.warn(trError(err))
 		} else {
 			now := time.Now()
 			a.startHolidayRefresh(now, years.Resolve(now.Year()), holidayManual)
@@ -73,24 +74,35 @@ func (v *imguiView) drawHolidaySettings(next *tasks.Settings, input *holidayYear
 	if sync.result != nil {
 		ui.SameLine()
 		ui.Disabled(sync.stopping)
-		if ui.Button("停止", 64, ui.Plain) {
+		if ui.Button(tr("holiday.settings.stop")+"###holiday-stop", 0, ui.Plain) {
 			sync.stop()
 		}
 		ui.EndDisabled()
 	}
-	ui.Wrap("离线导入可多选年度 JSON。通过校验的文件会更新同年的缓存；其他年份不受影响。", ui.TextSmall)
+	ui.Wrap(tr("holiday.settings.import_hint"), ui.TextSmall)
 	switch {
 	case sync.choosing:
-		ui.Text("正在选择离线文件…", ui.TextSmall)
+		ui.Text(tr("holiday.settings.choosing"), ui.TextSmall)
 	case sync.stopping:
-		ui.Text("正在停止，已写入的缓存会保留。", ui.TextSmall)
+		ui.Text(tr("holiday.settings.stopping"), ui.TextSmall)
 	case sync.result != nil:
-		ui.Text("正在"+string(sync.job)+"…", ui.TextSmall)
+		ui.Text(holidaySettingsProgress(sync.job), ui.TextSmall)
 	case sync.message != "":
 		ui.Wrap(sync.message, ui.TextRegular)
 	}
-	if !sync.busy() && sync.details != nil && ui.Button("查看失败原因", 128, ui.Link) {
-		v.warn(sync.details.Error())
+	if !sync.busy() && sync.details != nil && ui.Button(tr("holiday.settings.error_details")+"###holiday-errors", 0, ui.Link) {
+		v.warn(trError(sync.details))
+	}
+}
+
+func holidaySettingsProgress(job holidayJob) string {
+	switch job {
+	case holidayManual:
+		return tr("holiday.settings.updating_manual")
+	case holidayImport:
+		return tr("holiday.settings.importing")
+	default:
+		return tr("holiday.settings.updating_automatic")
 	}
 }
 
@@ -104,7 +116,7 @@ func (v *imguiView) pickHolidayImport() {
 	paths, err := chooseHolidayFiles(a.h)
 	sync.choosing = false
 	if err != nil {
-		v.warn(err.Error())
+		v.warn(trError(err))
 	} else if len(paths) != 0 {
 		sync.start(a.ctx, holidayImport, func(ctx context.Context) (tasks.HolidayBatch, error) {
 			return a.holidays.ImportFiles(ctx, paths)
@@ -115,9 +127,10 @@ func (v *imguiView) pickHolidayImport() {
 
 func holidayCacheLabel(years []int) string {
 	if len(years) == 0 {
-		return "暂无下载或导入的班休缓存，使用内置安排。"
+		return tr("holiday.settings.cache_empty")
 	}
 	var ranges []string
+	separator := tr("holiday.settings.cache_separator")
 	for i := 0; i < len(years); {
 		start := years[i]
 		for i++; i < len(years) && years[i] == years[i-1]+1; i++ {
@@ -126,11 +139,11 @@ func holidayCacheLabel(years []int) string {
 		if start == end {
 			ranges = append(ranges, strconv.Itoa(start))
 		} else {
-			ranges = append(ranges, fmt.Sprintf("%d–%d", start, end))
+			ranges = append(ranges, strconv.Itoa(start)+"–"+strconv.Itoa(end))
 		}
 		if len(ranges) == 8 && i < len(years) {
-			return fmt.Sprintf("已缓存 %d 年：%s 等", len(years), strings.Join(ranges, "、"))
+			return tr("holiday.settings.cache_more", len(years), strings.Join(ranges, separator))
 		}
 	}
-	return fmt.Sprintf("已缓存 %d 年：%s", len(years), strings.Join(ranges, "、"))
+	return tr("holiday.settings.cache_count", len(years), strings.Join(ranges, separator))
 }

@@ -6,6 +6,7 @@ import (
 	"time"
 
 	"todo-desktop/internal/dingtalk"
+	"todo-desktop/internal/i18n"
 	"todo-desktop/internal/tasks"
 )
 
@@ -122,7 +123,7 @@ func (a *app) showReminder(item tasks.Reminder) {
 	d.label(item.Title, 24, 19, 460, 74)
 	d.label(reminderTimesText(item), 24, 98, 460, 44)
 	d.hint(reminderHint(item), 24, 143, 460, 24)
-	ok := d.button(idOK, "确认提醒", 368, 183, 116)
+	ok := d.button(idOK, tr("reminder.ack"), 368, 183, 116)
 	d.onCommand = func(id, code int) {
 		if id != idOK || code != 0 {
 			return
@@ -133,7 +134,7 @@ func (a *app) showReminder(item tasks.Reminder) {
 			return
 		}
 		d.close()
-		a.notice("已确认提醒 · 任务状态不变")
+		a.notice(tr("reminder.ackNotice"))
 	}
 	d.show(ok, idOK)
 	pMessageBeep.Call(mbWarning)
@@ -145,7 +146,7 @@ func reminderLabel(row tasks.Occurrence) string {
 	if at := row.ReminderAt(time.Local); !at.IsZero() {
 		return at.Format(reminderTimeLayout)
 	}
-	return "未开启"
+	return tr("reminder.disabled")
 }
 
 // deadlineAlertText describes the automatic deadline-day alert for viewers.
@@ -153,27 +154,31 @@ func deadlineAlertText(t tasks.Task) string {
 	if t.Deadline == "" {
 		return ""
 	}
-	return t.StrongReminderAt(time.Local).Format(reminderTimeLayout) + "（截止当天）"
+	return tr("reminder.deadlineDay", t.StrongReminderAt(time.Local).Format(reminderTimeLayout))
 }
 
 func reminderTimesText(item tasks.Reminder) string {
+	return reminderTimes(language(), item)
+}
+
+func reminderTimes(c *i18n.Catalog, item tasks.Reminder) string {
 	if !item.Deadline.IsZero() {
 		deadline := item.Deadline.Format(reminderTimeLayout)
 		if item.DeadlineDateOnly {
-			deadline = item.Deadline.Format("2006-01-02") + "（当天结束）"
+			deadline = c.Text("reminder.endOfDay", item.Deadline.Format("2006-01-02"))
 		}
-		text := "截止时间：" + deadline
+		text := c.Text("reminder.deadlineTime", deadline)
 		if !item.Due.IsZero() {
-			text += "\n任务时间：" + item.Due.Format(reminderTimeLayout)
+			text += "\n" + c.Text("reminder.taskTime", item.Due.Format(reminderTimeLayout))
 		}
 		if item.Key.Kind == tasks.DeadlineReminder {
-			text = "提醒时间：" + item.Trigger.Format(reminderTimeLayout) + "\n" + text
+			text = c.Text("reminder.triggerTime", item.Trigger.Format(reminderTimeLayout)) + "\n" + text
 		}
 		return text
 	}
-	text := "提醒时间：" + item.Trigger.Format(reminderTimeLayout)
+	text := c.Text("reminder.triggerTime", item.Trigger.Format(reminderTimeLayout))
 	if !item.Due.IsZero() && !item.Due.Equal(item.Trigger) {
-		text += "\n任务时间：" + item.Due.Format(reminderTimeLayout)
+		text += "\n" + c.Text("reminder.taskTime", item.Due.Format(reminderTimeLayout))
 	}
 	return text
 }
@@ -181,19 +186,19 @@ func reminderTimesText(item tasks.Reminder) string {
 // reminderTitle labels the popup by what it is asking the user to notice.
 func reminderTitle(item tasks.Reminder) string {
 	if item.Key.Kind == tasks.DeadlineStrong {
-		return "任务日程 · 截止提醒"
+		return tr("reminder.title.deadline", tr("app.name"))
 	}
-	return "任务日程 · 强制提醒"
+	return tr("reminder.title.required", tr("app.name"))
 }
 
 func reminderHint(item tasks.Reminder) string {
 	if item.Key.Kind != tasks.DeadlineStrong {
-		return "请确认你已看到提醒。确认不会改变任务状态。"
+		return tr("reminder.dismissHint")
 	}
 	if today := tasks.DayOf(time.Now()); today > item.Key.Day {
-		return "任务已超过截止日期。确认后不再重复提醒，任务状态不变。"
+		return tr("reminder.overdueHint")
 	}
-	return "今天是任务截止日期。确认后不再重复提醒，任务状态不变。"
+	return tr("reminder.dueTodayHint")
 }
 
 func (a *app) push(item tasks.Reminder) {
@@ -202,9 +207,9 @@ func (a *app) push(item tasks.Reminder) {
 	ctx, cancel := context.WithCancel(a.ctx)
 	ch := make(chan pushResult, 1)
 	r.pushing, r.cancelPush = ch, cancel
-	body := "任务提醒\n" + item.Title + "\n" + reminderTimesText(item)
+	body := "任务提醒\n" + item.Title + "\n" + reminderTimes(i18n.Default(), item)
 	if item.Key.Kind == tasks.DeadlineStrong {
-		body = "任务截止提醒\n" + item.Title + "\n" + reminderTimesText(item)
+		body = "任务截止提醒\n" + item.Title + "\n" + reminderTimes(i18n.Default(), item)
 	}
 	go func() { ch <- pushResult{item.Key, cfg, a.sendRobot(ctx, cfg, body)} }()
 }
@@ -241,7 +246,7 @@ func (a *app) pollRobot(now time.Time) {
 				r.retryAt = make(map[tasks.ReminderKey]time.Time)
 			}
 			r.retryAt[result.key] = now.Add(time.Minute)
-			a.notice("钉钉推送失败：" + result.err.Error() + "；此提醒稍后重试")
+			a.notice(tr("reminder.pushFailed", trError(result.err)))
 		}
 	default:
 	}
@@ -250,10 +255,10 @@ func (a *app) pollRobot(now time.Time) {
 		err := a.update(func(s *tasks.State) error { return s.RecordReminder(key, false, true, now.Location()) })
 		if err == nil || errors.Is(err, tasks.ErrStaleReminder) {
 			r.receipt = nil
-			a.notice("已发送钉钉提醒")
+			a.notice(tr("reminder.pushed"))
 		} else {
 			r.saveAt = now.Add(10 * time.Second)
-			a.notice("钉钉已接收消息，但保存发送记录失败；将重试保存，不会立即重发")
+			a.notice(tr("reminder.saveReceiptFailed"))
 		}
 	}
 	select {

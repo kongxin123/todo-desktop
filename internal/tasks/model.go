@@ -4,7 +4,6 @@ import (
 	"crypto/rand"
 	"encoding/hex"
 	"encoding/json"
-	"errors"
 	"fmt"
 	"maps"
 	"slices"
@@ -13,6 +12,7 @@ import (
 	"unicode/utf8"
 
 	"todo-desktop/internal/dingtalk"
+	"todo-desktop/internal/i18n"
 )
 
 type Status string
@@ -178,6 +178,7 @@ type Settings struct {
 	DarkMode             bool            `json:"darkMode,omitempty"`
 	FontSize             int             `json:"fontSize,omitempty"`
 	FontStyle            FontStyle       `json:"fontStyle,omitempty"`
+	Language             string          `json:"language,omitempty"` // Empty keeps the original Simplified Chinese UI.
 	CalendarLunar        bool            `json:"calendarLunar"`
 	CalendarFestival     bool            `json:"calendarFestival"`
 	CalendarWorkday      bool            `json:"calendarWorkday"`
@@ -316,7 +317,7 @@ func (s State) clone() State {
 func newID() (string, error) {
 	var b [16]byte
 	if _, err := rand.Read(b[:]); err != nil {
-		return "", errors.New("无法生成唯一编号")
+		return "", i18n.Error("storage.id.generate")
 	}
 	return hex.EncodeToString(b[:]), nil
 }
@@ -344,7 +345,7 @@ func (s *State) PutCategory(id, name string) error {
 	if id != "" {
 		i := s.categoryIndex(id)
 		if i < 0 {
-			return errors.New("分类不存在")
+			return i18n.Error("validation.category.notFound")
 		}
 		s.Categories[i].Name = name
 		return nil
@@ -361,10 +362,10 @@ func (s *State) PutCategory(id, name string) error {
 func (s *State) MoveCategory(id string, position int) error {
 	from := s.categoryIndex(id)
 	if from < 0 {
-		return errors.New("分类不存在，或不可排序")
+		return i18n.Error("validation.category.cannotMove")
 	}
 	if position < 0 || position >= len(s.Categories) {
-		return errors.New("分类排序位置无效")
+		return i18n.Error("validation.category.invalidPosition")
 	}
 	category := s.Categories[from]
 	switch {
@@ -382,7 +383,7 @@ func (s *State) MoveCategory(id string, position int) error {
 func (s *State) DeleteCategory(id string) error {
 	i := s.categoryIndex(id)
 	if i < 0 {
-		return errors.New("分类不存在，或不可删除")
+		return i18n.Error("validation.category.cannotDelete")
 	}
 	s.Categories = slices.Delete(s.Categories, i, i+1)
 	delete(s.Settings.ColumnWidths, id)
@@ -420,7 +421,7 @@ func (s *State) PutTask(t Task) error {
 	}
 	i := s.taskIndex(t.ID)
 	if i < 0 {
-		return errors.New("任务不存在")
+		return i18n.Error("validation.task.notFound")
 	}
 	old := s.Tasks[i]
 	switch {
@@ -469,10 +470,10 @@ func (s *State) PutTask(t Task) error {
 func (s *State) MoveTask(id, categoryID string) error {
 	i := s.taskIndex(id)
 	if i < 0 {
-		return errors.New("任务不存在")
+		return i18n.Error("validation.task.notFound")
 	}
 	if categoryID != "" && s.categoryIndex(categoryID) < 0 {
-		return errors.New("分类不存在")
+		return i18n.Error("validation.category.notFound")
 	}
 	s.Tasks[i].CategoryID = categoryID
 	return nil
@@ -481,7 +482,7 @@ func (s *State) MoveTask(id, categoryID string) error {
 func (s *State) DeleteTask(id string) error {
 	i := s.taskIndex(id)
 	if i < 0 {
-		return errors.New("任务不存在")
+		return i18n.Error("validation.task.notFound")
 	}
 	s.Tasks = slices.Delete(s.Tasks, i, i+1)
 	return nil
@@ -513,10 +514,10 @@ func (s State) Occurrence(ref Ref) (Occurrence, bool) {
 func (s *State) SetStatus(ref Ref, status Status) error {
 	i := s.taskIndex(ref.TaskID)
 	if i < 0 || !s.Tasks[i].occursOn(ref.Day) {
-		return errors.New("这一次任务已不存在")
+		return i18n.Error("validation.task.occurrenceNotFound")
 	}
 	if !slices.Contains(Statuses[:], status) {
-		return errors.New("任务状态无效")
+		return i18n.Error("validation.task.status")
 	}
 	t := &s.Tasks[i]
 	if !t.Repeats() {
@@ -690,14 +691,14 @@ func sortOccurrences(rows []Occurrence) {
 
 func (s State) validateCategoryName(id, name string) error {
 	if name == "" || utf8.RuneCountInString(name) > 32 || strings.ContainsRune(name, 0) {
-		return errors.New("分类名称需填写 1–32 个字符")
+		return i18n.Error("validation.category.nameLength")
 	}
 	if name == DefaultCategoryName {
-		return errors.New("不能使用预留的分类名称「未分类」")
+		return i18n.Error("validation.category.reservedName", DefaultCategoryName)
 	}
 	for _, c := range s.Categories {
 		if c.ID != id && strings.EqualFold(c.Name, name) {
-			return errors.New("已存在同名分类")
+			return i18n.Error("validation.category.duplicateName")
 		}
 	}
 	return nil
@@ -705,68 +706,68 @@ func (s State) validateCategoryName(id, name string) error {
 
 func (s State) validateTask(t Task) error {
 	if strings.TrimSpace(t.Title) == "" || utf8.RuneCountInString(t.Title) > 120 || strings.ContainsRune(t.Title, 0) {
-		return errors.New("任务名称需填写 1–120 个字符")
+		return i18n.Error("validation.task.titleLength")
 	}
 	if utf8.RuneCountInString(t.Notes) > 4000 || strings.ContainsRune(t.Notes, 0) {
-		return errors.New("任务备注不能超过 4000 个字符")
+		return i18n.Error("validation.task.notesLength")
 	}
 	if t.CategoryID != "" && s.categoryIndex(t.CategoryID) < 0 {
-		return errors.New("找不到任务对应的分类")
+		return i18n.Error("validation.task.categoryNotFound")
 	}
 	if _, ok := s.lookupColor(t.ColorID); !ok {
-		return errors.New("找不到任务对应的颜色")
+		return i18n.Error("validation.task.colorNotFound")
 	}
 	if !slices.Contains(Statuses[:], t.Status) {
-		return errors.New("任务状态无效")
+		return i18n.Error("validation.task.status")
 	}
 	if _, ok := ParseDay(string(t.Start)); t.Start != "" && !ok {
-		return errors.New("日期需填写有效的 YYYY-MM-DD（1900–9999 年）")
+		return i18n.Error("validation.task.date")
 	}
 	if t.Clock != "" && (t.Start == "" || !validClock(t.Clock)) {
-		return errors.New("填写任务时间时必须有日期，时间格式为 HH:MM（24 小时制）")
+		return i18n.Error("validation.task.time")
 	}
 	if err := t.Reminder.validate(t); err != nil {
 		return err
 	}
 	if _, ok := ParseDay(string(t.Deadline)); t.Deadline != "" && !ok {
-		return errors.New("截止日期需填写有效的 YYYY-MM-DD（1900–9999 年）")
+		return i18n.Error("validation.task.deadlineDate")
 	}
 	if t.DeadlineClock != "" {
 		if t.Deadline == "" || !validClock(t.DeadlineClock) {
-			return errors.New("填写截止时间时必须有截止日期，时间格式为 HH:MM（24 小时制）")
+			return i18n.Error("validation.task.deadlineTime")
 		}
 	}
 	if t.Repeats() && t.Deadline != "" {
-		return errors.New("周期任务不能设置截止日期，请改为单次任务")
+		return i18n.Error("validation.task.recurringWithDeadline")
 	}
 	if r := t.DeadlineReceipt; r != nil {
 		// ReminderTriggerUnix may outlive a disabled reminder; it is then
 		// ignored and cleared on the next edit.
 		if t.Deadline == "" || t.Repeats() || r.AnchorUnix <= 0 ||
 			(r.ReminderTriggerUnix != 0 && r.ReminderTriggerUnix >= r.AnchorUnix) {
-			return errors.New("截止提醒记录无效")
+			return i18n.Error("validation.task.deadlineReceipt")
 		}
 	}
 	r := t.Repeat
 	if t.Repeats() {
 		if t.Start == "" || r.Every < 1 || r.Every > 3650 {
-			return errors.New("周期任务需要起始日期，重复间隔应为 1–3650")
+			return i18n.Error("validation.task.repeatInterval")
 		}
 		if r.Weekdays > 127 || (r.Weekdays != 0 && r.Unit != Weekly) {
-			return errors.New("每周指定的星期无效")
+			return i18n.Error("validation.task.repeatWeekdays")
 		}
 		if r.Until != "" {
 			if _, ok := ParseDay(string(r.Until)); !ok || r.Until < t.Start {
-				return errors.New("结束日期格式为 YYYY-MM-DD，且不能早于起始日期")
+				return i18n.Error("validation.task.repeatEnd")
 			}
 		}
 		if t.NextDate(t.Start) == "" {
-			return errors.New("此周期设置未产生任何任务日期，请检查重复规则和结束日期")
+			return i18n.Error("validation.task.repeatNoDates")
 		}
 	}
 	for day, status := range t.History {
 		if !t.Repeats() || !t.occursOn(day) || !slices.Contains(Statuses[:], status) {
-			return errors.New("周期任务的状态记录无效")
+			return i18n.Error("validation.task.repeatHistory")
 		}
 	}
 	return t.validateSubtasks()
@@ -774,46 +775,49 @@ func (s State) validateTask(t Task) error {
 
 func (s State) validate() error {
 	if s.Version != 1 {
-		return errors.New("不支持的数据版本")
+		return i18n.Error("validation.version")
 	}
 	for _, action := range [...]Action{s.Settings.SingleClick, s.Settings.RightClick, s.Settings.DoubleClick} {
 		if !slices.Contains(Actions[:], action) {
-			return errors.New("鼠标动作设置无效")
+			return i18n.Error("validation.settings.mouseAction")
 		}
 	}
 	for _, action := range [...]Action{s.Settings.BlankClick, s.Settings.BlankDoubleClick} {
 		if !slices.Contains(BlankActions[:], action) {
-			return errors.New("空白处鼠标动作设置无效")
+			return i18n.Error("validation.settings.blankMouseAction")
 		}
 	}
 	if n := s.Settings.ScheduleDays; n < 1 || n > MaxScheduleDays {
-		return fmt.Errorf("周期日程显示天数应为 1–%d 天", MaxScheduleDays)
+		return i18n.Error("validation.settings.scheduleDays", MaxScheduleDays)
 	}
 	if err := s.Settings.CalendarHolidayYears.Validate(); err != nil {
 		return err
 	}
 	if n := s.Settings.EffectiveFontSize(); n < MinFontSize || n > MaxFontSize {
-		return fmt.Errorf("字号应为 %d–%d px", MinFontSize, MaxFontSize)
+		return i18n.Error("validation.settings.fontSize", MinFontSize, MaxFontSize)
 	}
 	if n := s.Settings.ChecklistMinColumns; n != 0 && (n < MinChecklistMinColumns || n > MaxChecklistMinColumns) {
-		return fmt.Errorf("分类列最少显示数量应为 %d–%d 列", MinChecklistMinColumns, MaxChecklistMinColumns)
+		return i18n.Error("validation.settings.checklistMinColumns", MinChecklistMinColumns, MaxChecklistMinColumns)
 	}
 	for id, width := range s.Settings.ColumnWidths {
 		if width < MinColumnWidth || width > MaxColumnWidth {
-			return fmt.Errorf("清单列宽应为 %d–%d px", MinColumnWidth, MaxColumnWidth)
+			return i18n.Error("validation.settings.columnWidth", MinColumnWidth, MaxColumnWidth)
 		}
 		// The empty ID is the 未分类 column; any other ID must exist.
 		if id != "" && s.categoryIndex(id) < 0 {
-			return errors.New("清单列宽指向了不存在的分类")
+			return i18n.Error("validation.settings.columnCategory")
 		}
 	}
 	switch s.Settings.FontStyle {
 	case FontSystem, FontYaHei, FontYaHeiBold, FontDengXian, FontSimSun:
 	default:
-		return errors.New("请选择有效的字体样式")
+		return i18n.Error("validation.settings.fontStyle")
 	}
 	if err := s.Settings.Robot.Validate(); err != nil {
 		return err
+	}
+	if id := s.Settings.Language; id != "" && !i18n.ValidLocale(id) {
+		return i18n.Error("validation.settings.language")
 	}
 	if err := s.validateCustomColors(); err != nil {
 		return err
@@ -821,7 +825,7 @@ func (s State) validate() error {
 	categoryIDs := make(map[string]bool)
 	for _, c := range s.Categories {
 		if c.ID == "" || categoryIDs[c.ID] {
-			return errors.New("分类编号缺失或重复")
+			return i18n.Error("validation.category.id")
 		}
 		categoryIDs[c.ID] = true
 		if err := s.validateCategoryName(c.ID, c.Name); err != nil {
@@ -831,7 +835,7 @@ func (s State) validate() error {
 	taskIDs := make(map[string]bool)
 	for _, t := range s.Tasks {
 		if t.ID == "" || taskIDs[t.ID] {
-			return errors.New("任务编号缺失或重复")
+			return i18n.Error("validation.task.id")
 		}
 		taskIDs[t.ID] = true
 		if err := s.validateTask(t); err != nil {

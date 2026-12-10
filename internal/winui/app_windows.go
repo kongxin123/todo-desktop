@@ -9,6 +9,7 @@ import (
 	"unsafe"
 
 	"todo-desktop/internal/dingtalk"
+	"todo-desktop/internal/i18n"
 	"todo-desktop/internal/tasks"
 )
 
@@ -73,6 +74,10 @@ type app struct {
 	tray      trayIcon
 	startup   autoStart
 	imgui     *imguiView
+
+	languageDir    string
+	languages      i18n.Set
+	languageIssues []error
 }
 
 type LaunchOptions struct {
@@ -122,13 +127,14 @@ func Run(options LaunchOptions) error {
 	a := &app{store: store, state: store.Snapshot(), dpi: dpiForSystem(),
 		day: today, today: today, ctx: ctx, startup: startup, sendRobot: dingtalk.Send,
 		holidays: tasks.OpenHolidayCalendar(options.DataDir, nil), version: options.Version}
+	a.readLanguages(options.DataDir)
 	area := workArea(0)
 	x, y, w, h := center(0, min(area.width()-a.px(24), a.imguiPx(1180)), min(area.height()-a.px(50), a.imguiPx(760)))
-	a.h, err = createWindow(0, wsOverlapped, windowClass, "任务日程", x, y, w, h, 0, 0)
+	a.h, err = createWindow(0, wsOverlapped, windowClass, tr("app.name"), x, y, w, h, 0, 0)
 	if err != nil {
-		return fmt.Errorf("无法打开应用窗口：%w", err)
+		return i18n.Wrap("startup.window", err)
 	}
-	a.imgui = &imguiView{a: a, footer: "本地 SQLite · 任务保存于此设备"}
+	a.imgui = &imguiView{a: a, footer: tr("app.footer")}
 	windowProcs[a.h] = a.imgui.message
 	defer func() {
 		a.imgui.closeReminder()
@@ -140,7 +146,7 @@ func Run(options LaunchOptions) error {
 		return err
 	}
 	if timer, _, err := pSetTimer.Call(uintptr(a.h), clockTimer, 1000, 0); timer == 0 {
-		return fmt.Errorf("无法启动提醒计时器：%w", err)
+		return i18n.Wrap("startup.timer", err)
 	}
 	// Register the notification icon before showing anything. A normal
 	// launch never shows the main window when the tray is usable.
@@ -163,7 +169,7 @@ func (a *app) runMessages() error {
 		result, _, err := pGetMessage.Call(uintptr(unsafe.Pointer(&msg)), 0, 0, 0)
 		switch int32(result) {
 		case -1:
-			return fmt.Errorf("读取 Windows 消息失败：%w", err)
+			return i18n.Wrap("startup.messages", err)
 		case 0:
 			return nil
 		}

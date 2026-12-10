@@ -5,21 +5,25 @@ import (
 	_ "embed"
 	"encoding/json"
 	"errors"
-	"fmt"
 	"net/url"
 	"os"
 	"path/filepath"
 	"strings"
 
 	_ "modernc.org/sqlite"
+
+	"todo-desktop/internal/i18n"
 )
 
 const (
 	DatabaseName  = "tasks.sqlite3"
 	LegacyName    = "data.json"
 	applicationID = 0x54434c44
-	schemaVersion = 15
+	schemaVersion = 16
 )
+
+//go:embed schema_language.sql
+var schemaLanguage string
 
 //go:embed schema_checklist_min_columns.sql
 var schemaChecklistMinColumns string
@@ -83,7 +87,7 @@ func Open(path, fallbackJSON string) (*Store, error) {
 	}
 	store, err := openSQLite(abs, fallbackJSON)
 	if err != nil {
-		return nil, fmt.Errorf("无法打开 SQLite 数据（请确认数据目录可写）：%w", err)
+		return nil, i18n.Wrap("storage.open", err)
 	}
 	return store, nil
 }
@@ -147,72 +151,77 @@ func openSnapshot(db *sql.DB, seed *State, initial func() (State, error)) (*Stor
 		// Schema changes commit only after the upgraded snapshot validates.
 		if version < 2 {
 			if _, err = tx.Exec(schemaSubtasks); err != nil {
-				return nil, fmt.Errorf("无法升级子任务数据：%w", err)
+				return nil, i18n.Wrap("storage.migrate.subtasks", err)
 			}
 		}
 		if version < 3 {
 			if _, err = tx.Exec(schemaSchedule); err != nil {
-				return nil, fmt.Errorf("无法升级周期日程设置：%w", err)
+				return nil, i18n.Wrap("storage.migrate.schedule", err)
 			}
 		}
 		if version < 4 {
 			if _, err = tx.Exec(schemaBlankDoubleClick); err != nil {
-				return nil, fmt.Errorf("无法升级列表鼠标设置：%w", err)
+				return nil, i18n.Wrap("storage.migrate.listMouse", err)
 			}
 		}
 		if version < 5 {
 			if _, err = tx.Exec(schemaTheme); err != nil {
-				return nil, fmt.Errorf("无法升级外观设置：%w", err)
+				return nil, i18n.Wrap("storage.migrate.appearance", err)
 			}
 		}
 		if version < 6 {
 			if _, err = tx.Exec(schemaReminderClock); err != nil {
-				return nil, fmt.Errorf("无法升级任务提醒时间：%w", err)
+				return nil, i18n.Wrap("storage.migrate.reminderTime", err)
 			}
 		}
 		if version < 7 {
 			if _, err = tx.Exec(schemaReminderDelivery); err != nil {
-				return nil, fmt.Errorf("无法升级任务通知方式：%w", err)
+				return nil, i18n.Wrap("storage.migrate.reminderDelivery", err)
 			}
 		}
 		if version < 8 {
 			if _, err = tx.Exec(schemaFontPreferences); err != nil {
-				return nil, fmt.Errorf("无法升级字体设置：%w", err)
+				return nil, i18n.Wrap("storage.migrate.font", err)
 			}
 		}
 		if version < 9 {
 			if _, err = tx.Exec(schemaDeadline); err != nil {
-				return nil, fmt.Errorf("无法升级任务截止时间：%w", err)
+				return nil, i18n.Wrap("storage.migrate.deadline", err)
 			}
 		}
 		if version < 10 {
 			if _, err = tx.Exec(schemaBlankActions); err != nil {
-				return nil, fmt.Errorf("无法升级空白处鼠标动作设置：%w", err)
+				return nil, i18n.Wrap("storage.migrate.blankMouse", err)
 			}
 		}
 		if version < 11 {
 			if _, err = tx.Exec(schemaCalendarMarks); err != nil {
-				return nil, fmt.Errorf("无法升级日历显示设置：%w", err)
+				return nil, i18n.Wrap("storage.migrate.calendar", err)
 			}
 		}
 		if version < 12 {
 			if _, err = tx.Exec(schemaColumnWidths); err != nil {
-				return nil, fmt.Errorf("无法升级清单列宽设置：%w", err)
+				return nil, i18n.Wrap("storage.migrate.columnWidth", err)
 			}
 		}
 		if version < 13 {
 			if _, err = tx.Exec(schemaCalendarHolidaySync); err != nil {
-				return nil, fmt.Errorf("无法升级班休更新设置：%w", err)
+				return nil, i18n.Wrap("storage.migrate.holidaySync", err)
 			}
 		}
 		if version < 14 {
 			if _, err = tx.Exec(schemaCalendarHolidayYears); err != nil {
-				return nil, fmt.Errorf("无法升级班休缓存年份设置：%w", err)
+				return nil, i18n.Wrap("storage.migrate.holidayYears", err)
 			}
 		}
 		if version < 15 {
 			if _, err = tx.Exec(schemaChecklistMinColumns); err != nil {
-				return nil, fmt.Errorf("无法升级分类列最少显示数量设置：%w", err)
+				return nil, i18n.Wrap("storage.migrate.checklistMinColumns", err)
+			}
+		}
+		if version < 16 {
+			if _, err = tx.Exec(schemaLanguage); err != nil {
+				return nil, i18n.Wrap("storage.migrate.language", err)
 			}
 		}
 		s.state, s.revision, err = readSnapshot(tx)
@@ -220,7 +229,7 @@ func openSnapshot(db *sql.DB, seed *State, initial func() (State, error)) (*Stor
 			return nil, err
 		}
 		if err = s.state.validate(); err != nil {
-			return nil, fmt.Errorf("数据库内容无效，原数据未改动：%w", err)
+			return nil, i18n.Wrap("storage.invalidSnapshot", err)
 		}
 	case id == 0 && version == 0:
 		var count int
@@ -228,7 +237,7 @@ func openSnapshot(db *sql.DB, seed *State, initial func() (State, error)) (*Stor
 			return nil, err
 		}
 		if count != 0 {
-			return nil, errors.New("这不是任务日程数据库，未修改原文件")
+			return nil, i18n.Error("storage.notTaskDatabase")
 		}
 		if seed == nil {
 			state, err := initial()
@@ -241,7 +250,7 @@ func openSnapshot(db *sql.DB, seed *State, initial func() (State, error)) (*Stor
 		schema := strings.Join([]string{schemaV1, schemaSubtasks, schemaSchedule, schemaBlankDoubleClick,
 			schemaTheme, schemaReminderClock, schemaReminderDelivery, schemaFontPreferences, schemaDeadline,
 			schemaBlankActions, schemaCalendarMarks, schemaColumnWidths, schemaCalendarHolidaySync, schemaCalendarHolidayYears,
-			schemaChecklistMinColumns}, "\n")
+			schemaChecklistMinColumns, schemaLanguage}, "\n")
 		if _, err = tx.Exec(schema); err != nil {
 			return nil, err
 		}
@@ -249,7 +258,7 @@ func openSnapshot(db *sql.DB, seed *State, initial func() (State, error)) (*Stor
 			return nil, err
 		}
 	default:
-		return nil, errors.New("无法识别此数据库或数据库版本不受支持，未修改原文件")
+		return nil, i18n.Error("storage.unsupportedDatabase")
 	}
 	if err = tx.Commit(); err != nil {
 		return nil, err
@@ -267,7 +276,7 @@ func importJSON(paths ...string) (State, error) {
 			continue
 		}
 		if err != nil {
-			return State{}, fmt.Errorf("无法读取旧数据：%w", err)
+			return State{}, i18n.Wrap("storage.legacy.read", err)
 		}
 		// Older JSON may not include the right-click or schedule display settings.
 		state := State{Settings: Settings{RightClick: EditTask, BlankClick: BlankNewTask,
@@ -276,10 +285,10 @@ func importJSON(paths ...string) (State, error) {
 		// The same defaults apply when the JSON has no settings object at all,
 		// which skips Settings.UnmarshalJSON.
 		if json.Unmarshal(data, &state) != nil {
-			return State{}, fmt.Errorf("旧数据不是有效的 JSON 文件，原文件未改动：%s", path)
+			return State{}, i18n.Error("storage.legacy.invalidJSON", path)
 		}
 		if err = state.validate(); err != nil {
-			return State{}, fmt.Errorf("旧数据内容无效，原文件未改动：%w", err)
+			return State{}, i18n.Wrap("storage.legacy.invalidData", err)
 		}
 		return state, nil
 	}
@@ -299,7 +308,7 @@ func (s *Store) Update(change func(*State) error) error {
 	}
 	err := s.save(next)
 	if err != nil {
-		return fmt.Errorf("保存 SQLite 数据失败：%w", err)
+		return i18n.Wrap("storage.save", err)
 	}
 	s.state, s.revision = next, s.revision+1
 	return nil
@@ -318,7 +327,7 @@ func (s *Store) save(next State) error {
 		return err
 	}
 	if revision != s.revision {
-		return errors.New("数据库已在其他窗口中改动，请退出后重新打开")
+		return i18n.Error("storage.staleSnapshot")
 	}
 	if err = writeSnapshot(tx, s.state, next, s.revision+1); err != nil {
 		return err

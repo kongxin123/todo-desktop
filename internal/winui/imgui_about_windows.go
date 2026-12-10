@@ -1,8 +1,6 @@
 package winui
 
-import (
-	ui "todo-desktop/internal/imgui"
-)
+import ui "todo-desktop/internal/imgui"
 
 // Product links shown in the About dialog. The website is the project's
 // official page; the repository is where source and release ZIPs are published.
@@ -12,35 +10,37 @@ const (
 )
 
 func (v *imguiView) aboutEditor() {
-	version := v.a.version
-	if version == "" {
-		version = "开发版本"
-	}
-	v.open("关于任务日程", ui.Vec{X: 560, Y: 396}, func() {
-		ui.Text("任务日程", ui.TextTitle)
-		ui.Text("版本 "+version, ui.TextMuted)
-		ui.Space(4)
-		ui.Text("官网", ui.TextRegular)
-		ui.SameLine()
-		if ui.Button("打开官网###about-website", 84, ui.Link) {
-			v.openAboutLink(projectWebsiteURL)
+	v.open(tr("about.title", tr("app.name")), ui.Vec{X: 596, Y: 396}, func() {
+		if ui.Child("about-info", imguiTaskDialogBodySize(), 0) {
+			version := v.a.version
+			if version == "" {
+				version = tr("about.development_version")
+			}
+			ui.Text(tr("app.name"), ui.TextTitle)
+			ui.Text(tr("about.version", version), ui.TextMuted)
+			ui.Space(4)
+			ui.Text(tr("about.website"), ui.TextRegular)
+			ui.SameLine()
+			if ui.Button(tr("about.open_website")+"###about-website", 0, ui.Link) {
+				v.openAboutLink(projectWebsiteURL)
+			}
+			ui.SameLine()
+			ui.Wrap(projectWebsiteURL, ui.TextRegular)
+			ui.Tip(tr("about.open_tip", projectWebsiteURL))
+			ui.Text(tr("about.github"), ui.TextRegular)
+			ui.SameLine()
+			if ui.Button(tr("about.open_github")+"###about-github", 0, ui.Link) {
+				v.openAboutLink(projectGitHubURL)
+			}
+			ui.SameLine()
+			ui.Wrap(projectGitHubURL, ui.TextRegular)
+			ui.Tip(tr("about.open_tip", projectGitHubURL))
+			ui.Line()
+			ui.Wrap(tr("about.local_data"), ui.TextSmall)
+			ui.Wrap(tr("about.components"), ui.TextSmall)
 		}
-		ui.SameLine()
-		ui.Text(projectWebsiteURL, ui.TextRegular)
-		ui.Tip("用默认浏览器打开 " + projectWebsiteURL)
-		ui.Text("GitHub", ui.TextRegular)
-		ui.SameLine()
-		if ui.Button("打开仓库###about-github", 84, ui.Link) {
-			v.openAboutLink(projectGitHubURL)
-		}
-		ui.SameLine()
-		ui.Text(projectGitHubURL, ui.TextRegular)
-		ui.Tip("用默认浏览器打开 " + projectGitHubURL)
-		ui.Line()
-		ui.Wrap("本机待办清单、月历和周期日程。任务保存在这台电脑的 SQLite 文件中，不经过云端；钉钉推送和班休联网更新只有在设置中开启后才使用网络。", ui.TextSmall)
-		ui.Wrap("界面使用 Dear ImGui，农历、节日和节气由 lunar-go 计算；班休在线数据来自 holiday-cn。以上组件按各自的许可分发。", ui.TextSmall)
-		ui.Line()
-		_ = v.taskDialogFooter("关闭", "")
+		ui.EndChild()
+		v.taskDialogFooter(tr("common.close")+"###about-close", "")
 	})
 }
 
@@ -48,6 +48,6 @@ func (v *imguiView) aboutEditor() {
 // browser, so the URL stays available to copy from the dialog.
 func (v *imguiView) openAboutLink(url string) {
 	if !openURL(url) {
-		v.warn("无法打开浏览器，请手动复制访问：\n" + url)
+		v.warn(tr("about.open_failed", url))
 	}
 }

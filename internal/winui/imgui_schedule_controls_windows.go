@@ -3,7 +3,6 @@
 package winui
 
 import (
-	"fmt"
 	"strconv"
 	"strings"
 	"time"
@@ -13,23 +12,27 @@ import (
 )
 
 func (v *imguiView) drawScheduleControls(r imguiBoardRect) {
-	const dateWidth, daysWidth, quickWidth, gap = 156, 108, 56, 8
+	const dateWidth, daysWidth, quickWidth, gap = 156, 128, 88, 8
 	ui.Place(r.start())
-	if ui.Button("开始 "+string(v.scheduleStart)+"…###schedule-start", dateWidth, ui.Plain) {
+	if ui.Button(tr("datePicker.schedule.start", v.scheduleStart)+"###schedule-start", dateWidth, ui.Plain) {
 		v.chooseScheduleStart()
 	}
-	ui.Tip("选择开始日期")
+	ui.Tip(tr("datePicker.title.scheduleStart"))
 	ui.SameLine()
-	if ui.Button(fmt.Sprintf("显示 %d 天…###schedule-days", v.a.state.Settings.ScheduleDays), daysWidth, ui.Plain) {
+	if ui.Button(tr("datePicker.schedule.days", v.a.state.Settings.ScheduleDays)+"###schedule-days", daysWidth, ui.Plain) {
 		v.editScheduleDays()
 	}
 
 	quickX := r.x + r.w - 3*quickWidth - 2*gap
 	helpX := r.x + dateWidth + daysWidth + 3*gap
-	if quickX-helpX >= 180 {
-		imguiBoardRect{helpX, r.y, quickX - helpX - gap, r.h}.text("显示有任务时间或固定提醒时间的周期任务", ui.MutedInk, epSmallFontSize, 0)
+	if quickX-helpX >= 292 {
+		imguiBoardRect{helpX, r.y, quickX - helpX - gap, r.h}.text(tr("datePicker.schedule.help"), ui.MutedInk, epSmallFontSize, 0)
 	}
-	for i, label := range [...]string{"今天", "明天", "后天"} {
+	for i, label := range [...]string{
+		tr("common.today") + "###schedule-today",
+		tr("datePicker.schedule.tomorrow") + "###schedule-tomorrow",
+		tr("datePicker.schedule.inTwoDays") + "###schedule-in-two-days",
+	} {
 		day := v.a.today.Add(i)
 		ui.Place(imguiBoardPoint(quickX+float32(i)*(quickWidth+gap), r.y))
 		ui.Disabled(day == "")
@@ -43,10 +46,10 @@ func (v *imguiView) drawScheduleControls(r imguiBoardRect) {
 func (v *imguiView) editScheduleDays() {
 	draft := strconv.Itoa(v.a.state.Settings.ScheduleDays)
 	invalid, focus := false, true
-	v.open("周期日程显示天数", ui.Vec{X: 392, Y: 222}, func() {
+	v.open(tr("datePicker.schedule.daysTitle"), ui.Vec{X: 392, Y: 222}, func() {
 		var enter bool
 		if ui.Child("schedule-days-fields", ui.Vec{Y: max(1, ui.Available().Y-52)}, 0) {
-			ui.Text(fmt.Sprintf("显示天数（1–%d）", tasks.MaxScheduleDays), ui.TextRegular)
+			ui.Text(tr("datePicker.schedule.daysLabel", tasks.MaxScheduleDays), ui.TextRegular)
 			if focus {
 				ui.FocusNext(true)
 				focus = false
@@ -56,9 +59,9 @@ func (v *imguiView) editScheduleDays() {
 				invalid = false
 			}
 			if invalid {
-				ui.Text(fmt.Sprintf("请输入 1–%d 之间的整数。", tasks.MaxScheduleDays), ui.TextDanger)
+				ui.Wrap(tr("datePicker.schedule.invalidDays", tasks.MaxScheduleDays), ui.TextDanger)
 			} else {
-				ui.Text("保存后，下次打开仍使用此天数。", ui.TextSmall)
+				ui.Wrap(tr("datePicker.schedule.daysHelp"), ui.TextSmall)
 			}
 		}
 		ui.EndChild()
@@ -70,7 +73,7 @@ func (v *imguiView) editScheduleDays() {
 			}
 			if days != v.a.state.Settings.ScheduleDays {
 				if err := v.update(func(s *tasks.State) error { s.Settings.ScheduleDays = days; return nil }); err != nil {
-					v.warn(err.Error())
+					v.warn(trError(err))
 					return
 				}
 				if !v.scheduleIncludes(v.a.day) {
@@ -83,7 +86,7 @@ func (v *imguiView) editScheduleDays() {
 }
 
 func (v *imguiView) chooseScheduleStart() {
-	v.chooseDate("选择开始日期", string(v.scheduleStart), v.a.today, v.setSchedulePage)
+	v.chooseDate(tr("datePicker.title.scheduleStart"), string(v.scheduleStart), v.a.today, v.setSchedulePage)
 }
 
 // Choose a date without altering the calling form or schedule until confirmed.
@@ -97,7 +100,7 @@ func (v *imguiView) chooseDate(title, draft string, fallback tasks.Day, apply fu
 	v.open(title, ui.Vec{X: 392, Y: 454}, func() {
 		var enter bool
 		if ui.Child("date-fields", ui.Vec{Y: max(1, ui.Available().Y-52)}, 0) {
-			ui.Text("日期（YYYY-MM-DD）", ui.TextRegular)
+			ui.Text(tr("datePicker.dateLabel", imguiTaskDateFormat), ui.TextRegular)
 			enter = ui.InputActive() && ui.KeyPressed(ui.Enter)
 			if ui.Input("picker-date", &draft, ui.Vec{X: max(120, ui.Available().X-72)}, 0) {
 				invalid = false
@@ -106,7 +109,7 @@ func (v *imguiView) chooseDate(title, draft string, fallback tasks.Day, apply fu
 				}
 			}
 			ui.SameLine()
-			if ui.Button("今天###picker-today", 64, ui.Plain) {
+			if ui.Button(tr("common.today")+"###picker-today", 64, ui.Plain) {
 				draft, invalid = string(v.a.today), false
 				month = imguiBoardMonthStart(v.a.today)
 			}
@@ -115,7 +118,7 @@ func (v *imguiView) chooseDate(title, draft string, fallback tasks.Day, apply fu
 				draft, invalid = string(day), false
 			}
 			if invalid {
-				ui.Text("请输入有效日期，例如 2026-12-09。", ui.TextDanger)
+				ui.Wrap(tr("datePicker.invalidDate", "2026-12-09"), ui.TextDanger)
 			}
 		}
 		ui.EndChild()
@@ -135,9 +138,9 @@ func (v *imguiView) scheduleDialogApply() bool {
 	p := ui.Cursor()
 	p.X += max(0, ui.Available().X-184)
 	ui.Place(p)
-	cancel := ui.Button("取消", 88, ui.Plain)
+	cancel := ui.Button(tr("common.cancel")+"###schedule-cancel", 88, ui.Plain)
 	ui.SameLine()
-	apply := ui.Button("确定", 88, ui.Primary)
+	apply := ui.Button(tr("common.confirm")+"###schedule-confirm", 88, ui.Primary)
 	if cancel {
 		v.close()
 	}
@@ -146,12 +149,15 @@ func (v *imguiView) scheduleDialogApply() bool {
 
 func drawMonthPicker(month *time.Time, chosen, today tasks.Day) tasks.Day {
 	p, width := ui.Cursor(), ui.Available().X
-	const navWidth = 64
+	const navWidth = 100
 	for _, nav := range [...]struct {
 		label string
 		step  int
 		x     float32
-	}{{"上个月", -1, p.X}, {"下个月", 1, p.X + width - navWidth}} {
+	}{
+		{tr("datePicker.previousMonth") + "###picker-previous-month", -1, p.X},
+		{tr("datePicker.nextMonth") + "###picker-next-month", 1, p.X + width - navWidth},
+	} {
 		target := month.AddDate(0, nav.step, 0)
 		ui.Place(imguiBoardPoint(nav.x, p.Y))
 		ui.Disabled(tasks.DayOf(target) == "")
@@ -160,13 +166,12 @@ func drawMonthPicker(month *time.Time, chosen, today tasks.Day) tasks.Day {
 		}
 		ui.EndDisabled()
 	}
-	imguiBoardRect{p.X + navWidth, p.Y, width - 2*navWidth, epControlHeight}.text(
-		fmt.Sprintf("%d 年 %d 月", month.Year(), month.Month()), ui.Ink, epFontSize, .5)
+	imguiBoardRect{p.X + navWidth, p.Y, width - 2*navWidth, epControlHeight}.text(monthText(*month), ui.Ink, epFontSize, .5)
 
 	const weekHeight, cellHeight = 24, 28
 	weekY, cellW := p.Y+epControlHeight+4, width/7
-	for i, label := range weekLabels {
-		imguiBoardRect{p.X + float32(i)*cellW, weekY, cellW, weekHeight}.text(label, ui.MutedInk, epSmallFontSize, .5)
+	for i := range 7 {
+		imguiBoardRect{p.X + float32(i)*cellW, weekY, cellW, weekHeight}.text(shortWeekday(i), ui.MutedInk, epSmallFontSize, .5)
 	}
 	var picked tasks.Day
 	offset := tasks.WeekdayIndex(*month)

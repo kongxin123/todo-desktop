@@ -1,0 +1,24 @@
+{
+  "version": 1,
+  "locale": "fr",
+  "name": "Français",
+  "messages": {
+    "app.name": "Agenda des tâches",
+    "app.footer": "SQLite local · Les tâches restent sur cet appareil",
+    "board.tab.checklist": "Liste de tâches",
+    "board.tab.calendar": "Calendrier",
+    "board.tab.schedule": "Planning",
+    "board.tab.series": "Récurrences",
+    "board.about": "À propos",
+    "board.settings": "Paramètres",
+    "board.count": "Tâches : {1}",
+    "category.uncategorized": "Sans catégorie",
+    "common.cancel": "Annuler",
+    "common.close": "Fermer",
+    "common.confirm": "OK",
+    "common.today": "Aujourd’hui",
+    "settings.language": "Langue de l’interface",
+    "tray.open": "Ouvrir {1}",
+    "tray.exit": "Quitter"
+  }
+}

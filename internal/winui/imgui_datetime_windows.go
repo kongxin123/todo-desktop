@@ -15,25 +15,24 @@ import (
 // same field, and the typed value is checked before the form is saved, so a
 // mistyped date or time is reported instead of being silently dropped.
 
-// imguiDateField draws the text field and its "选日期…" button. pickerLabel must
-// be unique in the dialog and is part of the button's id.
+// imguiDateField draws the text field and its date picker button. pickerLabel
+// must be unique in the dialog and is part of the button's ID.
 func (v *imguiView) imguiDateField(id string, value *string, width float32, pickerLabel, title string, fallback tasks.Day, enabled bool) {
 	ui.Disabled(!enabled)
 	ui.Input(id, value, ui.Vec{X: width}, 0)
 	ui.SameLine()
-	if ui.Button("选日期…###"+pickerLabel, 88, ui.Plain) {
+	if ui.Button(tr("datePicker.choose")+"###"+pickerLabel, 96, ui.Plain) {
 		v.chooseDate(title, *value, fallback, func(day tasks.Day) { *value = string(day) })
 	}
 	ui.EndDisabled()
 }
 
-// imguiClockField draws a HH:MM text field and a picker. selected is the hour
-// and minute pair the picker should start from; a zero or negative value means
-// the current text is not a valid time yet.
+// imguiClockField draws a HH:MM text field and a picker. The hour and minute
+// determine where the picker starts, even when the text is not valid yet.
 func (v *imguiView) imguiClockField(id, pickerLabel string, value *string, width float32, hour, minute int) {
 	ui.Input(id, value, ui.Vec{X: width}, 0)
 	ui.SameLine()
-	if ui.Button("选时间…###"+pickerLabel, 88, ui.Plain) {
+	if ui.Button(tr("clockPicker.choose")+"###"+pickerLabel, 96, ui.Plain) {
 		v.chooseClock(value, hour, minute)
 	}
 }
@@ -46,7 +45,7 @@ func clockProblem(value string) string {
 		return ""
 	}
 	if _, ok := tasks.ParseClock(value); !ok {
-		return "时间格式应为 HH:MM（24 小时制），例如 16:30。"
+		return tr("clockPicker.invalidFormat")
 	}
 	return ""
 }
@@ -59,7 +58,7 @@ func dateProblem(value string) string {
 		return ""
 	}
 	if _, ok := tasks.ParseDay(value); !ok {
-		return "日期格式应为 YYYY-MM-DD，例如 2026-12-10。"
+		return tr("datePicker.invalidFormat")
 	}
 	return ""
 }
@@ -73,23 +72,23 @@ func (v *imguiView) chooseClock(value *string, hour, minute int) {
 	if minute < 0 || minute > 59 {
 		minute = 0
 	}
-	v.open("选择时间", ui.Vec{X: 360, Y: 250}, func() {
-		ui.Text("小时", ui.TextRegular)
+	v.open(tr("clockPicker.title"), ui.Vec{X: 360, Y: 250}, func() {
+		ui.Text(tr("clockPicker.hour"), ui.TextRegular)
 		ui.SameLine()
 		reminderTimeCombo("picker-hour", 24, &hour)
 		ui.SameLine()
-		ui.Text("分", ui.TextRegular)
+		ui.Text(tr("clockPicker.minute"), ui.TextRegular)
 		ui.SameLine()
 		reminderTimeCombo("picker-minute", 60, &minute)
 		p := ui.Cursor()
 		p.X += max(0, ui.Available().X-184)
 		ui.Place(p)
-		if ui.Button("取消", 88, ui.Plain) {
+		if ui.Button(tr("common.cancel")+"###clock-picker-cancel", 88, ui.Plain) {
 			v.close()
 			return
 		}
 		ui.SameLine()
-		if ui.Button("确定", 88, ui.Primary) {
+		if ui.Button(tr("common.confirm")+"###clock-picker-confirm", 88, ui.Primary) {
 			*value = fmt.Sprintf("%02d:%02d", hour, minute)
 			v.close()
 		}

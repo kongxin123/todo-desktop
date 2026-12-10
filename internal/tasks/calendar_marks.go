@@ -24,10 +24,11 @@ const (
 // DayMark is the calendar annotation of one date: its lunar date, festival or
 // solar term, and the official work/rest arrangement.
 type DayMark struct {
-	Lunar    string // e.g. 冬月初二
-	Festival string // statutory festival, lunar festival or solar term
-	Holiday  string // official holiday name when the date belongs to one
-	Workday  WorkdayKind
+	Lunar                string // e.g. 冬月初二
+	LunarMonth, LunarDay int    // A negative month number denotes a leap month.
+	Festival             string // statutory festival, lunar festival or solar term
+	Holiday              string // official holiday name when the date belongs to one
+	Workday              WorkdayKind
 }
 
 // LunarLabel is the short lunar date used inside a calendar cell: the month
@@ -59,7 +60,8 @@ func (c *HolidayCalendar) Mark(d Day) DayMark {
 	year, month, day := t.Year(), int(t.Month()), t.Day()
 	solar := lunarcal.NewSolarFromYmd(year, month, day)
 	lunar := solar.GetLunar()
-	mark := DayMark{Lunar: lunar.GetMonthInChinese() + "月" + lunar.GetDayInChinese()}
+	mark := DayMark{Lunar: lunar.GetMonthInChinese() + "月" + lunar.GetDayInChinese(),
+		LunarMonth: lunar.GetMonth(), LunarDay: lunar.GetDay()}
 	for e := lunar.GetFestivals().Front(); e != nil; e = e.Next() {
 		if name := normalizeFestival(e.Value.(string)); name != "" {
 			mark.Festival = name

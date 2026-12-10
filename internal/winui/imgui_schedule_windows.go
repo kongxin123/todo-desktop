@@ -4,7 +4,6 @@ package winui
 
 import (
 	"cmp"
-	"fmt"
 	"slices"
 	"strings"
 
@@ -118,8 +117,8 @@ func (v *imguiView) drawBoardSchedule(r imguiBoardRect) int {
 		label, tip   string
 		first        tasks.Day
 	}{
-		{r.x, -1, "##schedule-prev", fmt.Sprintf("前 %d 天", days), previous},
-		{r.x + r.w - arrowWidth, 1, "##schedule-next", fmt.Sprintf("后 %d 天", days), next},
+		{r.x, -1, "##schedule-prev", tr("schedule.previousDays", days), previous},
+		{r.x + r.w - arrowWidth, 1, "##schedule-next", tr("schedule.nextDays", days), next},
 	} {
 		ui.Place(imguiBoardPoint(button.x, y))
 		ui.Disabled(button.first == "")
@@ -196,14 +195,14 @@ func (v *imguiView) drawScheduleHeader(r imguiBoardRect, day tasks.Day) {
 	if day == v.a.today {
 		ink = ui.AccentText
 	}
-	label := "星期" + weekLabels[tasks.WeekdayIndex(day.CalendarTime())]
+	label := weekdayText(tasks.WeekdayIndex(day.CalendarTime()))
 	imguiBoardRect{r.x, r.y + 2, r.w, 22}.text(label, ink, epFontSize, .5)
 	imguiBoardRect{r.x, r.y + 23, r.w, 18}.text(string(day), ui.TextColor, epSmallFontSize, .5)
 	r.bottomRule(ui.LightBorder)
 	if hit.Focused && hit.NavVisible {
 		r.inset(2, 2).box(ui.NoColor, ui.Accent, epRadius)
 	}
-	ui.Tip("选择日期 " + string(day))
+	ui.Tip(tr("schedule.pickDate", day))
 }
 
 func imguiBoardScheduleRow(r imguiBoardRect, row tasks.Occurrence, rgb, bg uint32) {
@@ -212,7 +211,7 @@ func imguiBoardScheduleRow(r imguiBoardRect, row tasks.Occurrence, rgb, bg uint3
 	label, clockWidth := clock, float32(36)
 	if fromReminder {
 		// Keep the fixed reminder time visible even when the task has no time.
-		label, clockWidth = "提醒 "+clock, 62
+		label, clockWidth = tr("schedule.reminderClock", clock), 72
 	}
 	if r.w < 106 {
 		// Keep the title and time readable when many days fit side by side.

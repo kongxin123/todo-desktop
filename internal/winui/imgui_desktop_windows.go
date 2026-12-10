@@ -69,7 +69,7 @@ type imguiColumnResize struct {
 
 type imguiModal struct {
 	id                uint64
-	title             string
+	title             func() string
 	size              ui.Vec
 	draw              func()
 	dismissOnBackdrop bool
@@ -352,15 +352,15 @@ func (v *imguiView) drawTitle(width float32) {
 	const size = epChromeButton
 	h := v.a.h
 	maximized := v.main.chrome.maximized()
-	ui.TextAt(ui.Vec{X: epChromePadding}, ui.Vec{X: width - 3*size, Y: epChromeHeight}, "任务日程", ui.Ink, epTitleSize, 0)
-	labels := [3]string{"关闭到托盘", "最大化", "最小化"}
+	ui.TextAt(ui.Vec{X: epChromePadding}, ui.Vec{X: width - 3*size, Y: epChromeHeight}, tr("app.name"), ui.Ink, epTitleSize, 0)
+	labels := [3]string{tr("window.closeToTray"), tr("window.maximize"), tr("window.minimize")}
 	if maximized {
-		labels[1] = "还原"
+		labels[1] = tr("window.restore")
 	}
 	for i, label := range labels {
 		p := ui.Vec{X: width - float32((i+1)*size)}
 		ui.Place(p)
-		hit := ui.Hit(label, ui.Vec{X: size, Y: size})
+		hit := ui.Hit("caption/"+strconv.Itoa(i), ui.Vec{X: size, Y: size})
 		if hit.Hovered || hit.Active {
 			color := ui.AccentSoft
 			if hit.Active {
@@ -426,7 +426,16 @@ func (v *imguiView) open(title string, size ui.Vec, draw func()) {
 	v.openModal(title, size, false, draw)
 }
 
+// A task editor can stay open underneath Settings when the language changes.
+func (v *imguiView) openLocalized(key string, size ui.Vec, draw func()) {
+	v.addModal(func() string { return tr(key) }, size, false, draw)
+}
+
 func (v *imguiView) openModal(title string, size ui.Vec, dismissOnBackdrop bool, draw func()) {
+	v.addModal(func() string { return title }, size, dismissOnBackdrop, draw)
+}
+
+func (v *imguiView) addModal(title func() string, size ui.Vec, dismissOnBackdrop bool, draw func()) {
 	v.cancelClick()
 	v.modalID++
 	v.modals = append(v.modals, imguiModal{id: v.modalID, title: title, size: size, draw: draw, dismissOnBackdrop: dismissOnBackdrop})
@@ -457,11 +466,11 @@ func (v *imguiView) drawModal() {
 	dismiss := m.dismissOnBackdrop && !firstFrame && ui.ModalBackdropClicked()
 	ui.PushID(strconv.FormatUint(m.id, 10))
 	p, width := ui.Cursor(), ui.Available().X
-	ui.TextAt(p, ui.Vec{X: p.X + width - 34, Y: p.Y + 32}, m.title, ui.Ink, 18, 0)
+	ui.TextAt(p, ui.Vec{X: p.X + width - 34, Y: p.Y + 32}, m.title(), ui.Ink, 18, 0)
 	ui.Place(ui.Vec{X: p.X + width - 28, Y: p.Y})
-	close := ui.Hit("关闭对话框", ui.Vec{X: 28, Y: 28})
+	close := ui.Hit("close-dialog", ui.Vec{X: 28, Y: 28})
 	drawCaptionIcon(ui.Vec{X: p.X + width - 14, Y: p.Y + 14}, frameClose, false, close.Hovered || (close.Focused && close.NavVisible))
-	ui.Tip("关闭")
+	ui.Tip(tr("common.close"))
 	if dismiss || close.Pressed || ui.KeyPressed(ui.Escape) {
 		v.close()
 	} else {
@@ -494,14 +503,14 @@ func (v *imguiView) prompt(title, body string, confirmed func()) {
 			first = false
 		}
 		if confirmed == nil {
-			if ui.Button("知道了", 92, ui.Primary) {
+			if ui.Button(tr("common.ack"), 92, ui.Primary) {
 				v.close()
 			}
 			return
 		}
-		cancel := ui.Button("取消", 92, ui.Plain)
+		cancel := ui.Button(tr("common.cancel"), 92, ui.Plain)
 		ui.SameLine()
-		yes := ui.Button("确定", 92, ui.Primary)
+		yes := ui.Button(tr("common.confirm"), 92, ui.Primary)
 		if cancel || yes {
 			v.close()
 			if yes {
@@ -512,7 +521,7 @@ func (v *imguiView) prompt(title, body string, confirmed func()) {
 }
 
 func (v *imguiView) confirm(title, body string, confirmed func()) { v.prompt(title, body, confirmed) }
-func (v *imguiView) warn(body string)                             { v.prompt("任务日程", body, nil) }
+func (v *imguiView) warn(body string)                             { v.prompt(tr("app.name"), body, nil) }
 func (v *imguiView) notice(s string)                              { v.footer = s }
 
 func (v *imguiView) refresh(keep tasks.Ref) {
@@ -536,11 +545,11 @@ func (v *imguiView) changeStatus(row tasks.Occurrence, status tasks.Status) bool
 	}
 	ref := row.Ref()
 	if err := v.update(func(s *tasks.State) error { return s.SetStatus(ref, status) }); err != nil {
-		v.warn(err.Error())
+		v.warn(trError(err))
 		return false
 	}
 	v.selected = ref
-	v.notice("状态已更新：" + status.Label())
+	v.notice(tr("status.updated", statusText(status)))
 	return true
 }
 
@@ -640,7 +649,7 @@ func (v *imguiView) showReminder(item tasks.Reminder) {
 	x, y, width, height := center(owner, min(a.imguiPx(508), area.width()), min(a.imguiPx(240), area.height()))
 	h, err := createWindow(wsExTopMost, wsPopup|wsCaption, reminderWindowClass, title, x, y, width, height, owner, 0)
 	if err != nil {
-		v.notice("无法打开强制提醒窗口，将重试")
+		v.notice(tr("reminder.openFailed"))
 		v.alertAt = time.Now().Add(15 * time.Second)
 		return
 	}
@@ -654,7 +663,7 @@ func (v *imguiView) showReminder(item tasks.Reminder) {
 		if ui.Child("reminder-body", ui.Vec{X: bounds.X - 40, Y: bounds.Y - 114}, 0) {
 			ui.Wrap(item.Title, ui.TextTitle)
 			ui.Text(reminderTimesText(item), ui.TextRegular)
-			hint := "确认仅记录已读，不会改变任务状态。"
+			hint := tr("reminder.ackHint")
 			if item.Key.Kind == tasks.DeadlineStrong {
 				hint = reminderHint(item)
 			}
@@ -665,19 +674,19 @@ func (v *imguiView) showReminder(item tasks.Reminder) {
 		}
 		ui.EndChild()
 		ui.Place(ui.Vec{X: bounds.X - 136, Y: bounds.Y - 48})
-		if ui.Button("确认提醒", 116, ui.Primary) {
+		if ui.Button(tr("reminder.ack"), 116, ui.Primary) {
 			err := v.update(func(s *tasks.State) error { return s.RecordReminder(item.Key, true, false, time.Local) })
 			if err != nil && !errors.Is(err, tasks.ErrStaleReminder) {
-				failed = err.Error()
+				failed = trError(err)
 				return
 			}
-			v.notice("已确认提醒 · 任务状态不变")
+			v.notice(tr("reminder.ackNotice"))
 			v.onFrame(v.closeReminder)
 		}
 	}); err != nil {
 		window.dispose()
 		pDestroyWindow.Call(uintptr(h))
-		v.notice("无法绘制强制提醒，将重试：" + err.Error())
+		v.notice(tr("reminder.renderFailed", trError(err)))
 		v.alertAt = time.Now().Add(15 * time.Second)
 		return
 	}

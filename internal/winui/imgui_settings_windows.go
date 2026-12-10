@@ -10,15 +10,15 @@ import (
 )
 
 var imguiFontChoices = [...]struct {
-	style tasks.FontStyle
-	font  ui.Font
-	label string
+	style    tasks.FontStyle
+	font     ui.Font
+	labelKey string
 }{
-	{tasks.FontSystem, ui.SystemFont, "系统默认"},
-	{tasks.FontYaHei, ui.YaHeiFont, "微软雅黑"},
-	{tasks.FontYaHeiBold, ui.YaHeiBoldFont, "微软雅黑（加粗）"},
-	{tasks.FontDengXian, ui.DengXianFont, "等线"},
-	{tasks.FontSimSun, ui.SimSunFont, "宋体"},
+	{tasks.FontSystem, ui.SystemFont, "settings.font.system"},
+	{tasks.FontYaHei, ui.YaHeiFont, "settings.font.yahei"},
+	{tasks.FontYaHeiBold, ui.YaHeiBoldFont, "settings.font.yahei_bold"},
+	{tasks.FontDengXian, ui.DengXianFont, "settings.font.dengxian"},
+	{tasks.FontSimSun, ui.SimSunFont, "settings.font.simsun"},
 }
 
 func imguiFontIndex(style tasks.FontStyle) int {
@@ -30,22 +30,26 @@ func imguiFontIndex(style tasks.FontStyle) int {
 	return 0
 }
 
-func minColumnsLabel(n int) string { return strconv.Itoa(n) + " 列" }
+func minColumnsLabel(n int) string {
+	if n == 1 {
+		return tr("settings.tasks.column_count_one", n)
+	}
+	return tr("settings.tasks.column_count", n)
+}
 
 func fontSizeLabel(size int) string {
-	label := strconv.Itoa(size) + " px"
 	if size == tasks.DefaultFontSize {
-		label += "（默认）"
+		return tr("settings.font.default_size", size)
 	}
-	return label
+	return tr("settings.font.size", size)
 }
 
 func drawFontSettings(next *tasks.Settings, available [len(imguiFontChoices)]bool) {
 	width := ui.Available().X
-	ui.Text("字号", ui.TextRegular)
+	ui.Text(tr("settings.font.size_label"), ui.TextRegular)
 	ui.SameLine()
 	current := next.EffectiveFontSize()
-	if ui.Combo("font-size", fontSizeLabel(current), min(132, max(1, ui.Available().X))) {
+	if ui.Combo("font-size", fontSizeLabel(current), min(152, max(1, ui.Available().X))) {
 		for size := tasks.MinFontSize; size <= tasks.MaxFontSize; size++ {
 			if imguiBoardOption(strconv.Itoa(size), fontSizeLabel(size), size == current) {
 				next.FontSize = size
@@ -56,17 +60,17 @@ func drawFontSettings(next *tasks.Settings, available [len(imguiFontChoices)]boo
 		}
 		ui.EndCombo()
 	}
-	if width >= 480 {
+	if width >= 580 {
 		ui.SameLine()
 	}
-	ui.Text("字体样式", ui.TextRegular)
+	ui.Text(tr("settings.font.style_label"), ui.TextRegular)
 	ui.SameLine()
 	selected := imguiFontIndex(next.FontStyle)
-	if ui.Combo("font-style", imguiFontChoices[selected].label, min(228, max(1, ui.Available().X))) {
+	if ui.Combo("font-style", tr(imguiFontChoices[selected].labelKey), min(272, max(1, ui.Available().X))) {
 		for i, choice := range imguiFontChoices {
-			label := choice.label
+			label := tr(choice.labelKey)
 			if !available[i] {
-				label += "（未安装）"
+				label = tr("settings.font.not_installed_option", label)
 			}
 			ui.Disabled(!available[i])
 			if imguiBoardOption("font/"+string(choice.style), label, i == selected) {
@@ -77,14 +81,69 @@ func drawFontSettings(next *tasks.Settings, available [len(imguiFontChoices)]boo
 		ui.EndCombo()
 	}
 	if !available[imguiFontIndex(next.FontStyle)] {
-		ui.Wrap("所选字体未安装，暂用系统默认字体。", ui.TextMuted)
+		ui.Wrap(tr("settings.font.not_installed_hint"), ui.TextMuted)
 	}
-	ui.Wrap("保存后生效，字号仍随 Windows 显示缩放。", ui.TextSmall)
+	ui.Wrap(tr("settings.font.scaling_hint"), ui.TextSmall)
+}
+
+// ui.Check uses its whole label as both ID and painted text. Keep the
+// settings checkbox's hit target independent of the translated label.
+func imguiSettingsCheck(key string, checked *bool, width float32) bool {
+	p := ui.Cursor()
+	hit := ui.Hit(key, ui.Vec{X: max(1, width), Y: 24})
+	if hit.Pressed {
+		*checked = !*checked
+	}
+	fill, edge, ink := ui.Panel, ui.Border, ui.TextColor
+	if hit.Hovered {
+		edge = ui.Accent
+	}
+	if *checked {
+		fill, edge, ink = ui.AccentFill, ui.Accent, ui.AccentText
+	}
+	ui.Box(ui.Vec{X: p.X, Y: p.Y + 5}, ui.Vec{X: p.X + 14, Y: p.Y + 19}, fill, edge, 2)
+	if *checked {
+		ui.Rule(ui.Vec{X: p.X + 3.5, Y: p.Y + 12}, ui.Vec{X: p.X + 6, Y: p.Y + 15}, 0xffffff)
+		ui.Rule(ui.Vec{X: p.X + 6, Y: p.Y + 15}, ui.Vec{X: p.X + 10.5, Y: p.Y + 9}, 0xffffff)
+	}
+	ui.TextAt(ui.Vec{X: p.X + 22, Y: p.Y}, ui.Vec{X: p.X + width, Y: p.Y + 24}, tr(key), ink, 14, 0)
+	return hit.Pressed
+}
+
+type settingsActionField struct {
+	labelKey string
+	value    *tasks.Action
+}
+
+func drawSettingsActions(idPrefix string, fields []settingsActionField, actions []tasks.Action, text func(tasks.Action) string) {
+	const minWidth, gap = 208, 14
+	available := ui.Available().X
+	columns := min(3, max(1, int((available+gap)/(minWidth+gap))))
+	width := max(1, (available-gap*float32(columns-1))/float32(columns))
+	var row ui.Vec
+	for i, field := range fields {
+		if i%columns == 0 {
+			row = ui.Cursor()
+		}
+		x := row.X + float32(i%columns)*(width+gap)
+		ui.Place(ui.Vec{X: x, Y: row.Y})
+		ui.Text(tr(field.labelKey), ui.TextRegular)
+		ui.Place(ui.Vec{X: x, Y: row.Y + 23})
+		if ui.Combo(idPrefix+strconv.Itoa(i), text(*field.value), width) {
+			for _, action := range actions {
+				if imguiBoardOption(string(action), text(action), *field.value == action) {
+					*field.value = action
+				}
+			}
+			ui.EndCombo()
+		}
+	}
 }
 
 func (v *imguiView) settingsEditor() {
 	a := v.a
 	next := a.state.Settings
+	a.reloadLanguages()
 	holidayYears := newHolidayYearInputs(next.CalendarHolidayYears)
 	var fontAvailable [len(imguiFontChoices)]bool
 	for i, choice := range imguiFontChoices {
@@ -97,36 +156,47 @@ func (v *imguiView) settingsEditor() {
 	modalID := v.modalID + 1
 	v.testResult = ""
 	showSecrets := false
-	v.open("设置", ui.Vec{X: 620, Y: 742}, func() {
+	v.open(tr("settings.title"), ui.Vec{X: 704, Y: 742}, func() {
 		if ui.Child("settings-fields", ui.Vec{Y: max(1, ui.Available().Y-56)}, 0) {
-			ui.Text("外观", ui.TextTitle)
-			ui.Check("夜间黑色主题", &next.DarkMode)
+			v.drawLanguageSettings(&next)
+			ui.Text(tr("settings.appearance.title"), ui.TextTitle)
+			imguiSettingsCheck("settings.appearance.dark_mode", &next.DarkMode, ui.Available().X)
 			drawFontSettings(&next, fontAvailable)
 			ui.Line()
-			ui.Text("任务日历显示", ui.TextTitle)
-			markWidth := max(1, (ui.Available().X-16)/3)
-			markAt := ui.Cursor()
-			ui.Place(markAt)
-			ui.Check("农历日期", &next.CalendarLunar)
-			ui.Place(ui.Vec{X: markAt.X + markWidth, Y: markAt.Y})
-			ui.Check("节日与节气", &next.CalendarFestival)
-			ui.Place(ui.Vec{X: markAt.X + 2*markWidth, Y: markAt.Y})
-			ui.Check("班休标记", &next.CalendarWorkday)
-			ui.Wrap("节日开启后，节日或节气会取代当格的农历日期；班休按国务院公布的安排显示「休」「班」。", ui.TextSmall)
+			ui.Text(tr("settings.calendar.title"), ui.TextTitle)
+			markWidth := ui.Available().X
+			oneRow := markWidth >= 552
+			if oneRow {
+				markWidth = (markWidth - 16) / 3
+			}
+			for i, mark := range [...]struct {
+				key     string
+				checked *bool
+			}{
+				{"settings.calendar.lunar", &next.CalendarLunar},
+				{"settings.calendar.festivals", &next.CalendarFestival},
+				{"settings.calendar.workdays", &next.CalendarWorkday},
+			} {
+				if i > 0 && oneRow {
+					ui.SameLine()
+				}
+				imguiSettingsCheck(mark.key, mark.checked, markWidth)
+			}
+			ui.Wrap(tr("settings.calendar.marks_hint"), ui.TextSmall)
 			v.drawHolidaySettings(&next, &holidayYears)
 			ui.Line()
-			ui.Text("任务管理", ui.TextTitle)
-			if ui.Button("分类管理", 112, ui.Plain) {
+			ui.Text(tr("settings.tasks.title"), ui.TextTitle)
+			if ui.Button(tr("settings.tasks.categories")+"###settings-categories", 0, ui.Plain) {
 				v.categoryEditor()
 			}
 			ui.SameLine()
-			if ui.Button("颜色管理", 112, ui.Plain) {
+			if ui.Button(tr("settings.tasks.colors")+"###settings-colors", 0, ui.Plain) {
 				v.colorEditor()
 			}
 			ui.Space(4)
-			ui.Text("分类最少显示", ui.TextRegular)
+			ui.Text(tr("settings.tasks.min_columns"), ui.TextRegular)
 			ui.SameLine()
-			if ui.Combo("checklist-min-columns", minColumnsLabel(next.EffectiveChecklistMinColumns()), 112) {
+			if ui.Combo("checklist-min-columns", minColumnsLabel(next.EffectiveChecklistMinColumns()), 136) {
 				for n := tasks.MinChecklistMinColumns; n <= tasks.MaxChecklistMinColumns; n++ {
 					if imguiBoardOption("min-columns/"+strconv.Itoa(n), minColumnsLabel(n), n == next.EffectiveChecklistMinColumns()) {
 						next.ChecklistMinColumns = n
@@ -134,105 +204,77 @@ func (v *imguiView) settingsEditor() {
 				}
 				ui.EndCombo()
 			}
-			ui.SameLine()
-			ui.Text("列（列多时横向滚动查看其余分类）", ui.TextSmall)
-			ui.Wrap("「全部分类」会把可用的列宽平均分给各分类。列太多时至少保留所选列数，并可拖动底部的横向滚动条查看其余分类；各列的拖动分隔线仍可单独调整宽度。分类和颜色的改动会即时保存。", ui.TextSmall)
+			ui.Wrap(tr("settings.tasks.columns_hint"), ui.TextSmall)
+			ui.Wrap(tr("settings.tasks.layout_hint"), ui.TextSmall)
 			ui.Line()
-			ui.Text("列表鼠标动作", ui.TextTitle)
-			width := max(1, (ui.Available().X-28)/3)
-			origin := ui.Cursor()
-			for i, field := range [...]struct {
-				name string
-				val  *tasks.Action
-			}{{"左键单击", &next.SingleClick}, {"右键单击", &next.RightClick}, {"左键双击", &next.DoubleClick}} {
-				x := origin.X + float32(i)*(width+14)
-				ui.Place(ui.Vec{X: x, Y: origin.Y})
-				ui.Text(field.name, ui.TextRegular)
-				ui.Place(ui.Vec{X: x, Y: origin.Y + 23})
-				if ui.Combo("gesture/"+strconv.Itoa(i), field.val.Label(), width) {
-					for _, action := range tasks.Actions {
-						ui.PushID(string(action))
-						if ui.Option(action.Label(), *field.val == action) {
-							*field.val = action
-						}
-						ui.PopID()
-					}
-					ui.EndCombo()
-				}
-			}
-			ui.Wrap("左键单击会等待系统双击间隔；右键动作立即执行。", ui.TextSmall)
-			blankOrigin := ui.Cursor()
-			for i, field := range [...]struct {
-				name string
-				val  *tasks.Action
-			}{{"空白处单击", &next.BlankClick}, {"空白处双击", &next.BlankDoubleClick}} {
-				x := blankOrigin.X + float32(i)*(width+14)
-				ui.Place(ui.Vec{X: x, Y: blankOrigin.Y})
-				ui.Text(field.name, ui.TextRegular)
-				ui.Place(ui.Vec{X: x, Y: blankOrigin.Y + 23})
-				if ui.Combo("blank/"+strconv.Itoa(i), field.val.BlankLabel(), width) {
-					for _, action := range tasks.BlankActions {
-						ui.PushID(string(action))
-						if ui.Option(action.BlankLabel(), *field.val == action) {
-							*field.val = action
-						}
-						ui.PopID()
-					}
-					ui.EndCombo()
-				}
-			}
-			ui.Wrap("在任务清单中，空白处指任务下方没有任务的列区域。单击会等待系统双击间隔；检测到双击时只执行双击动作。", ui.TextSmall)
+			ui.Text(tr("settings.gestures.title"), ui.TextTitle)
+			drawSettingsActions("gesture/", []settingsActionField{
+				{"settings.gestures.left_click", &next.SingleClick},
+				{"settings.gestures.right_click", &next.RightClick},
+				{"settings.gestures.double_click", &next.DoubleClick},
+			}, tasks.Actions[:], actionText)
+			ui.Wrap(tr("settings.gestures.task_hint"), ui.TextSmall)
+			drawSettingsActions("blank/", []settingsActionField{
+				{"settings.gestures.blank_click", &next.BlankClick},
+				{"settings.gestures.blank_double_click", &next.BlankDoubleClick},
+			}, tasks.BlankActions[:], blankActionText)
+			ui.Wrap(tr("settings.gestures.blank_hint"), ui.TextSmall)
 			want := registered
 			ui.Disabled(startupErr != nil)
-			toggled := ui.Check("开机自启（即时保存）", &want)
+			toggled := imguiSettingsCheck("settings.startup.toggle", &want, ui.Available().X)
 			ui.EndDisabled()
 			if toggled {
 				err := a.startup.set(want)
 				readStartup()
 				if err != nil {
-					v.warn(err.Error())
+					v.warn(trError(err))
 				}
 			}
 			switch {
 			case startupErr != nil:
-				ui.Wrap("无法读取 Windows 启动项，暂不能更改。", ui.TextDanger)
+				ui.Wrap(tr("settings.startup.unavailable"), ui.TextDanger)
 			case registered && !currentPath:
-				ui.Wrap("启动项指向其他位置。取消后重新勾选可更新为当前程序。", ui.TextSmall)
+				ui.Wrap(tr("settings.startup.other_location"), ui.TextSmall)
 			case registered:
-				ui.Wrap("已登记：登录后进入托盘；双击程序会显示窗口。是否运行以 Windows「启动应用」设置为准。", ui.TextSmall)
+				ui.Wrap(tr("settings.startup.registered"), ui.TextSmall)
 			default:
-				ui.Wrap("未登记启动项。勾选后将在登录 Windows 时启动并进入托盘；双击程序会显示窗口。", ui.TextSmall)
+				ui.Wrap(tr("settings.startup.not_registered"), ui.TextSmall)
 			}
 			ui.Line()
-			ui.Text("钉钉群机器人", ui.TextTitle)
-			ui.Check("启用钉钉群推送", &next.Robot.Enabled)
+			ui.Text(tr("settings.robot.title"), ui.TextTitle)
+			imguiSettingsCheck("settings.robot.enabled", &next.Robot.Enabled, ui.Available().X)
 			// The webhook and signing secret are credentials, so they stay masked
 			// unless the user explicitly asks to see them. The switch is a view
 			// option only and is never saved.
-			ui.Check("显示 Webhook 和加签密钥明文", &showSecrets)
+			imguiSettingsCheck("settings.robot.show_secrets", &showSecrets, ui.Available().X)
 			flags := ui.InputPassword
 			if showSecrets {
 				flags = 0
 			}
 			for i, field := range [...]struct {
-				label string
-				val   *string
-				flags ui.InputFlags
-			}{{"Webhook", &next.Robot.Webhook, flags}, {"加签密钥（可选）", &next.Robot.Secret, flags}, {"关键词（可选）", &next.Robot.Keyword, 0}} {
+				labelKey string
+				val      *string
+				flags    ui.InputFlags
+			}{
+				{"settings.robot.webhook", &next.Robot.Webhook, flags},
+				{"settings.robot.secret", &next.Robot.Secret, flags},
+				{"settings.robot.keyword", &next.Robot.Keyword, 0},
+			} {
+				const labelWidth = 188
 				p := ui.Cursor()
-				ui.TextAt(p, ui.Vec{X: p.X + 123, Y: p.Y + 32}, field.label, ui.TextColor, 14, 0)
-				ui.Place(ui.Vec{X: p.X + 128, Y: p.Y})
+				ui.TextAt(p, ui.Vec{X: p.X + labelWidth, Y: p.Y + 32}, tr(field.labelKey), ui.TextColor, 14, 0)
+				ui.Place(ui.Vec{X: p.X + labelWidth + 8, Y: p.Y})
 				ui.Input("##robot/"+strconv.Itoa(i), field.val, ui.Vec{}, field.flags)
 			}
-			if ui.Button("如何配置机器人？打开官方教程 ↗", 252, ui.Link) {
+			if ui.Button(tr("settings.robot.open_guide")+"###settings-robot-guide", 0, ui.Link) {
 				if !openURL(dingTalkSecurityDocURL) {
-					v.warn("无法打开浏览器，请手动访问：\n" + dingTalkSecurityDocURL)
+					v.warn(tr("settings.robot.open_guide_failed", dingTalkSecurityDocURL))
 				}
 			}
 			ui.Tip(dingTalkSecurityDocURL)
-			ui.Wrap("仅推送通知方式包含钉钉的任务。消息包含任务标题和时间，不发送备注；凭据存于本机。", ui.TextSmall)
+			ui.Wrap(tr("settings.robot.privacy_hint"), ui.TextSmall)
 			if a.reminders.testing != nil {
-				ui.Text("测试消息正在发送…", ui.TextSmall)
+				ui.Text(tr("settings.robot.testing"), ui.TextSmall)
 			} else if v.testModal == modalID && v.testResult != "" {
 				ui.Wrap(v.testResult, ui.TextRegular)
 			}
@@ -240,14 +282,15 @@ func (v *imguiView) settingsEditor() {
 		ui.EndChild()
 		ui.Line()
 		ui.Space(4)
+		const testWidth, cancelWidth, saveWidth, gap = 112, 88, 124, 8
 		p, available := ui.Cursor(), ui.Available()
 		ui.Disabled(a.reminders.testing != nil)
-		test := ui.Button("发送测试…", 112, ui.Plain)
+		test := ui.Button(tr("settings.robot.send_test")+"###settings-test", testWidth, ui.Plain)
 		ui.EndDisabled()
-		ui.Place(ui.Vec{X: p.X + max(120, available.X-204), Y: p.Y})
-		cancel := ui.Button("取消", 88, ui.Plain)
+		ui.Place(ui.Vec{X: p.X + max(testWidth+gap, available.X-(cancelWidth+gap+saveWidth)), Y: p.Y})
+		cancel := ui.Button(tr("common.cancel")+"###settings-cancel", cancelWidth, ui.Plain)
 		ui.SameLine()
-		save := ui.Button("保存设置", 108, ui.Primary)
+		save := ui.Button(tr("settings.save")+"###settings-save", saveWidth, ui.Primary)
 		if cancel {
 			v.close()
 			return
@@ -257,10 +300,10 @@ func (v *imguiView) settingsEditor() {
 		if test {
 			cfg.Enabled = true
 			if err := cfg.Validate(); err != nil {
-				v.warn(err.Error())
+				v.warn(trError(err))
 				return
 			}
-			v.confirm("发送钉钉测试", "将向填写的钉钉群发送一条不包含任务内容的测试消息。确定发送吗？", func() {
+			v.confirm(tr("settings.robot.test_title"), tr("settings.robot.test_confirm"), func() {
 				ch := make(chan error, 1)
 				a.reminders.testing = ch
 				v.testModal = modalID
@@ -272,14 +315,14 @@ func (v *imguiView) settingsEditor() {
 		if save {
 			years, err := holidayYears.years()
 			if err != nil {
-				v.warn(err.Error())
+				v.warn(trError(err))
 				return
 			}
 			previous := a.state.Settings
 			next.CalendarHolidayYears = years
 			next.Robot = cfg
 			if err := v.update(func(s *tasks.State) error { s.Settings = next; return nil }); err != nil {
-				v.warn(err.Error())
+				v.warn(trError(err))
 				return
 			}
 			if previous.Robot != cfg {
@@ -289,19 +332,24 @@ func (v *imguiView) settingsEditor() {
 				a.tickHolidays(time.Now())
 			}
 			v.close()
-			if cfg.Enabled {
-				v.notice("设置已保存 · 钉钉推送已启用")
-			} else {
-				v.notice("设置已保存 · 钉钉推送未启用")
-			}
+			v.onFrame(func() {
+				if language() != a.languages.Resolve(a.state.Settings.Language) {
+					a.applyLanguage()
+				}
+				if cfg.Enabled {
+					v.notice(tr("settings.saved_robot_enabled"))
+				} else {
+					v.notice(tr("settings.saved_robot_disabled"))
+				}
+			})
 		}
 	})
 }
 
 func (v *imguiView) finishRobotTest(err error) {
 	if err != nil {
-		v.testResult = err.Error()
+		v.testResult = trError(err)
 	} else {
-		v.testResult = "测试消息已发送，请查看钉钉群"
+		v.testResult = tr("settings.robot.test_success")
 	}
 }

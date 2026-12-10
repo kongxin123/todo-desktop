@@ -86,39 +86,52 @@ func (d taskReminderDraft) options() (tasks.ReminderOptions, error) {
 	case reminderModeDeadline:
 		minutes, err := strconv.Atoi(strings.TrimSpace(d.lead))
 		if err != nil || minutes <= 0 {
-			return tasks.ReminderOptions{}, errors.New("请输入大于 0 的提前分钟数，例如提前 3 天填 4320")
+			return tasks.ReminderOptions{}, errors.New(tr("reminder.settings.validation.deadlineLead"))
 		}
 		r.Anchor, r.LeadMinutes = tasks.ReminderAnchorDeadline, minutes
 	case reminderModeRelative:
 		minutes, err := strconv.Atoi(strings.TrimSpace(d.lead))
 		if err != nil {
-			return tasks.ReminderOptions{}, errors.New("请输入整数形式的提前分钟数（到点提醒请填 0）")
+			return tasks.ReminderOptions{}, errors.New(tr("reminder.settings.validation.relativeLead"))
 		}
 		r.LeadMinutes = minutes
 	default:
 		clock, ok := tasks.ParseClock(strings.TrimSpace(d.clock))
 		if !ok {
-			return tasks.ReminderOptions{}, errors.New("提醒时间格式应为 HH:MM（24 小时制），例如 16:30。")
+			return tasks.ReminderOptions{}, errors.New(tr("validation.reminder.clock"))
 		}
 		r.Clock = clock
 	}
 	return r, nil
 }
 
+func imguiTaskReminderDeliveryText(delivery tasks.ReminderDelivery) string {
+	switch delivery {
+	case tasks.ReminderDesktop:
+		return tr("reminder.settings.delivery.desktop")
+	case tasks.ReminderDingTalk:
+		return tr("reminder.settings.delivery.dingTalk")
+	default:
+		return tr("reminder.settings.delivery.both")
+	}
+}
+
 func (v *imguiView) drawTaskReminder(d *taskReminderDraft, deadline tasks.Day) {
-	ui.Check("开启提醒", &d.enabled)
+	imguiTaskDialogCheck("task-reminder-enabled", tr("reminder.settings.enabled"), &d.enabled, min(192, ui.Available().X))
 	if !d.enabled {
 		if deadline != "" {
-			ui.Wrap("截止当天 09:00（有截止时间时改为截止时间）仍会强制提醒一次；此开关只控制提前提醒。", ui.TextMuted)
+			ui.Wrap(tr("reminder.settings.deadlineAlertAlwaysOn"), ui.TextMuted)
 		}
 		return
 	}
 	width := ui.Available().X
-	const fixed, relative, beforeDeadline = "固定时间", "按任务时间", "按截止时间"
+	fixed := tr("reminder.settings.mode.fixed")
+	relative := tr("reminder.settings.mode.relative")
+	beforeDeadline := tr("reminder.settings.mode.deadline")
 	modeLabel := [...]string{fixed, relative, beforeDeadline}[d.mode]
-	ui.Text("触发时间", ui.TextRegular)
+	ui.Text(tr("reminder.settings.trigger"), ui.TextRegular)
 	ui.SameLine()
-	if ui.Combo("reminder-mode", modeLabel, 136) {
+	if ui.Combo("reminder-mode", modeLabel, 160) {
 		if imguiTaskDialogOption("fixed", fixed, d.mode == reminderModeFixed) {
 			d.mode = reminderModeFixed
 		}
@@ -133,33 +146,39 @@ func (v *imguiView) drawTaskReminder(d *taskReminderDraft, deadline tasks.Day) {
 		}
 		ui.EndCombo()
 	}
-	if width >= 480 {
+	if width >= 540 && d.mode != reminderModeDeadline {
 		ui.SameLine()
 	}
 	switch d.mode {
 	case reminderModeDeadline:
-		ui.Text("截止前", ui.TextRegular)
+		ui.Text(tr("reminder.settings.deadline.before"), ui.TextRegular)
 		ui.SameLine()
 		ui.Input("deadline-lead", &d.lead, ui.Vec{X: 66}, 0)
 		ui.SameLine()
-		ui.Text("分钟", ui.TextRegular)
-		for _, preset := range [...]struct {
-			label   string
-			minutes int
-		}{{"提前 1 天", 24 * 60}, {"提前 3 天", 3 * 24 * 60}, {"提前 1 周", 7 * 24 * 60}} {
-			ui.SameLine()
-			if ui.Button(preset.label+"###deadline-lead-"+strconv.Itoa(preset.minutes), 84, ui.Link) {
+		ui.Text(tr("reminder.settings.deadline.minutes"), ui.TextRegular)
+		for i, preset := range [...]struct {
+			labelKey string
+			minutes  int
+		}{
+			{"reminder.settings.deadline.oneDayEarly", 24 * 60},
+			{"reminder.settings.deadline.threeDaysEarly", 3 * 24 * 60},
+			{"reminder.settings.deadline.oneWeekEarly", 7 * 24 * 60},
+		} {
+			if i > 0 || width >= 560 {
+				ui.SameLine()
+			}
+			if ui.Button(tr(preset.labelKey)+"###deadline-lead-"+strconv.Itoa(preset.minutes), 100, ui.Link) {
 				d.lead = strconv.Itoa(preset.minutes)
 			}
 		}
 	case reminderModeRelative:
-		ui.Text("提前", ui.TextRegular)
+		ui.Text(tr("reminder.settings.relative.before"), ui.TextRegular)
 		ui.SameLine()
 		ui.Input("lead", &d.lead, ui.Vec{X: 66}, 0)
 		ui.SameLine()
-		ui.Text("分钟（0 表示到点）", ui.TextRegular)
+		ui.Text(tr("reminder.settings.relative.minutes"), ui.TextRegular)
 	default:
-		ui.Text("提醒时间", ui.TextRegular)
+		ui.Text(tr("reminder.settings.fixed.time"), ui.TextRegular)
 		ui.SameLine()
 		hour, minute := clockOf(d.clock, 9, 0)
 		v.imguiClockField("reminder-clock", "reminder-clock-picker", &d.clock, 82, hour, minute)
@@ -168,37 +187,37 @@ func (v *imguiView) drawTaskReminder(d *taskReminderDraft, deadline tasks.Day) {
 		}
 	}
 	if d.mode == reminderModeDeadline && !d.deadline {
-		ui.Wrap("请先在任务中填写截止日期，再使用按截止时间提醒。", ui.TextDanger)
+		ui.Wrap(tr("reminder.settings.deadline.required"), ui.TextDanger)
 	}
 	if d.mode == reminderModeDeadline {
 		if d.deadlineClock {
-			ui.Wrap("以截止日期和截止时间为准向前计算，例如提前 4320 分钟即提前 3 天。", ui.TextMuted)
+			ui.Wrap(tr("reminder.settings.deadline.withTimeHelp"), ui.TextMuted)
 		} else {
-			ui.Wrap("未填截止时间时按截止当天 09:00 计算，例如提前 4320 分钟即截止前 3 天的 09:00。", ui.TextMuted)
+			ui.Wrap(tr("reminder.settings.deadline.dateOnlyHelp"), ui.TextMuted)
 		}
 	}
 
-	ui.Text("通知方式", ui.TextRegular)
+	ui.Text(tr("reminder.settings.delivery.label"), ui.TextRegular)
 	ui.SameLine()
-	if ui.Combo("reminder-delivery", d.delivery.Label(), 218) {
+	if ui.Combo("reminder-delivery", imguiTaskReminderDeliveryText(d.delivery), 218) {
 		for _, delivery := range [...]tasks.ReminderDelivery{tasks.ReminderDesktop, tasks.ReminderDingTalk, tasks.ReminderBoth} {
-			if imguiTaskDialogOption("delivery/"+string(delivery), delivery.Label(), d.delivery == delivery) {
+			if imguiTaskDialogOption("delivery/"+string(delivery), imguiTaskReminderDeliveryText(delivery), d.delivery == delivery) {
 				d.delivery = delivery
 			}
 		}
 		ui.EndCombo()
 	}
 	if d.delivery != tasks.ReminderDesktop && !v.a.state.Settings.Robot.Enabled {
-		message := "钉钉推送未启用，目前只会弹窗并响铃。"
+		messageKey := "reminder.settings.delivery.desktopFallback"
 		if d.delivery == tasks.ReminderDingTalk {
-			message = "钉钉推送未启用，当前选择不会产生提醒。"
+			messageKey = "reminder.settings.delivery.noDelivery"
 		}
-		ui.Wrap(message, ui.TextDanger)
-		if ui.Button("配置钉钉…", 108, ui.Plain) {
+		ui.Wrap(tr(messageKey), ui.TextDanger)
+		if ui.Button(tr("reminder.settings.delivery.configureDingTalk")+"###configure-dingtalk", 136, ui.Plain) {
 			v.settingsEditor()
 		}
 	}
-	ui.Wrap("按电脑本地时间提醒，重复任务的每个匹配日期均适用。应用可在托盘运行。", ui.TextMuted)
+	ui.Wrap(tr("reminder.settings.help"), ui.TextMuted)
 }
 
 func reminderTimeCombo(id string, count int, selected *int) {

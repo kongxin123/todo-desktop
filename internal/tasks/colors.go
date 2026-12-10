@@ -2,12 +2,13 @@ package tasks
 
 import (
 	"encoding/json"
-	"errors"
 	"slices"
 	"strconv"
 	"strings"
 	"unicode"
 	"unicode/utf8"
+
+	"todo-desktop/internal/i18n"
 )
 
 const DefaultColorID = "slate"
@@ -29,7 +30,7 @@ func (c *Color) UnmarshalJSON(data []byte) error {
 		return err
 	}
 	if value.RGB == nil {
-		return errors.New("缺少自定义颜色的 RGB 值")
+		return i18n.Error("validation.color.rgbMissing")
 	}
 	*c = Color(value.plainColor)
 	c.RGB = *value.RGB
@@ -125,7 +126,7 @@ func ParseColorHex(value string) (uint32, error) {
 			return uint32(rgb), nil
 		}
 	}
-	return 0, errors.New("颜色值须为 #RRGGBB 格式（例如 #409EFF）")
+	return 0, i18n.Error("validation.color.hex")
 }
 
 // PutCustomColor creates a color when id is empty and updates an existing
@@ -138,7 +139,7 @@ func (s *State) PutCustomColor(id, name string, rgb uint32) (string, error) {
 	if id != "" {
 		i := s.customColorIndex(id)
 		if i < 0 {
-			return "", errors.New("自定义颜色不存在")
+			return "", i18n.Error("validation.color.notFound")
 		}
 		s.CustomColors[i] = c
 		return id, nil
@@ -155,7 +156,7 @@ func (s *State) PutCustomColor(id, name string, rgb uint32) (string, error) {
 func (s *State) DeleteCustomColor(id string) error {
 	i := s.customColorIndex(id)
 	if i < 0 {
-		return errors.New("自定义颜色不存在，或不可删除")
+		return i18n.Error("validation.color.cannotDelete")
 	}
 	s.CustomColors = slices.Delete(s.CustomColors, i, i+1)
 	for i := range s.Tasks {
@@ -170,14 +171,14 @@ func (s State) validateCustomColor(c Color) error {
 	name := c.Label
 	if name == "" || name != strings.TrimSpace(name) || !utf8.ValidString(name) ||
 		utf8.RuneCountInString(name) > 32 || strings.ContainsFunc(name, unicode.IsControl) {
-		return errors.New("颜色名称需填写 1–32 个字符，且不能包含控制字符")
+		return i18n.Error("validation.color.name")
 	}
 	if c.RGB > 0xffffff {
-		return errors.New("自定义颜色的 RGB 值无效")
+		return i18n.Error("validation.color.rgbInvalid")
 	}
 	for _, other := range s.CustomColors {
 		if c.ID != other.ID && strings.EqualFold(name, other.Label) {
-			return errors.New("已存在同名自定义颜色")
+			return i18n.Error("validation.color.duplicateName")
 		}
 	}
 	return nil
@@ -188,10 +189,10 @@ func (s State) validateCustomColors() error {
 	for _, c := range s.CustomColors {
 		id := c.ID
 		if id == "" || id != strings.TrimSpace(id) || !utf8.ValidString(id) || strings.ContainsFunc(id, unicode.IsControl) || ids[id] {
-			return errors.New("自定义颜色编号无效或重复")
+			return i18n.Error("validation.color.id")
 		}
 		if _, ok := presetColor(id); ok {
-			return errors.New("自定义颜色编号与预设颜色冲突")
+			return i18n.Error("validation.color.presetID")
 		}
 		ids[id] = true
 		if err := s.validateCustomColor(c); err != nil {

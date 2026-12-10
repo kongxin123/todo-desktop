@@ -13,7 +13,11 @@ import (
 	"todo-desktop/internal/tasks"
 )
 
-var imguiTaskDialogWeekdays = [...]string{"一", "二", "三", "四", "五", "六", "日"}
+const (
+	imguiTaskDateFormat    = "YYYY-MM-DD"
+	imguiTaskTimeFormat    = "HH:MM"
+	imguiTaskSwatchPadding = "　　"
+)
 
 // Leave room beneath the scrolling form or panes for the fixed footer.
 func imguiTaskDialogBodySize() ui.Vec {
@@ -30,11 +34,11 @@ func (v *imguiView) taskDialogFooter(closeLabel, saveLabel string) bool {
 	pos := ui.Cursor()
 	pos.X += max(0, ui.Available().X-width)
 	ui.Place(pos)
-	cancel := ui.Button(closeLabel, 96, ui.Plain)
+	cancel := ui.Button(closeLabel+"###task-dialog-close", 96, ui.Plain)
 	save := false
 	if saveLabel != "" {
 		ui.SameLine()
-		save = ui.Button(saveLabel, 108, ui.Primary)
+		save = ui.Button(saveLabel+"###task-dialog-save", 108, ui.Primary)
 	}
 	if cancel {
 		v.close()
@@ -50,12 +54,36 @@ func imguiTaskDialogOption(id, label string, selected bool) bool {
 	return pressed
 }
 
-func imguiTaskCategoryCombo(state tasks.State, id *string, width float32) {
-	if ui.Combo("category", state.CategoryName(*id), width) {
-		if imguiTaskDialogOption("uncategorized", tasks.DefaultCategoryName, *id == "") {
+// Check uses its caption as its ID in the bridge. Draw the caption separately
+// so switching languages does not change the checkbox's mouse or keyboard ID.
+func imguiTaskDialogCheck(id, label string, checked *bool, width float32) {
+	pos := ui.Cursor()
+	hit := ui.Hit(id, ui.Vec{X: width, Y: 24})
+	if hit.Pressed {
+		*checked = !*checked
+	}
+	point := func(x, y float32) ui.Vec { return ui.Vec{X: pos.X + x, Y: pos.Y + y} }
+	fill, edge, ink := ui.Panel, ui.Border, ui.TextColor
+	if hit.Hovered || *checked {
+		edge = ui.Accent
+	}
+	if *checked {
+		fill, ink = ui.AccentFill, ui.AccentText
+	}
+	ui.Box(point(0, 5), point(14, 19), fill, edge, 2)
+	if *checked {
+		ui.Rule(point(3.5, 12), point(6, 15), 0xffffff)
+		ui.Rule(point(6, 15), point(10.5, 9), 0xffffff)
+	}
+	ui.TextAt(point(22, 0), point(width, 24), label, ink, epFontSize, 0)
+}
+
+func imguiTaskCategoryCombo(a *app, id *string, width float32) {
+	if ui.Combo("category", a.categoryText(*id), width) {
+		if imguiTaskDialogOption("uncategorized", a.categoryText(""), *id == "") {
 			*id = ""
 		}
-		for _, c := range state.Categories {
+		for _, c := range a.state.Categories {
 			if imguiTaskDialogOption("category/"+imguiBoardIDs.Replace(c.ID), c.Name, *id == c.ID) {
 				*id = c.ID
 			}
@@ -92,7 +120,7 @@ func imguiTaskDialogSubtask(title string, done bool) {
 
 func imguiTaskDialogColorOption(c tasks.Color, selected bool) bool {
 	pos := ui.Cursor()
-	pressed := imguiTaskDialogOption(c.ID, "　　"+c.Label, selected)
+	pressed := imguiTaskDialogOption(c.ID, imguiTaskSwatchPadding+colorText(c), selected)
 	imguiTaskDialogSwatch(ui.Vec{X: pos.X + 3, Y: pos.Y + 1}, c.RGB)
 	return pressed
 }
@@ -100,9 +128,9 @@ func imguiTaskDialogColorOption(c tasks.Color, selected bool) bool {
 func imguiTaskDialogColorCombo(s tasks.State, id *string, width float32) {
 	c := s.Color(*id)
 	pos := ui.Cursor()
-	if ui.Combo("task-color", "　　"+c.Label, width) {
+	if ui.Combo("task-color", imguiTaskSwatchPadding+colorText(c), width) {
 		for _, group := range s.ColorGroups() {
-			ui.Text(group.Label, ui.TextMuted)
+			ui.Text(colorGroupText(group.Label), ui.TextMuted)
 			for _, option := range group.Colors {
 				if imguiTaskDialogColorOption(option, option.ID == *id) {
 					*id = option.ID
@@ -118,7 +146,7 @@ func imguiTaskDialogHex(rgb uint32) string { return fmt.Sprintf("#%06X", rgb) }
 
 func imguiTaskDialogTime(row tasks.Occurrence) string {
 	if row.Day == "" {
-		return "未安排日期"
+		return tr("task.details.unscheduled")
 	}
 	if row.Task.Clock != "" {
 		return string(row.Day) + "  " + row.Task.Clock
@@ -127,14 +155,14 @@ func imguiTaskDialogTime(row tasks.Occurrence) string {
 }
 
 func (v *imguiView) taskEditor(original tasks.Task) {
-	title := "新建任务"
+	titleKey := "task.editor.title.new"
 	if original.ID != "" {
-		title = "编辑任务"
+		titleKey = "task.editor.title.edit"
 		if original.Repeats() {
-			title = "编辑周期系列"
+			titleKey = "task.editor.title.editSeries"
 		}
 	} else if v.mode == imguiSchedule || v.mode == imguiRepeating {
-		title = "新建周期任务"
+		titleKey = "task.editor.title.newSeries"
 	}
 	draft := original
 	if v.a.state.CategoryName(draft.CategoryID) == tasks.DefaultCategoryName {
@@ -152,14 +180,14 @@ func (v *imguiView) taskEditor(original tasks.Task) {
 		weekdays[i] = original.Repeat.Weekdays&(1<<i) != 0
 	}
 	repeatOptions := [...]struct {
-		unit          tasks.RepeatUnit
-		label, suffix string
+		unit                tasks.RepeatUnit
+		labelKey, suffixKey string
 	}{
-		{tasks.NoRepeat, "不重复", ""},
-		{tasks.Daily, "按天", "天"},
-		{tasks.Weekly, "按周", "周"},
-		{tasks.Monthly, "按月", "月"},
-		{tasks.Yearly, "按年", "年"},
+		{tasks.NoRepeat, "task.repeat.none", ""},
+		{tasks.Daily, "task.repeat.daily", "task.repeat.days"},
+		{tasks.Weekly, "task.repeat.weekly", "task.repeat.weeks"},
+		{tasks.Monthly, "task.repeat.monthly", "task.repeat.months"},
+		{tasks.Yearly, "task.repeat.yearly", "task.repeat.years"},
 	}
 	repeat := 0
 	for i, option := range repeatOptions {
@@ -173,7 +201,7 @@ func (v *imguiView) taskEditor(original tasks.Task) {
 	commit := func(next tasks.Task) {
 		// PutTask validates dates, time and the schedule, and retains history on surviving dates.
 		if err := v.update(func(s *tasks.State) error { return s.PutTask(next) }); err != nil {
-			v.warn(err.Error())
+			v.warn(trError(err))
 			return
 		}
 		a := v.a
@@ -227,24 +255,27 @@ func (v *imguiView) taskEditor(original tasks.Task) {
 		}
 		v.close()
 		v.refresh(tasks.Ref{TaskID: next.ID, Day: day})
-		v.notice("任务已保存")
+		v.notice(tr("task.saved"))
 	}
 	save := func() {
 		// Manual date and time entry is checked here so the message points at
 		// the exact field instead of a generic save failure.
-		for _, field := range [...]struct{ label, value string }{
-			{"起始日期", start},
-			{"任务时间", draft.Clock},
-			{"截止日期", deadline},
-			{"截止时间", deadlineClock},
-			{"结束日期", until},
+		for _, field := range [...]struct {
+			labelKey, value string
+			isClock         bool
+		}{
+			{"task.field.startDate", start, false},
+			{"task.field.time", draft.Clock, true},
+			{"task.field.deadlineDate", deadline, false},
+			{"task.field.deadlineTime", deadlineClock, true},
+			{"task.repeat.endDate", until, false},
 		} {
-			message := dateProblem(field.value)
-			if field.label == "任务时间" || field.label == "截止时间" {
-				message = clockProblem(field.value)
+			problem := dateProblem
+			if field.isClock {
+				problem = clockProblem
 			}
-			if message != "" {
-				v.warn(field.label + "：" + message)
+			if message := problem(field.value); message != "" {
+				v.warn(tr("task.editor.invalidField", tr(field.labelKey), message))
 				return
 			}
 		}
@@ -260,20 +291,20 @@ func (v *imguiView) taskEditor(original tasks.Task) {
 		if next.Repeats() {
 			interval, err := strconv.Atoi(strings.TrimSpace(every))
 			if err != nil {
-				v.warn("请输入整数形式的重复间隔")
+				v.warn(tr("task.validation.repeatInterval"))
 				return
 			}
 			next.Repeat.Every = interval
 			if bounded {
 				end := strings.TrimSpace(until)
 				if end == "" {
-					v.warn("自定义日期范围需要填写结束日期。")
+					v.warn(tr("task.validation.endDateRequired"))
 					return
 				}
 				last, valid := tasks.ParseDay(end)
 				first, _ := tasks.ParseDay(string(next.Start))
 				if !valid || last < first {
-					v.warn("结束日期需为有效的 YYYY-MM-DD，且不能早于起始日期。")
+					v.warn(tr("task.validation.invalidEndDate", imguiTaskDateFormat))
 					return
 				}
 				next.Repeat.Until = last
@@ -288,7 +319,7 @@ func (v *imguiView) taskEditor(original tasks.Task) {
 		}
 		options, err := reminder.options()
 		if err != nil {
-			v.warn(err.Error())
+			v.warn(trError(err))
 			return
 		}
 		next.Reminder = options
@@ -305,7 +336,7 @@ func (v *imguiView) taskEditor(original tasks.Task) {
 		if original.Repeats() && (original.Repeat != next.Repeat || original.Start != next.Start) {
 			hasChecks := slices.ContainsFunc(original.Subtasks, func(item tasks.Subtask) bool { return len(item.Completed) > 0 })
 			if len(original.History) > 0 || hasChecks {
-				v.confirm("修改周期系列", "不再匹配新规则的日期将移除原有状态和子任务勾选记录。确定保存吗？", func() {
+				v.confirm(tr("task.repeat.changeSeries"), tr("task.repeat.changeSeriesBody"), func() {
 					commit(next)
 				})
 				return
@@ -315,92 +346,90 @@ func (v *imguiView) taskEditor(original tasks.Task) {
 	}
 
 	focusName := true
-	v.open(title, ui.Vec{X: 640, Y: 650}, func() {
+	v.openLocalized(titleKey, ui.Vec{X: 640, Y: 650}, func() {
 		if ui.Child("task-form", imguiTaskDialogBodySize(), ui.ChildPadding) {
 			if original.ID != "" && original.Repeats() {
-				ui.Wrap("此处编辑整个系列；只修改某天的状态，请用「设置状态…」。", ui.TextMuted)
+				ui.Wrap(tr("task.editor.seriesScope", tr("board.action.status")), ui.TextMuted)
 			}
-			ui.Text("任务名称", ui.TextRegular)
+			ui.Text(tr("task.field.title"), ui.TextRegular)
 			if focusName {
 				ui.FocusNext(false)
 				focusName = false
 			}
 			ui.InputLines("title", &draft.Title, ui.Vec{Y: 30})
-			ui.Wrap("名称中按 Enter 或 Alt+Enter 换行，保存请点下方按钮。", ui.TextSmall)
+			ui.Wrap(tr("task.editor.titleHelp", tr("common.save")), ui.TextSmall)
 			ui.Space(4)
 
 			width := ui.Available().X
-			state := v.a.state
-			ui.Text("所属分类", ui.TextRegular)
+			ui.Text(tr("task.field.category"), ui.TextRegular)
 			ui.SameLine()
-			imguiTaskCategoryCombo(state, &draft.CategoryID, min(196, width*0.4))
+			imguiTaskCategoryCombo(v.a, &draft.CategoryID, min(196, width*0.4))
 			if width >= 400 {
 				ui.SameLine()
 			}
-			ui.Text("颜色", ui.TextRegular)
+			ui.Text(tr("task.field.color"), ui.TextRegular)
 			ui.SameLine()
-			imguiTaskDialogColorCombo(state, &draft.ColorID, max(1, ui.Available().X))
+			imguiTaskDialogColorCombo(v.a.state, &draft.ColorID, max(1, ui.Available().X))
 
-			ui.Text("起始日期", ui.TextRegular)
+			ui.Text(tr("task.field.startDate"), ui.TextRegular)
 			ui.SameLine()
-			v.imguiDateField("start", &start, 136, "task-start-picker", "选择起始日期", v.a.today, true)
-			if width >= 450 {
+			v.imguiDateField("start", &start, 136, "task-start-picker", tr("datePicker.title.start"), v.a.today, true)
+			if width >= 600 {
 				ui.SameLine()
 			}
-			ui.Text("任务时间", ui.TextRegular)
+			ui.Text(tr("task.field.time"), ui.TextRegular)
 			ui.SameLine()
 			hour, minute := clockOf(draft.Clock, 9, 0)
 			v.imguiClockField("clock", "task-clock-picker", &draft.Clock, 82, hour, minute)
-			dateHelp := "日期 YYYY-MM-DD，时间 HH:MM；无日期时只在清单显示。"
+			dateHelpKey := "task.editor.dateHelp"
 			switch {
 			case v.mode == imguiSchedule:
-				dateHelp = "日期 YYYY-MM-DD，时间 HH:MM。填写时间（或固定提醒时间）并设置重复规则后，会显示在「周期日程」。"
+				dateHelpKey = "task.editor.scheduleDateHelp"
 			case repeatOptions[repeat].unit != tasks.NoRepeat:
-				dateHelp = "周期任务从起始日期生效。日期 YYYY-MM-DD，时间 HH:MM。"
+				dateHelpKey = "task.editor.repeatingDateHelp"
 			}
-			ui.Wrap(dateHelp, ui.TextMuted)
+			ui.Wrap(tr(dateHelpKey, imguiTaskDateFormat, imguiTaskTimeFormat), ui.TextMuted)
 			ui.Space(4)
 
 			// A deadline only makes sense for a one-off task. The fields stay
 			// visible for a repeating series but are disabled and cleared.
 			repeating := repeatOptions[repeat].unit != tasks.NoRepeat
-			ui.Text("截止日期", ui.TextRegular)
+			ui.Text(tr("task.field.deadlineDate"), ui.TextRegular)
 			ui.SameLine()
 			ui.Disabled(repeating)
 			ui.Input("deadline", &deadline, ui.Vec{X: 136}, 0)
 			ui.SameLine()
-			if ui.Button("今天###task-deadline-today", 56, ui.Plain) {
+			if ui.Button(tr("common.today")+"###task-deadline-today", 56, ui.Plain) {
 				deadline = string(v.a.today)
 			}
-			ui.Tip("将截止日期设为今天")
+			ui.Tip(tr("task.editor.setDeadlineToday"))
 			ui.SameLine()
-			if ui.Button("选日期…###task-deadline-picker", 88, ui.Plain) {
-				v.chooseDate("选择截止日期", deadline, v.a.today, func(day tasks.Day) { deadline = string(day) })
+			if ui.Button(tr("datePicker.choose")+"###task-deadline-picker", 96, ui.Plain) {
+				v.chooseDate(tr("datePicker.title.deadline"), deadline, v.a.today, func(day tasks.Day) { deadline = string(day) })
 			}
-			ui.SameLine()
-			ui.Text("截止时间", ui.TextRegular)
+			ui.Text(tr("task.field.deadlineTime"), ui.TextRegular)
 			ui.SameLine()
 			deadlineHour, deadlineMinute := clockOf(deadlineClock, 18, 0)
 			v.imguiClockField("deadline-clock", "task-deadline-clock-picker", &deadlineClock, 82, deadlineHour, deadlineMinute)
 			ui.EndDisabled()
-			deadlineHelp := "截止时间可留空，表示截止当天结束；留空时提醒按当天 09:00 计算。"
+			deadlineHelpKey := "task.editor.deadlineHelp"
 			if repeating {
-				deadlineHelp = "周期任务不支持截止日期，请改用单次任务。"
+				deadlineHelpKey = "task.editor.repeatingDeadlineHelp"
 			}
-			ui.Wrap(deadlineHelp, ui.TextMuted)
+			ui.Wrap(tr(deadlineHelpKey), ui.TextMuted)
 			reminder.syncDeadline(tasks.Task{Deadline: tasks.Day(strings.TrimSpace(deadline)), DeadlineClock: strings.TrimSpace(deadlineClock)})
 			if repeating && reminder.enabled && reminder.mode == reminderModeDeadline {
-				ui.Wrap("周期任务不能按截止时间提醒，保存时会自动改为固定时间提醒。", ui.TextDanger)
+				ui.Wrap(tr("task.editor.repeatingDeadlineReminderWarning"), ui.TextDanger)
 			}
 			ui.Space(4)
 			v.drawTaskReminder(&reminder, tasks.Day(strings.TrimSpace(deadline)))
 			ui.Space(4)
 
-			ui.Text("重复规则", ui.TextRegular)
+			ui.Text(tr("task.field.repeat"), ui.TextRegular)
 			ui.SameLine()
-			if ui.Combo("repeat", repeatOptions[repeat].label, 136) {
+			if ui.Combo("repeat", tr(repeatOptions[repeat].labelKey), 136) {
 				for i, option := range repeatOptions {
-					if imguiTaskDialogOption(string(option.unit), option.label, repeat == i) {
+					if imguiTaskDialogOption(string(option.unit), tr(option.labelKey), repeat == i) {
 						repeat = i
 					}
 				}
@@ -410,43 +439,44 @@ func (v *imguiView) taskEditor(original tasks.Task) {
 				if width >= 400 {
 					ui.SameLine()
 				}
-				ui.Text("间隔", ui.TextRegular)
+				ui.Text(tr("task.repeat.interval"), ui.TextRegular)
 				ui.SameLine()
 				ui.Input("every", &every, ui.Vec{X: 66}, 0)
 				ui.SameLine()
-				ui.Text(repeatOptions[repeat].suffix, ui.TextRegular)
+				ui.Text(tr(repeatOptions[repeat].suffixKey), ui.TextRegular)
 				if repeatOptions[repeat].unit == tasks.Weekly {
-					ui.Text("每周重复日（可多选；未勾选时按起始日期的星期）", ui.TextRegular)
-					perLine := max(1, int(width/60))
-					for i, label := range imguiTaskDialogWeekdays {
+					ui.Wrap(tr("task.repeat.weeklyDays"), ui.TextRegular)
+					const weekdayWidth, gap = 58, 8
+					perLine := max(1, int((width+gap)/(weekdayWidth+gap)))
+					for i := range weekdays {
 						if i%perLine != 0 {
 							ui.SameLine()
 						}
-						ui.Check("周"+label, &weekdays[i])
+						imguiTaskDialogCheck("repeat-weekday/"+strconv.Itoa(i), tr("task.repeat.weekday", shortWeekday(i)), &weekdays[i], weekdayWidth)
 					}
 				}
 				v.drawRepeatValidity(width, start, &until, &bounded)
 			}
 			ui.Space(4)
-			ui.Text(fmt.Sprintf("子任务：%d 项", len(draft.Subtasks)), ui.TextRegular)
+			ui.Text(tr("subtask.count", len(draft.Subtasks)), ui.TextRegular)
 			ui.SameLine()
-			if ui.Button("编辑子任务…", 112, ui.Plain) {
+			if ui.Button(tr("subtask.editor.button")+"###edit-subtasks", 128, ui.Plain) {
 				v.editSubtaskDefinitions(&draft)
 			}
 			ui.Space(4)
-			ui.Text("备注", ui.TextRegular)
+			ui.Text(tr("task.field.notes"), ui.TextRegular)
 			ui.Input("notes", &draft.Notes, ui.Vec{Y: 112}, ui.InputMultiline)
 		}
 		ui.EndChild()
-		if v.taskDialogFooter("取消", "保存") {
+		if v.taskDialogFooter(tr("common.cancel"), tr("common.save")) {
 			save()
 		}
 	})
 }
 
 func (v *imguiView) drawRepeatValidity(width float32, start string, until *string, bounded *bool) {
-	const unlimited, custom = "无限期", "自定义日期范围"
-	ui.Text("生效期限", ui.TextRegular)
+	unlimited, custom := tr("task.repeat.unlimited"), tr("task.repeat.dateRange")
+	ui.Text(tr("task.repeat.validity"), ui.TextRegular)
 	ui.SameLine()
 	label := unlimited
 	if *bounded {
@@ -462,44 +492,44 @@ func (v *imguiView) drawRepeatValidity(width float32, start string, until *strin
 		ui.EndCombo()
 	}
 	if !*bounded {
-		ui.Wrap("从起始日期生效，不设结束日期。", ui.TextMuted)
+		ui.Wrap(tr("task.repeat.unlimitedHelp"), ui.TextMuted)
 		return
 	}
-	if width >= 540 {
+	if width >= 560 {
 		ui.SameLine()
 	}
-	ui.Text("结束日期", ui.TextRegular)
+	ui.Text(tr("task.repeat.endDate"), ui.TextRegular)
 	ui.SameLine()
 	initial, ok := tasks.ParseDay(strings.TrimSpace(start))
 	if !ok {
 		initial = v.a.today
 	}
-	v.imguiDateField("until", until, 136, "task-end-picker", "选择结束日期", initial, true)
-	ui.Wrap("从起始日期到结束日期生效，包含首尾两天。", ui.TextMuted)
+	v.imguiDateField("until", until, 136, "task-end-picker", tr("datePicker.title.end"), initial, true)
+	ui.Wrap(tr("task.repeat.dateRangeHelp"), ui.TextMuted)
 }
 
 func (v *imguiView) taskViewer(row tasks.Occurrence) {
 	t := row.Task
 	// The read-only name field shows the stored line breaks on Windows.
 	title, notes := strings.ReplaceAll(t.Title, "\n", "\r\n"), strings.ReplaceAll(t.Notes, "\r\n", "\n")
-	repeat, series := "不重复", ""
+	repeat, series := tr("task.repeat.none"), ""
 	if t.Repeats() {
-		repeat = t.RepeatLabel()
+		repeat = repeatText(t)
 		if t.Repeat.Unit == tasks.Weekly {
 			var days []string
-			for i, label := range imguiTaskDialogWeekdays {
+			for i := range 7 {
 				if t.Repeat.Weekdays&(1<<i) != 0 {
-					days = append(days, label)
+					days = append(days, shortWeekday(i))
 				}
 			}
 			if len(days) == 0 {
-				days = append(days, imguiTaskDialogWeekdays[tasks.WeekdayIndex(t.Start.CalendarTime())])
+				days = append(days, shortWeekday(tasks.WeekdayIndex(t.Start.CalendarTime())))
 			}
-			repeat += " · 星期" + strings.Join(days, "、")
+			repeat = tr("task.details.weeklyRepeat", repeat, strings.Join(days, tr("task.details.weekdaySeparator")))
 		}
-		series = "生效期限：" + string(t.Start) + " 起 · 无限期"
+		series = tr("task.details.seriesUnlimited", t.Start)
 		if t.Repeat.Until != "" {
-			series = "生效期限：" + string(t.Start) + " 至 " + string(t.Repeat.Until) + "（含首尾）"
+			series = tr("task.details.seriesRange", t.Start, t.Repeat.Until)
 		}
 	}
 	reminder := reminderLabel(row)
@@ -516,65 +546,65 @@ func (v *imguiView) taskViewer(row tasks.Occurrence) {
 	if t.Deadline != "" {
 		height += 24
 	}
-	v.openModal("任务详情", ui.Vec{X: 600, Y: height}, true, func() {
+	v.openModal(tr("task.details.title"), ui.Vec{X: 600, Y: height}, true, func() {
 		if ui.Child("task-details", imguiTaskDialogBodySize(), ui.ChildPadding) {
-			ui.Text("任务名称", ui.TextMuted)
+			ui.Text(tr("task.field.title"), ui.TextMuted)
 			ui.Input("title", &title, ui.Vec{}, ui.InputReadOnly)
 			ui.Space(4)
-			ui.Text("状态："+row.Status.Label(), ui.TextRegular)
-			ui.Text("任务时间："+imguiTaskDialogTime(row), ui.TextRegular)
-			ui.Wrap("所属分类："+v.a.state.CategoryName(t.CategoryID), ui.TextRegular)
+			ui.Text(tr("task.details.status", statusText(row.Status)), ui.TextRegular)
+			ui.Text(tr("task.details.time", imguiTaskDialogTime(row)), ui.TextRegular)
+			ui.Wrap(tr("task.details.category", v.a.categoryText(t.CategoryID)), ui.TextRegular)
 			color := v.a.state.Color(t.ColorID)
-			ui.Text("颜色：", ui.TextRegular)
+			ui.Text(tr("task.details.colorLabel"), ui.TextRegular)
 			ui.SameLine()
 			pos := ui.Cursor()
-			ui.Wrap("　　"+color.Label, ui.TextRegular)
+			ui.Wrap(imguiTaskSwatchPadding+colorText(color), ui.TextRegular)
 			imguiTaskDialogSwatch(pos, color.RGB)
-			ui.Wrap("重复规则："+repeat, ui.TextRegular)
+			ui.Wrap(tr("task.details.repeat", repeat), ui.TextRegular)
 			if series != "" {
 				ui.Wrap(series, ui.TextMuted)
 			}
 			if t.Deadline != "" {
-				deadline := "截止：" + string(t.Deadline)
+				deadline := string(t.Deadline)
 				if t.DeadlineClock != "" {
 					deadline += "  " + t.DeadlineClock
 				}
 				if t.Overdue(time.Now()) {
-					deadline += "（已逾期）"
+					deadline = tr("task.details.overdue", deadline)
 				}
-				ui.Wrap(deadline, ui.TextRegular)
+				ui.Wrap(tr("task.details.deadline", deadline), ui.TextRegular)
 			}
-			ui.Text("提醒时间："+reminder, ui.TextRegular)
+			ui.Text(tr("task.details.reminderTime", reminder), ui.TextRegular)
 			if t.Reminder.Enabled {
-				delivery := t.Reminder.Delivery.Label()
+				delivery := imguiTaskReminderDeliveryText(t.Reminder.Delivery)
 				if t.Reminder.Delivery != tasks.ReminderDesktop && !v.a.state.Settings.Robot.Enabled {
-					delivery += "（钉钉未启用）"
+					delivery = tr("reminder.settings.delivery.dingTalkDisabled", delivery)
 				}
-				ui.Text("通知方式："+delivery, ui.TextRegular)
+				ui.Wrap(tr("task.details.delivery", delivery), ui.TextRegular)
 			}
 			if alert := deadlineAlertText(t); alert != "" {
-				ui.Text("截止提醒："+alert, ui.TextRegular)
+				ui.Text(tr("task.details.deadlineAlert", alert), ui.TextRegular)
 			}
 			if current, ok := v.a.state.Occurrence(row.Ref()); ok && len(current.Task.Subtasks) > 0 {
 				done, total := current.SubtaskProgress()
-				ui.Text(fmt.Sprintf("子任务：%d / %d", done, total), ui.TextRegular)
+				ui.Text(tr("subtask.summaryProgress", done, total), ui.TextRegular)
 				ui.SameLine()
-				if ui.Button("勾选子任务…", 112, ui.Plain) {
+				if ui.Button(tr("subtask.checklist.button")+"###check-subtasks", 128, ui.Plain) {
 					v.subtaskChecklist(row.Ref())
 				}
 				for _, item := range current.Task.Subtasks {
 					imguiTaskDialogSubtask(item.Title, current.SubtaskDone(item))
 				}
 				if current.Task.Repeats() {
-					ui.Wrap("以上为 "+string(current.Day)+" 这一次的勾选状态，其他日期各自独立。", ui.TextMuted)
+					ui.Wrap(tr("subtask.checklist.occurrenceScope", current.Day), ui.TextMuted)
 				}
 			}
 			ui.Space(4)
-			ui.Text("备注", ui.TextMuted)
+			ui.Text(tr("task.field.notes"), ui.TextMuted)
 			ui.Input("notes", &notes, ui.Vec{Y: max(120, ui.Available().Y-4)}, ui.InputReadOnly|ui.InputMultiline)
 		}
 		ui.EndChild()
-		v.taskDialogFooter("关闭", "")
+		v.taskDialogFooter(tr("common.close"), "")
 	})
 }
 
@@ -583,17 +613,17 @@ func (v *imguiView) statusEditor(row tasks.Occurrence) {
 	if status == "" {
 		status = tasks.Pending
 	}
-	v.open("设置任务状态", ui.Vec{X: 444, Y: 270}, func() {
+	v.open(tr("task.status.title"), ui.Vec{X: 444, Y: 270}, func() {
 		if ui.Child("status-form", imguiTaskDialogBodySize(), ui.ChildPadding) {
 			ui.Wrap(row.Task.Title, ui.TextTitle)
 			ui.Text(imguiTaskDialogTime(row), ui.TextMuted)
 			if row.Task.Repeats() {
-				ui.Wrap("仅更改这一次任务的状态，不影响系列中的其他日期。", ui.TextMuted)
+				ui.Wrap(tr("task.status.occurrenceScope"), ui.TextMuted)
 			}
-			ui.Text("状态", ui.TextRegular)
-			if ui.Combo("status", status.Label(), min(240, ui.Available().X)) {
+			ui.Text(tr("task.field.status"), ui.TextRegular)
+			if ui.Combo("status", statusText(status), min(240, ui.Available().X)) {
 				for _, option := range tasks.Statuses {
-					if imguiTaskDialogOption(string(option), option.Label(), status == option) {
+					if imguiTaskDialogOption(string(option), statusText(option), status == option) {
 						status = option
 					}
 				}
@@ -601,7 +631,7 @@ func (v *imguiView) statusEditor(row tasks.Occurrence) {
 			}
 		}
 		ui.EndChild()
-		if v.taskDialogFooter("取消", "保存") && v.changeStatus(row, status) {
+		if v.taskDialogFooter(tr("common.cancel"), tr("common.save")) && v.changeStatus(row, status) {
 			v.close()
 		}
 	})
@@ -610,18 +640,18 @@ func (v *imguiView) statusEditor(row tasks.Occurrence) {
 func (v *imguiView) moveTask(row tasks.Occurrence) {
 	task := row.Task
 	category := task.CategoryID
-	v.open("移到清单", ui.Vec{X: 460, Y: 292}, func() {
+	v.open(tr("task.move.title"), ui.Vec{X: 460, Y: 292}, func() {
 		if ui.Child("move-task", imguiTaskDialogBodySize(), ui.ChildPadding) {
 			ui.Wrap(task.Title, ui.TextRegular)
 			ui.Space(4)
-			ui.Text("目标清单", ui.TextRegular)
-			imguiTaskCategoryCombo(v.a.state, &category, ui.Available().X)
+			ui.Text(tr("task.move.destination"), ui.TextRegular)
+			imguiTaskCategoryCombo(v.a, &category, ui.Available().X)
 			if task.Repeats() {
-				ui.Wrap("移动整个周期系列，原有日期、状态和提醒保留。", ui.TextSmall)
+				ui.Wrap(tr("task.move.seriesScope"), ui.TextSmall)
 			}
 		}
 		ui.EndChild()
-		if v.taskDialogFooter("取消", "移动") && v.moveTaskToCategory(row.Ref(), category) {
+		if v.taskDialogFooter(tr("common.cancel"), tr("task.move.button")) && v.moveTaskToCategory(row.Ref(), category) {
 			v.close()
 		}
 	})
@@ -630,36 +660,36 @@ func (v *imguiView) moveTask(row tasks.Occurrence) {
 func (v *imguiView) moveTaskToCategory(ref tasks.Ref, categoryID string) bool {
 	row, ok := v.a.state.Occurrence(ref)
 	if !ok {
-		v.warn("任务已不存在")
+		v.warn(tr("task.notFound"))
 		return false
 	}
 	if row.Task.CategoryID == categoryID {
 		return true
 	}
 	if err := v.update(func(s *tasks.State) error { return s.MoveTask(ref.TaskID, categoryID) }); err != nil {
-		v.warn(err.Error())
+		v.warn(trError(err))
 		return false
 	}
 	if v.filter.ByCategory {
 		v.setBoardCategory(true, categoryID)
 	}
 	v.selected = ref
-	v.notice("已移到「" + v.a.state.CategoryName(categoryID) + "」")
+	v.notice(tr("task.move.moved", v.a.categoryText(categoryID)))
 	return true
 }
 
 func (v *imguiView) deleteTask(row tasks.Occurrence) {
-	body := "确定删除任务「" + row.Task.Title + "」？此操作不可撤销。"
+	body := tr("task.delete.task", row.Task.Title)
 	if row.Task.Repeats() {
-		body = "确定删除周期系列「" + row.Task.Title + "」？所有日期及状态记录都会删除。\n如只需跳过某天，请把当天状态设为「已取消」。"
+		body = tr("task.delete.series", row.Task.Title, statusText(tasks.Canceled))
 	}
-	v.confirm("确认删除", body, func() {
+	v.confirm(tr("task.delete.title"), body, func() {
 		if err := v.update(func(s *tasks.State) error { return s.DeleteTask(row.Task.ID) }); err != nil {
-			v.warn(err.Error())
+			v.warn(trError(err))
 			return
 		}
 		v.refresh(tasks.Ref{})
-		v.notice("任务已删除")
+		v.notice(tr("task.delete.deleted"))
 	})
 }
 
@@ -668,11 +698,11 @@ func (v *imguiView) categoryEditor() {
 	focusName := true
 	changed := func() {
 		v.refresh(tasks.Ref{})
-		v.notice("分类已更新")
+		v.notice(tr("task.category.updated"))
 	}
 	save := func(id string) {
 		if err := v.update(func(s *tasks.State) error { return s.PutCategory(id, name) }); err != nil {
-			v.warn(err.Error())
+			v.warn(trError(err))
 			return
 		}
 		if id == "" {
@@ -683,9 +713,10 @@ func (v *imguiView) categoryEditor() {
 		changed()
 	}
 	remove := func(id string) {
-		v.confirm("删除分类", "确定删除分类「"+v.a.state.CategoryName(id)+"」？关联任务会移到「未分类」。", func() {
+		body := tr("task.category.deleteBody", v.a.categoryText(id), v.a.categoryText(""))
+		v.confirm(tr("task.category.deleteTitle"), body, func() {
 			if err := v.update(func(s *tasks.State) error { return s.DeleteCategory(id) }); err != nil {
-				v.warn(err.Error())
+				v.warn(trError(err))
 				return
 			}
 			if v.filter.CategoryID == id {
@@ -696,12 +727,12 @@ func (v *imguiView) categoryEditor() {
 		})
 	}
 
-	v.open("分类管理", ui.Vec{X: 550, Y: 332}, func() {
+	v.open(tr("task.category.manage"), ui.Vec{X: 550, Y: 332}, func() {
 		body := imguiTaskDialogBodySize()
 		list := ui.Vec{X: min(180, ui.Available().X*0.37), Y: body.Y}
 		if ui.Child("categories", list, ui.ChildBorder|ui.ChildPadding|ui.ChildHorizontal) {
-			ui.Text("已有分类", ui.TextTitle)
-			if imguiTaskDialogOption("uncategorized", tasks.DefaultCategoryName, selectedID == "") {
+			ui.Text(tr("task.category.existing"), ui.TextTitle)
+			if imguiTaskDialogOption("uncategorized", v.a.categoryText(""), selectedID == "") {
 				selectedID, name = "", ""
 			}
 			for _, c := range v.a.state.Categories {
@@ -713,30 +744,30 @@ func (v *imguiView) categoryEditor() {
 		ui.EndChild()
 		ui.SameLine()
 		if ui.Child("category-form", body, ui.ChildPadding) {
-			ui.Text("分类名称", ui.TextRegular)
+			ui.Text(tr("task.category.name"), ui.TextRegular)
 			if focusName {
 				ui.FocusNext(false)
 				focusName = false
 			}
 			submit := ui.InputSubmit("category-name", &name, ui.Vec{})
 			ui.Space(4)
-			if ui.Button("新增", 72, ui.Primary) || submit {
+			if ui.Button(tr("task.category.add")+"###category-add", 72, ui.Primary) || submit {
 				save("")
 			}
 			ui.SameLine()
 			ui.Disabled(selectedID == "")
-			if ui.Button("重命名", 78, ui.Plain) {
+			if ui.Button(tr("task.category.rename")+"###category-rename", 78, ui.Plain) {
 				save(selectedID)
 			}
 			ui.SameLine()
-			if ui.Button("删除…", 76, ui.Danger) {
+			if ui.Button(tr("task.manage.delete")+"###category-delete", 76, ui.Danger) {
 				remove(selectedID)
 			}
 			ui.EndDisabled()
-			ui.Wrap("删除分类会将关联任务移到「未分类」，任务本身不会删除。", ui.TextMuted)
+			ui.Wrap(tr("task.category.deleteHelp", v.a.categoryText("")), ui.TextMuted)
 		}
 		ui.EndChild()
-		v.taskDialogFooter("关闭", "")
+		v.taskDialogFooter(tr("common.close"), "")
 	})
 }
 
@@ -755,13 +786,14 @@ func (v *imguiView) colorEditor() {
 	}
 	changed := func() {
 		v.refresh(tasks.Ref{})
-		v.notice("自定义颜色已更新")
+		v.notice(tr("task.color.updated"))
 	}
 	remove := func(id string) {
-		label := v.a.state.Color(id).Label
-		v.confirm("删除颜色", "确定删除颜色「"+label+"」？使用它的任务会改用灰色，任务及历史记录不变。", func() {
+		label := colorText(v.a.state.Color(id))
+		fallback := colorText(v.a.state.Color(tasks.DefaultColorID))
+		v.confirm(tr("task.color.deleteTitle"), tr("task.color.deleteBody", label, fallback), func() {
 			if err := v.update(func(s *tasks.State) error { return s.DeleteCustomColor(id) }); err != nil {
-				v.warn(err.Error())
+				v.warn(trError(err))
 				return
 			}
 			selectColor(tasks.Color{})
@@ -769,12 +801,12 @@ func (v *imguiView) colorEditor() {
 		})
 	}
 
-	v.open("颜色管理", ui.Vec{X: 620, Y: 552}, func() {
+	v.open(tr("task.color.manage"), ui.Vec{X: 620, Y: 552}, func() {
 		body := imguiTaskDialogBodySize()
 		list := ui.Vec{X: min(206, ui.Available().X*0.38), Y: body.Y}
 		if ui.Child("custom-colors", list, ui.ChildBorder|ui.ChildPadding|ui.ChildHorizontal) {
-			ui.Text("自定义颜色", ui.TextTitle)
-			if imguiTaskDialogOption("new", "＋ 新建颜色", selectedID == "") {
+			ui.Text(tr("task.color.custom"), ui.TextTitle)
+			if imguiTaskDialogOption("new", tr("task.color.createEntry"), selectedID == "") {
 				selectColor(tasks.Color{})
 			}
 			for _, c := range v.a.state.CustomColors {
@@ -786,13 +818,13 @@ func (v *imguiView) colorEditor() {
 		ui.EndChild()
 		ui.SameLine()
 		if ui.Child("color-form", body, ui.ChildPadding) {
-			ui.Text("颜色名称", ui.TextRegular)
+			ui.Text(tr("task.color.name"), ui.TextRegular)
 			if focusName {
 				ui.FocusNext(false)
 				focusName = false
 			}
 			ui.Input("color-name", &name, ui.Vec{}, 0)
-			ui.Text("颜色值（#RRGGBB，可在下方直接选色）", ui.TextRegular)
+			ui.Wrap(tr("task.color.value", "#RRGGBB"), ui.TextRegular)
 			ui.Input("hex", &hex, ui.Vec{}, 0)
 			rgb, err := tasks.ParseColorHex(hex)
 			if err == nil {
@@ -804,24 +836,24 @@ func (v *imguiView) colorEditor() {
 			}
 			if err == nil {
 				pos := ui.Cursor()
-				ui.Text("　　预览  "+imguiTaskDialogHex(picked), ui.TextRegular)
+				ui.Text(imguiTaskSwatchPadding+tr("task.color.preview", imguiTaskDialogHex(picked)), ui.TextRegular)
 				imguiTaskDialogSwatch(pos, picked)
 			} else {
-				ui.Text("请输入有效色值，或直接使用拾色器。", ui.TextMuted)
+				ui.Wrap(tr("task.color.invalidHelp"), ui.TextMuted)
 			}
-			if selectedID != "" && ui.Button("删除…", 84, ui.Danger) {
+			if selectedID != "" && ui.Button(tr("task.manage.delete")+"###color-delete", 84, ui.Danger) {
 				remove(selectedID)
 			}
 		}
 		ui.EndChild()
-		saveLabel := "新增颜色"
+		saveLabelKey := "task.color.add"
 		if selectedID != "" {
-			saveLabel = "保存修改"
+			saveLabelKey = "task.color.saveChanges"
 		}
-		if v.taskDialogFooter("关闭", saveLabel) {
+		if v.taskDialogFooter(tr("common.close"), tr(saveLabelKey)) {
 			rgb, err := tasks.ParseColorHex(hex)
 			if err != nil {
-				v.warn(err.Error())
+				v.warn(trError(err))
 				return
 			}
 			var nextID string
@@ -830,7 +862,7 @@ func (v *imguiView) colorEditor() {
 				nextID, putErr = s.PutCustomColor(selectedID, name, rgb)
 				return putErr
 			}); err != nil {
-				v.warn(err.Error())
+				v.warn(trError(err))
 				return
 			}
 			selectColor(v.a.state.Color(nextID))

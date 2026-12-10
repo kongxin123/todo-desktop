@@ -1,7 +1,6 @@
 package winui
 
 import (
-	"errors"
 	"fmt"
 	"path/filepath"
 	"runtime"
@@ -10,6 +9,8 @@ import (
 	"unsafe"
 
 	"golang.org/x/sys/windows"
+
+	"todo-desktop/internal/i18n"
 )
 
 var (
@@ -57,12 +58,12 @@ func chooseHolidayFiles(owner hwnd) ([]string, error) {
 		dontAddToRecent  = 0x02000000
 		bufferTooSmall   = 0x3003
 	)
-	filter := unicodeUTF16.Encode([]rune("班休 JSON (*.json)\x00*.json\x00\x00"))
+	filter := unicodeUTF16.Encode([]rune(tr("holiday.picker.filter") + " (*.json)\x00*.json\x00\x00"))
 	file := make([]uint16, 32768)
 	params := openFileName{
 		owner: owner, filter: &filter[0], filterIndex: 1,
 		file: &file[0], maxFile: uint32(len(file)),
-		title: windows.StringToUTF16Ptr("选择年度班休 JSON 文件"),
+		title: windows.StringToUTF16Ptr(tr("holiday.picker.title")),
 		flags: hideReadOnly | noChangeDir | allowMultiselect | pathMustExist | fileMustExist | explorer | dontAddToRecent,
 	}
 	params.size = uint32(unsafe.Sizeof(params))
@@ -74,9 +75,9 @@ func chooseHolidayFiles(owner hwnd) ([]string, error) {
 		case 0:
 			return nil, nil // The user closed the dialog without choosing a file.
 		case bufferTooSmall:
-			return nil, errors.New("选中的文件太多，请分批导入")
+			return nil, i18n.Error("holiday.picker.tooMany")
 		default:
-			return nil, fmt.Errorf("无法打开文件选择窗口（错误 0x%X）", code)
+			return nil, i18n.Error("holiday.picker.failed", fmt.Sprintf("0x%X", code))
 		}
 	}
 	return selectedHolidayFilePaths(file, int(params.fileOffset))
@@ -85,7 +86,7 @@ func chooseHolidayFiles(owner hwnd) ([]string, error) {
 // Explorer-style results hold a full path for one file, or a directory
 // followed by NUL-delimited filenames when multiple files were selected.
 func selectedHolidayFilePaths(buffer []uint16, offset int) ([]string, error) {
-	invalid := errors.New("无法读取所选文件的路径")
+	invalid := i18n.Error("holiday.picker.invalidPaths")
 	end := slices.Index(buffer, 0)
 	if end <= 0 {
 		return nil, invalid

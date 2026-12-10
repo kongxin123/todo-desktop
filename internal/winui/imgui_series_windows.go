@@ -3,7 +3,7 @@
 package winui
 
 import (
-	"fmt"
+	"strconv"
 	"strings"
 
 	ui "todo-desktop/internal/imgui"
@@ -36,8 +36,8 @@ func (v *imguiView) drawBoardSeries(r imguiBoardRect) int {
 	count := len(s.items)
 	if r.h >= 43 {
 		line := imguiBoardRect{r.x, r.y + 19, r.w, 24}
-		line.text(fmt.Sprintf("重复任务   ·   %d 个系列", count), ui.Ink, epFontSize, 0)
-		line.text("按系列汇总；点选后可查看、编辑或删除整个系列", ui.MutedInk, epSmallFontSize, 1)
+		line.text(tr("series.heading", count), ui.Ink, epFontSize, 0)
+		line.text(tr("series.hint"), ui.MutedInk, epSmallFontSize, 1)
 	}
 	actionsY := r.y + r.h - epControlHeight
 	header := imguiBoardRect{r.x, r.y + 47, r.w, seriesHeaderHeight}
@@ -103,7 +103,7 @@ func (v *imguiView) drawSeriesHeader(r imguiBoardRect) {
 		rect  imguiBoardRect
 		label string
 	}{
-		{title, "任务"}, {rule, "重复规则"}, {next, "下次日期"}, {done, "完成情况"}, {status, "状态"},
+		{title, tr("series.task")}, {rule, tr("series.rule")}, {next, tr("series.next")}, {done, tr("series.progress")}, {status, tr("board.status")},
 	} {
 		if column.rect.w > 0 {
 			column.rect.text(column.label, ui.MutedInk, epFontSize, 0)
@@ -122,7 +122,7 @@ func (v *imguiView) drawSeriesList(r imguiBoardRect, items []tasks.Series) {
 		width := min(r.w-seriesGutter, ui.Available().X)
 		columns := imguiSeriesColumnsFor(r.w - seriesGutter)
 		if len(items) == 0 {
-			r.text("暂无重复任务", ui.MutedInk, epFontSize, .5)
+			r.text(tr("series.empty"), ui.MutedInk, epFontSize, .5)
 		}
 		for y := start.Y + float32(len(items))*seriesRowHeight; y+seriesRowHeight <= r.y+r.h; y += seriesRowHeight {
 			imguiBoardRect{start.X, y, width, seriesRowHeight}.bottomRule(ui.Divider)
@@ -147,18 +147,18 @@ func (v *imguiView) drawSeriesList(r imguiBoardRect, items []tasks.Series) {
 }
 
 func imguiSeriesRule(t tasks.Task) string {
-	label := t.RepeatLabel()
+	label := repeatText(t)
 	if t.Repeat.Unit == tasks.Weekly {
 		var days []string
-		for i, name := range weekLabels {
+		for i := range weekLabels {
 			if t.Repeat.Weekdays&(1<<i) != 0 {
-				days = append(days, name)
+				days = append(days, shortWeekday(i))
 			}
 		}
 		if len(days) == 0 {
-			days = append(days, weekLabels[tasks.WeekdayIndex(t.Start.CalendarTime())])
+			days = append(days, shortWeekday(tasks.WeekdayIndex(t.Start.CalendarTime())))
 		}
-		label += " · 周" + strings.Join(days, "、")
+		label += " · " + tr("series.weekdays", strings.Join(days, tr("series.weekdaySeparator")))
 	}
 	if t.Clock != "" {
 		label = t.Clock + " · " + label
@@ -180,33 +180,33 @@ func (v *imguiView) paintSeriesRow(r imguiBoardRect, item tasks.Series, hit ui.H
 	// A solid 10px chip centered on the title line, like the day table.
 	imguiColorSwatch(imguiBoardRect{title.x, title.y + 9, 10, 10}, rgb, 2)
 	imguiBoardRect{title.x + 14, title.y + 4, title.w - 14, 20}.text(item.Task.Title, ui.Ink, epFontSize, 0)
-	meta := v.a.state.CategoryName(item.Task.CategoryID)
+	meta := v.a.categoryText(item.Task.CategoryID)
 	if item.Task.Clock != "" {
 		meta = item.Task.Clock + " · " + meta
 	}
 	imguiBoardRect{title.x + 14, title.y + 25, title.w - 14, 18}.text(meta, ui.MutedInk, epSmallFontSize, 0)
 	if rule.w > 0 {
 		imguiBoardRect{rule.x, rule.y + 4, rule.w, 20}.text(imguiSeriesRule(item.Task), ui.TextColor, epSmallFontSize, 0)
-		until := "无限期"
+		until := tr("series.noEnd")
 		if item.Task.Repeat.Until != "" {
-			until = "至 " + string(item.Task.Repeat.Until)
+			until = tr("series.until", item.Task.Repeat.Until)
 		}
 		imguiBoardRect{rule.x, rule.y + 25, rule.w, 18}.text(until, ui.MutedInk, epSmallFontSize, 0)
 	}
 	if item.Ended {
-		imguiBoardRect{next.x, next.y + 4, next.w, 20}.text("已结束", ui.MutedInk, epFontSize, 0)
+		imguiBoardRect{next.x, next.y + 4, next.w, 20}.text(tr("series.ended"), ui.MutedInk, epFontSize, 0)
 		imguiBoardRect{next.x, next.y + 25, next.w, 18}.text(string(item.Day), ui.FaintInk, epSmallFontSize, 0)
 	} else {
 		imguiBoardRect{next.x, next.y + 4, next.w, 20}.text(string(item.Day), ui.Ink, epFontSize, 0)
-		week := "周" + weekLabels[tasks.WeekdayIndex(item.Day.CalendarTime())]
+		week := tr("series.weekdays", shortWeekday(tasks.WeekdayIndex(item.Day.CalendarTime())))
 		if item.Day == v.a.today {
-			week = "今天"
+			week = tr("common.today")
 		}
 		imguiBoardRect{next.x, next.y + 25, next.w, 18}.text(week, ui.MutedInk, epSmallFontSize, 0)
 	}
 	if done.w > 0 {
-		imguiBoardRect{done.x, done.y + 4, done.w, 20}.text(fmt.Sprintf("%d 次完成", item.Done), ui.TextColor, epSmallFontSize, 0)
-		imguiBoardRect{done.x, done.y + 25, done.w, 18}.text(fmt.Sprintf("%d 条记录", item.History), ui.MutedInk, epSmallFontSize, 0)
+		imguiBoardRect{done.x, done.y + 4, done.w, 20}.text(tr("series.done", item.Done), ui.TextColor, epSmallFontSize, 0)
+		imguiBoardRect{done.x, done.y + 25, done.w, 18}.text(tr("series.history", item.History), ui.MutedInk, epSmallFontSize, 0)
 	}
 	imguiBoardStatusTag(status, item.Status)
 	r.bottomRule(ui.Divider)
@@ -214,12 +214,11 @@ func (v *imguiView) paintSeriesRow(r imguiBoardRect, item tasks.Series, hit ui.H
 		r.inset(2, 2).box(ui.NoColor, ui.Accent, epRadius)
 	}
 	if hit.Hovered {
-		state := "下次 " + string(item.Day)
+		state := tr("series.nextOn", item.Day)
 		if item.Ended {
-			state = "已结束 · 最后 " + string(item.Day)
+			state = tr("series.lastOn", item.Day)
 		}
-		ui.Tip(fmt.Sprintf("%s\n%s · %s\n%s · 完成 %d 次 / 记录 %d 条",
-			item.Task.Title, imguiSeriesRule(item.Task), item.Task.RepeatLabel(), state, item.Done, item.History))
+		ui.Tip(tr("series.tip", item.Task.Title, imguiSeriesRule(item.Task), repeatText(item.Task), state, item.Done, item.History))
 	}
 }
 
@@ -244,14 +243,14 @@ func (v *imguiView) drawSeriesActions(r imguiBoardRect, items []tasks.Series) {
 		run   func()
 	}
 	actions := []action{
-		{"查看所选…", func() { v.taskViewer(row) }},
-		{"编辑系列…", func() { v.taskEditor(item.Task) }},
-		{"设置状态…", func() { v.statusEditor(row) }},
-		{"删除系列…", func() { v.deleteTask(row) }},
-		{"移到清单…", func() { v.moveTask(row) }},
+		{tr("board.action.view"), func() { v.taskViewer(row) }},
+		{tr("board.action.editSeries"), func() { v.taskEditor(item.Task) }},
+		{tr("board.action.status"), func() { v.statusEditor(row) }},
+		{tr("board.action.deleteSeries"), func() { v.deleteTask(row) }},
+		{tr("board.action.move"), func() { v.moveTask(row) }},
 	}
 	if len(item.Task.Subtasks) > 0 {
-		actions = append(actions, action{"子任务…", func() { v.subtaskChecklist(row.Ref()) }})
+		actions = append(actions, action{tr("board.action.subtasks"), func() { v.subtaskChecklist(row.Ref()) }})
 	}
 	perRow := len(actions)
 	gap := min(12, r.w/float32(3*perRow))
@@ -259,7 +258,7 @@ func (v *imguiView) drawSeriesActions(r imguiBoardRect, items []tasks.Series) {
 	ui.Disabled(!ok)
 	for i, item := range actions {
 		ui.Place(imguiBoardPoint(r.x+float32(i)*(width+gap), r.y))
-		if ui.Button(item.label, width, ui.Plain) && ok {
+		if ui.Button(item.label+"###series-action/"+strconv.Itoa(i), width, ui.Plain) && ok {
 			v.cancelClick()
 			item.run()
 		}

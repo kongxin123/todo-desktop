@@ -2,7 +2,8 @@ package tasks
 
 import (
 	"database/sql"
-	"errors"
+
+	"todo-desktop/internal/i18n"
 )
 
 func readSubtasks(tx *sql.Tx, parents map[string]*Task) error {
@@ -16,7 +17,7 @@ func readSubtasks(tx *sql.Tx, parents map[string]*Task) error {
 		}
 		t := parents[taskID]
 		if t == nil {
-			return errors.New("有子任务缺少对应的主任务")
+			return i18n.Error("storage.subtaskMissingParent")
 		}
 		positions[key{taskID, item.ID}] = len(t.Subtasks)
 		t.Subtasks = append(t.Subtasks, item)
@@ -32,7 +33,7 @@ func readSubtasks(tx *sql.Tx, parents map[string]*Task) error {
 		}
 		i, ok := positions[k]
 		if !ok {
-			return errors.New("有完成记录缺少对应的子任务")
+			return i18n.Error("storage.completionMissingSubtask")
 		}
 		parents[k.task].Subtasks[i].complete(day)
 		return nil

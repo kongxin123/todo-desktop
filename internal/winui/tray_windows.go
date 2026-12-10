@@ -30,9 +30,8 @@ const (
 	wmContextMenu       = 0x007b
 	wmRButtonUp         = 0x0205
 
-	trayOpen        = 1
-	trayExit        = 2
-	trayUnavailable = "系统托盘不可用 · 关闭窗口会退出"
+	trayOpen = 1
+	trayExit = 2
 )
 
 var (
@@ -68,6 +67,7 @@ type notifyIconData struct {
 type trayIcon struct {
 	taskbarCreated  uint32
 	added, version4 bool
+	unavailable     bool
 }
 
 func (a *app) initTray() {
@@ -78,7 +78,8 @@ func (a *app) initTray() {
 
 func (a *app) restoreTray() {
 	if !a.addTray() {
-		a.notice(trayUnavailable)
+		a.tray.unavailable = true
+		a.notice(tr("tray.unavailable"))
 		if !visible(a.h) {
 			// Don't strand a hidden window if Explorer can't recreate its icon.
 			pShow.Call(uintptr(a.h), 8) // SW_SHOWNA
@@ -100,8 +101,7 @@ func (a *app) addTray() bool {
 	if data.Icon == 0 {
 		return false
 	}
-	tip, _ := syscall.UTF16FromString("任务日程")
-	copy(data.Tip[:], tip)
+	copy(data.Tip[:], toastText(tr("app.name"), len(data.Tip)))
 	if ok, _, _ := pNotifyIcon.Call(nimAdd, uintptr(unsafe.Pointer(&data))); ok == 0 {
 		return false
 	}
@@ -109,8 +109,9 @@ func (a *app) addTray() bool {
 	data.Version = 4 // NOTIFYICON_VERSION_4
 	ok, _, _ := pNotifyIcon.Call(nimSetVersion, uintptr(unsafe.Pointer(&data)))
 	a.tray.version4 = ok != 0
-	if a.imgui.footer == trayUnavailable {
-		a.notice("系统托盘已就绪 · 关闭窗口后继续提醒")
+	if a.tray.unavailable {
+		a.tray.unavailable = false
+		a.notice(tr("tray.ready"))
 	}
 	return true
 }
@@ -142,6 +143,15 @@ func (a *app) showToast(title, body string) bool {
 	copy(data.Info[:], toastText(body, len(data.Info)))
 	ok, _, _ := pNotifyIcon.Call(nimModify, uintptr(unsafe.Pointer(&data)))
 	return ok != 0
+}
+
+func (a *app) updateTrayLabel() {
+	if a.tray.added {
+		data := a.trayData()
+		data.Flags = nifTip | nifShowTip
+		copy(data.Tip[:], toastText(tr("app.name"), len(data.Tip)))
+		pNotifyIcon.Call(nimModify, uintptr(unsafe.Pointer(&data)))
+	}
 }
 
 func (a *app) removeTray() {
@@ -217,13 +227,13 @@ func (a *app) trayMenu(anchor point) {
 		return
 	}
 	defer pDestroyMenu.Call(menu)
-	pAppendMenu.Call(menu, 0, trayOpen, uintptr(unsafe.Pointer(utf16("打开任务日程"))))
+	pAppendMenu.Call(menu, 0, trayOpen, uintptr(unsafe.Pointer(utf16(tr("tray.open", tr("app.name"))))))
 	pAppendMenu.Call(menu, 0x0800, 0, 0) // MF_SEPARATOR
 	var exitFlags uintptr
 	if !a.canClose() {
 		exitFlags = 1 // MF_GRAYED: keep edits and unacknowledged reminders open
 	}
-	pAppendMenu.Call(menu, exitFlags, trayExit, uintptr(unsafe.Pointer(utf16("退出"))))
+	pAppendMenu.Call(menu, exitFlags, trayExit, uintptr(unsafe.Pointer(utf16(tr("tray.exit")))))
 	pSetMenuDefaultItem.Call(menu, trayOpen, 0)
 
 	owner := uintptr(a.activeWindow())

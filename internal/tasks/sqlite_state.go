@@ -2,8 +2,9 @@ package tasks
 
 import (
 	"database/sql"
-	"fmt"
 	"reflect"
+
+	"todo-desktop/internal/i18n"
 )
 
 const taskColumns = `id, position, title, notes, category_id, start_day, clock, deadline, deadline_clock, color_id,
@@ -16,12 +17,12 @@ func readSnapshot(tx *sql.Tx) (State, int64, error) {
 	err := tx.QueryRow(`SELECT revision, single_click, right_click, double_click, blank_click, blank_double_click,
 		robot_enabled, webhook, secret, keyword, schedule_days, dark_mode, font_size, font_style,
 		calendar_lunar, calendar_festival, calendar_workday, calendar_holiday_sync, calendar_holiday_from, calendar_holiday_to,
-		checklist_min_columns
+		checklist_min_columns, language
 		FROM settings WHERE id = 1`).Scan(
 		&revision, &cfg.SingleClick, &cfg.RightClick, &cfg.DoubleClick, &cfg.BlankClick, &cfg.BlankDoubleClick,
 		&cfg.Robot.Enabled, &cfg.Robot.Webhook, &cfg.Robot.Secret, &cfg.Robot.Keyword, &cfg.ScheduleDays, &cfg.DarkMode,
 		&cfg.FontSize, &cfg.FontStyle, &cfg.CalendarLunar, &cfg.CalendarFestival, &cfg.CalendarWorkday, &cfg.CalendarHolidaySync,
-		&cfg.CalendarHolidayYears.From, &cfg.CalendarHolidayYears.To, &cfg.ChecklistMinColumns)
+		&cfg.CalendarHolidayYears.From, &cfg.CalendarHolidayYears.To, &cfg.ChecklistMinColumns, &cfg.Language)
 	if err != nil {
 		return State{}, 0, err
 	}
@@ -66,7 +67,7 @@ func readSnapshot(tx *sql.Tx) (State, int64, error) {
 		}
 		t := byID[id]
 		if t == nil {
-			return fmt.Errorf("有状态记录缺少对应的任务")
+			return i18n.Error("storage.statusMissingTask")
 		}
 		if t.History == nil {
 			t.History = make(map[Day]Status)
@@ -85,7 +86,7 @@ func readSnapshot(tx *sql.Tx) (State, int64, error) {
 		}
 		t := byID[id]
 		if t == nil {
-			return fmt.Errorf("有提醒记录缺少对应的任务")
+			return i18n.Error("storage.reminderMissingTask")
 		}
 		if t.Receipts == nil {
 			t.Receipts = make(map[Day]ReminderReceipt)
@@ -104,7 +105,7 @@ func readSnapshot(tx *sql.Tx) (State, int64, error) {
 		}
 		t := byID[id]
 		if t == nil {
-			return fmt.Errorf("有截止提醒记录缺少对应的任务")
+			return i18n.Error("storage.deadlineReminderMissingTask")
 		}
 		t.DeadlineReceipt = &x
 		return nil
@@ -213,8 +214,8 @@ func writeSnapshot(tx *sql.Tx, before, after State, revision int64) error {
 	return exec(`INSERT INTO settings (id, revision, single_click, right_click, double_click, blank_click, blank_double_click,
 		robot_enabled, webhook, secret, keyword, schedule_days, dark_mode, font_size, font_style,
 		calendar_lunar, calendar_festival, calendar_workday, calendar_holiday_sync, calendar_holiday_from, calendar_holiday_to,
-		checklist_min_columns)
-		VALUES (1, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+		checklist_min_columns, language)
+		VALUES (1, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
 		ON CONFLICT(id) DO UPDATE SET revision = excluded.revision, single_click = excluded.single_click,
 		right_click = excluded.right_click, double_click = excluded.double_click, blank_click = excluded.blank_click,
 		blank_double_click = excluded.blank_double_click, robot_enabled = excluded.robot_enabled,
@@ -223,11 +224,11 @@ func writeSnapshot(tx *sql.Tx, before, after State, revision int64) error {
 		calendar_lunar = excluded.calendar_lunar, calendar_festival = excluded.calendar_festival,
 		calendar_workday = excluded.calendar_workday, calendar_holiday_sync = excluded.calendar_holiday_sync,
 		calendar_holiday_from = excluded.calendar_holiday_from, calendar_holiday_to = excluded.calendar_holiday_to,
-		checklist_min_columns = excluded.checklist_min_columns`,
+		checklist_min_columns = excluded.checklist_min_columns, language = excluded.language`,
 		revision, cfg.SingleClick, cfg.RightClick, cfg.DoubleClick, cfg.BlankClick, cfg.BlankDoubleClick, cfg.Robot.Enabled,
 		cfg.Robot.Webhook, cfg.Robot.Secret, cfg.Robot.Keyword, cfg.ScheduleDays, cfg.DarkMode, cfg.FontSize, cfg.FontStyle,
 		cfg.CalendarLunar, cfg.CalendarFestival, cfg.CalendarWorkday, cfg.CalendarHolidaySync,
-		cfg.CalendarHolidayYears.From, cfg.CalendarHolidayYears.To, cfg.ChecklistMinColumns)
+		cfg.CalendarHolidayYears.From, cfg.CalendarHolidayYears.To, cfg.ChecklistMinColumns, cfg.Language)
 }
 
 // Persist only changed records, while retaining user-defined order on disk.

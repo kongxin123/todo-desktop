@@ -18,6 +18,8 @@ import (
 	"time"
 	"unicode"
 	"unicode/utf8"
+
+	"todo-desktop/internal/i18n"
 )
 
 const (
@@ -49,10 +51,10 @@ func (r HolidayYears) Validate() error {
 		return nil
 	}
 	if r.From < minHolidayYear || r.To > maxHolidayYear || r.From > r.To {
-		return fmt.Errorf("班休缓存年份须在 %d–%d 之间，起始年不能晚于结束年", minHolidayYear, maxHolidayYear)
+		return i18n.Error("holiday.error.yearRange", minHolidayYear, maxHolidayYear)
 	}
 	if r.To-r.From+1 > MaxHolidayYears {
-		return fmt.Errorf("班休缓存范围最多包含 %d 年", MaxHolidayYears)
+		return i18n.Error("holiday.error.yearRangeLimit", MaxHolidayYears)
 	}
 	return nil
 }
@@ -127,7 +129,7 @@ func (c *HolidayCalendar) CachedYears() []int {
 func (c *HolidayCalendar) Refresh(ctx context.Context, years HolidayYears) (HolidayBatch, error) {
 	var result HolidayBatch
 	if years == (HolidayYears{}) {
-		return result, errors.New("缺少班休缓存年份范围")
+		return result, i18n.Error("holiday.error.missingYearRange")
 	}
 	if err := years.Validate(); err != nil {
 		return result, err
@@ -142,7 +144,7 @@ func (c *HolidayCalendar) Refresh(ctx context.Context, years HolidayYears) (Holi
 			if stopped := ctx.Err(); stopped != nil {
 				return result, errors.Join(append(failures, stopped)...)
 			}
-			failures = append(failures, fmt.Errorf("%d 年班休：%w", year, err))
+			failures = append(failures, i18n.Wrap("holiday.error.year", err, year))
 		}
 		if missing {
 			result.Missing++
@@ -181,7 +183,7 @@ func (c *HolidayCalendar) ImportFiles(ctx context.Context, paths []string) (Holi
 			if stopped := ctx.Err(); stopped != nil {
 				return result, errors.Join(append(failures, stopped)...)
 			}
-			failures = append(failures, fmt.Errorf("%s：%w", filepath.Base(path), err))
+			failures = append(failures, i18n.Wrap("holiday.error.file", err, filepath.Base(path)))
 		}
 		result.record(updated, err)
 	}
@@ -198,10 +200,10 @@ func (c *HolidayCalendar) importFile(ctx context.Context, path string, imported 
 		return false, err
 	}
 	if days == nil {
-		return false, errors.New("文件没有班休记录")
+		return false, i18n.Error("holiday.error.noRecords")
 	}
 	if imported[year] {
-		return false, fmt.Errorf("本批已导入 %d 年的公告", year)
+		return false, i18n.Error("holiday.error.duplicateNotice", year)
 	}
 	updated, err := c.cacheNotice(ctx, year, days, body)
 	if err == nil {
@@ -262,7 +264,10 @@ func (c *HolidayCalendar) fetch(ctx context.Context, year int) ([]byte, error) {
 	}
 	body, mirrorErr := c.fetchFrom(ctx, fmt.Sprintf(holidayMirrorURL, year))
 	if mirrorErr != nil {
-		return nil, errors.Join(fmt.Errorf("GitHub Raw: %w", primaryErr), fmt.Errorf("jsDelivr: %w", mirrorErr))
+		return nil, errors.Join(
+			i18n.Wrap("holiday.error.source", primaryErr, "GitHub Raw"),
+			i18n.Wrap("holiday.error.source", mirrorErr, "jsDelivr"),
+		)
 	}
 	return body, nil
 }
@@ -291,7 +296,7 @@ func (c *HolidayCalendar) fetchFrom(ctx context.Context, address string) ([]byte
 func readHolidayData(r io.Reader) ([]byte, error) {
 	body, err := io.ReadAll(io.LimitReader(r, maxHolidaySize+1))
 	if err == nil && (len(body) == 0 || len(body) > maxHolidaySize) {
-		err = errors.New("班休数据大小无效")
+		err = i18n.Error("holiday.error.dataSize")
 	}
 	return body, err
 }
@@ -307,17 +312,17 @@ func parseHolidayYear(body []byte, expected int) (int, holidayYear, error) {
 		} `json:"days"`
 	}
 	if !utf8.Valid(body) {
-		return 0, nil, errors.New("班休文件应为 UTF-8 编码")
+		return 0, nil, i18n.Error("holiday.error.encoding")
 	}
 	if err := json.Unmarshal(bytes.TrimPrefix(body, []byte("\xef\xbb\xbf")), &data); err != nil {
-		return 0, nil, fmt.Errorf("班休 JSON 格式无效：%w", err)
+		return 0, nil, i18n.Wrap("holiday.error.invalidJSON", err)
 	}
 	year := data.Year
 	if year < minHolidayYear || year > maxHolidayYear || data.Days == nil {
-		return 0, nil, errors.New("班休年份或数据格式无效")
+		return 0, nil, i18n.Error("holiday.error.yearOrFormat")
 	}
 	if expected != 0 && year != expected {
-		return 0, nil, fmt.Errorf("公告年份 %d 与所需年份 %d 不符", year, expected)
+		return 0, nil, i18n.Error("holiday.error.unexpectedYear", year, expected)
 	}
 	if len(data.Days) == 0 {
 		// An empty annual file may exist before the notice is released.
@@ -328,14 +333,14 @@ func parseHolidayYear(body []byte, expected int) (int, holidayYear, error) {
 		d, ok := ParseDay(entry.Date)
 		name := strings.TrimSpace(entry.Name)
 		if !ok || entry.IsOffDay == nil || name == "" || len(name) > 128 || strings.IndexFunc(name, unicode.IsControl) >= 0 {
-			return 0, nil, fmt.Errorf("班休记录无效：%q", entry.Date)
+			return 0, nil, i18n.Error("holiday.error.invalidRecord", fmt.Sprintf("%q", entry.Date))
 		}
 		date := d.CalendarTime()
 		if date.Year() != year && !(date.Year() == year-1 && date.Month() == time.December) {
-			return 0, nil, fmt.Errorf("班休日期不在公告范围内：%s", d)
+			return 0, nil, i18n.Error("holiday.error.dateOutsideNotice", d)
 		}
 		if _, duplicate := days[d]; duplicate {
-			return 0, nil, fmt.Errorf("班休日期重复：%s", d)
+			return 0, nil, i18n.Error("holiday.error.duplicateDate", d)
 		}
 		days[d] = holidayDay{name: name, off: *entry.IsOffDay}
 	}
@@ -353,7 +358,7 @@ func readHolidayFile(path string) ([]byte, error) {
 		return nil, err
 	}
 	if !info.Mode().IsRegular() {
-		return nil, errors.New("请选择普通 JSON 文件")
+		return nil, i18n.Error("holiday.error.regularFileRequired")
 	}
 	return readHolidayData(file)
 }

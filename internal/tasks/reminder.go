@@ -1,11 +1,11 @@
 package tasks
 
 import (
-	"errors"
-	"fmt"
 	"slices"
 	"strings"
 	"time"
+
+	"todo-desktop/internal/i18n"
 )
 
 const MaxLeadMinutes = 7 * 24 * 60
@@ -87,25 +87,25 @@ func (r ReminderOptions) validate(t Task) error {
 	switch r.Delivery {
 	case ReminderBoth, ReminderDesktop, ReminderDingTalk:
 	default:
-		return errors.New("请选择有效的提醒通知方式")
+		return i18n.Error("validation.reminder.delivery")
 	}
 	switch r.Anchor {
 	case ReminderAnchorTask, ReminderAnchorDeadline:
 	default:
-		return errors.New("请选择有效的提醒依据")
+		return i18n.Error("validation.reminder.anchor")
 	}
 	if r.LeadMinutes < 0 || r.LeadMinutes > MaxLeadMinutes {
-		return fmt.Errorf("提前时间须在 0–%d 分钟内", MaxLeadMinutes)
+		return i18n.Error("validation.reminder.leadMinutes", MaxLeadMinutes)
 	}
 	if r.Clock != "" {
 		if !validClock(r.Clock) {
-			return errors.New("提醒时间需为 24 小时制的 HH:MM，例如 16:30")
+			return i18n.Error("validation.reminder.clock")
 		}
 		if r.LeadMinutes != 0 {
-			return errors.New("固定提醒时间不能同时设置提前分钟数")
+			return i18n.Error("validation.reminder.fixedTimeWithLead")
 		}
 		if r.Anchor == ReminderAnchorDeadline {
-			return errors.New("按截止时间提醒不能同时设置固定提醒时间")
+			return i18n.Error("validation.reminder.deadlineWithFixedTime")
 		}
 	}
 	if !r.Enabled {
@@ -113,21 +113,21 @@ func (r ReminderOptions) validate(t Task) error {
 	}
 	if r.Anchor == ReminderAnchorDeadline {
 		if t.Deadline == "" {
-			return errors.New("按截止时间提醒需要先填写截止日期")
+			return i18n.Error("validation.reminder.deadlineRequired")
 		}
 		if t.Repeats() {
-			return errors.New("周期任务不能设置按截止时间提醒")
+			return i18n.Error("validation.reminder.deadlineRecurring")
 		}
 		if r.LeadMinutes == 0 {
-			return errors.New("按截止时间提醒需设置大于 0 的提前时间")
+			return i18n.Error("validation.reminder.deadlineLeadRequired")
 		}
 		return nil
 	}
 	if t.Start == "" {
-		return errors.New("开启提醒前，请填写任务日期（重复任务的起始日期）")
+		return i18n.Error("validation.reminder.taskDateRequired")
 	}
 	if r.Clock == "" && t.Clock == "" {
-		return errors.New("按任务时间提醒需要填写任务时间，也可选择固定时间")
+		return i18n.Error("validation.reminder.taskTimeRequired")
 	}
 	return nil
 }
@@ -393,7 +393,7 @@ func sortReminders(out []Reminder) {
 	})
 }
 
-var ErrStaleReminder = errors.New("这次提醒已失效")
+var ErrStaleReminder = i18n.Error("validation.reminder.stale")
 
 // RecordReminder keeps local acknowledgement and successful group delivery
 // independent. A result from an old schedule cannot acknowledge a new one.

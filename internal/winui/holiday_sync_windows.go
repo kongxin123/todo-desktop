@@ -3,7 +3,6 @@ package winui
 import (
 	"context"
 	"errors"
-	"fmt"
 	"time"
 
 	"todo-desktop/internal/tasks"
@@ -14,9 +13,9 @@ const holidayCheckInterval = 24 * time.Hour
 type holidayJob string
 
 const (
-	holidayAutomatic holidayJob = "自动更新"
-	holidayManual    holidayJob = "手动更新"
-	holidayImport    holidayJob = "离线导入"
+	holidayAutomatic holidayJob = "automatic"
+	holidayManual    holidayJob = "manual"
+	holidayImport    holidayJob = "import"
 )
 
 type holidayJobResult struct {
@@ -33,6 +32,8 @@ type holidaySyncLoop struct {
 	cancel     context.CancelFunc
 	stopping   bool
 	choosing   bool
+	lastJob    holidayJob
+	lastResult holidayJobResult
 	message    string
 	details    error
 	cacheLabel string
@@ -59,24 +60,31 @@ func (s *holidaySyncLoop) stop() {
 
 func (s *holidaySyncLoop) finish(done holidayJobResult) {
 	s.cancel()
-	label := string(s.job)
-	stopped := errors.Is(done.err, context.Canceled)
-	if stopped {
-		label += "已停止"
-	}
-	b := done.batch
-	s.message = fmt.Sprintf("%s：已写入 %d 年，%d 年无变化", label, b.Updated, b.Unchanged)
-	if b.Missing != 0 {
-		s.message += fmt.Sprintf("，%d 年无在线数据", b.Missing)
-	}
-	if b.Failed != 0 {
-		s.message += fmt.Sprintf("，%d 项失败", b.Failed)
-	}
+	s.lastJob, s.lastResult = s.job, done
+	s.localizeSummary()
 	s.details = done.err
-	if stopped && b.Failed == 0 {
+	if errors.Is(done.err, context.Canceled) && done.batch.Failed == 0 {
 		s.details = nil
 	}
 	s.job, s.result, s.cancel, s.stopping = "", nil, nil, false
+}
+
+func (s *holidaySyncLoop) localizeSummary() {
+	if s.lastJob == "" {
+		return
+	}
+	label := tr("holiday.job." + string(s.lastJob))
+	if errors.Is(s.lastResult.err, context.Canceled) {
+		label = tr("holiday.summary.stopped", label)
+	}
+	b := s.lastResult.batch
+	s.message = tr("holiday.summary.done", label, b.Updated, b.Unchanged)
+	if b.Missing != 0 {
+		s.message = tr("holiday.summary.missing", s.message, b.Missing)
+	}
+	if b.Failed != 0 {
+		s.message = tr("holiday.summary.failed", s.message, b.Failed)
+	}
 }
 
 func (a *app) startHolidayRefresh(now time.Time, years tasks.HolidayYears, job holidayJob) {

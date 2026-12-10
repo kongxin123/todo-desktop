@@ -161,7 +161,7 @@ func (a *app) styleHeader() {
 }
 
 func (a *app) dayTaskMeta(t tasks.Task) string {
-	label := a.state.CategoryName(t.CategoryID)
+	label := a.categoryText(t.CategoryID)
 	if clock := t.Clock; clock != "" {
 		if t.Reminder.Enabled {
 			clock += " ⏰"
@@ -169,7 +169,7 @@ func (a *app) dayTaskMeta(t tasks.Task) string {
 		label = clock + " · " + label
 	}
 	if t.Repeats() {
-		label += " · " + t.RepeatLabel()
+		label += " · " + repeatText(t)
 	}
 	return label
 }

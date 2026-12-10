@@ -377,7 +377,7 @@ func message(owner hwnd, title, body string, flags uintptr) int {
 }
 
 func ShowStartupError(err error) {
-	message(0, "任务日程 · 启动失败", err.Error(), mbOK|mbWarning)
+	message(0, tr("app.startupError", tr("app.name")), trError(err), mbOK|mbWarning)
 }
 
 func font(dpi, pixels, weight int) uintptr {
