@@ -66,15 +66,19 @@ type app struct {
 	reminders                                      reminderLoop
 	holidays                                       *tasks.HolidayCalendar
 	holidaySync                                    holidaySyncLoop
-	sendRobot                                      func(context.Context, dingtalk.Config, string) error
-	tray                                           trayIcon
-	startup                                        autoStart
-	imgui                                          *imguiView
+	// version is the build identifier from VERSION, shown in About.
+	version   string
+	sendRobot func(context.Context, dingtalk.Config, string) error
+	tray      trayIcon
+	startup   autoStart
+	imgui     *imguiView
 }
 
 type LaunchOptions struct {
 	Executable, DataDir, LegacyJSON string
-	CustomDataDir, ShowWindow       bool
+	// Version is the build identifier embedded from VERSION, shown in About.
+	Version                   string
+	CustomDataDir, ShowWindow bool
 }
 
 func Run(options LaunchOptions) error {
@@ -116,7 +120,7 @@ func Run(options LaunchOptions) error {
 	today := tasks.DayOf(time.Now())
 	a := &app{store: store, state: store.Snapshot(), dpi: dpiForSystem(),
 		day: today, today: today, ctx: ctx, startup: startup, sendRobot: dingtalk.Send,
-		holidays: tasks.OpenHolidayCalendar(options.DataDir, nil)}
+		holidays: tasks.OpenHolidayCalendar(options.DataDir, nil), version: options.Version}
 	area := workArea(0)
 	x, y, w, h := center(0, min(area.width()-a.px(24), a.imguiPx(1180)), min(area.height()-a.px(50), a.imguiPx(760)))
 	a.h, err = createWindow(0, wsOverlapped, windowClass, "任务日程", x, y, w, h, 0, 0)

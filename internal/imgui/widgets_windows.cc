@@ -229,6 +229,10 @@ int tc_icon_button(const char* label, int icon) {
     if (icon == TC_ICON_ADD) {
         draw->AddLine(point(-6, 0), point(6, 0), ink, stroke);
         draw->AddLine(point(0, -6), point(0, 6), ink, stroke);
+    } else if (icon == TC_ICON_INFO) {
+        // A stroked lowercase i: a dot above a vertical stem.
+        draw->AddCircleFilled(point(0, -5.4f), 1.35f*s, ink);
+        draw->AddLine(point(0, -1.6f), point(0, 6), ink, stroke);
     } else {
         // Six teeth and a round hub, drawn in logical pixels without a font glyph.
         constexpr float pitch = 2*IM_PI / 6;

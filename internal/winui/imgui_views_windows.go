@@ -174,6 +174,10 @@ func (v *imguiView) drawSidebar() {
 	if ui.IconButton("设置", ui.SettingsIcon) {
 		v.settingsEditor()
 	}
+	ui.Place(ui.Vec{X: p.X + 4, Y: ui.Cursor().Y})
+	if ui.IconButton("关于", ui.InfoIcon) {
+		v.aboutEditor()
+	}
 }
 
 func (v *imguiView) setBoardMode(mode imguiBoardMode) {

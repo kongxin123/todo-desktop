@@ -44,7 +44,8 @@ func run(dir string, show bool) error {
 		return err
 	}
 	// A sign-in launch stays in the tray; opening the program shows the window.
-	options := winui.LaunchOptions{Executable: exe, ShowWindow: show || !winui.SignedInLaunch(os.Args)}
+	options := winui.LaunchOptions{Executable: exe, ShowWindow: show || !winui.SignedInLaunch(os.Args),
+		Version: strings.TrimSpace(buildVersion)}
 	if dir == "" {
 		dir = filepath.Join(filepath.Dir(exe), "data")
 		// Only a default launch can import the former default JSON. Custom

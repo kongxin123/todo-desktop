@@ -53,7 +53,7 @@ void tc_pop_id(void);
 void tc_text(const char* text, int kind, int wrap);
 void tc_tip(const char* text);
 int tc_button(const char* label, float width, int kind);
-enum tc_icon { TC_ICON_ADD, TC_ICON_SETTINGS };
+enum tc_icon { TC_ICON_ADD, TC_ICON_SETTINGS, TC_ICON_INFO };
 int tc_icon_button(const char* label, int icon);
 void tc_disabled(int disabled);
 void tc_end_disabled(void);
