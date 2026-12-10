@@ -3052,7 +3052,9 @@ ImFont* ImFontAtlas::AddFont(const ImFontConfig* font_cfg_in)
     font->Sources.push_back(font_cfg);
     ImFontAtlasBuildUpdatePointers(this); // Pointers to Sources are otherwise dangling after we called Sources.push_back().
 
-    if (font_cfg->FontDataOwnedByAtlas == false)
+    // TaskCalendar: do not duplicate a read-only system font mapping lent to the atlas.
+    IM_ASSERT(!font_cfg->FontDataBorrowed || !font_cfg->FontDataOwnedByAtlas);
+    if (!font_cfg->FontDataOwnedByAtlas && !font_cfg->FontDataBorrowed)
     {
         font_cfg->FontDataOwnedByAtlas = true;
         font_cfg->FontData = ImMemdup(font_cfg->FontData, (size_t)font_cfg->FontDataSize);

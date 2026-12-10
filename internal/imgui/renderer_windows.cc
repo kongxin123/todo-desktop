@@ -1,6 +1,7 @@
 #include "bridge.h"
 #include <windows.h>
 #include <d3d11.h>
+#include <climits>
 #include <string>
 #include "imgui.h"
 #include "imgui_internal.h"
@@ -12,6 +13,13 @@ void tc_style(float scale);
 void tc_theme(bool dark);
 ImVec4 tc_canvas_color();
 
+enum { font_segoe_ui = TC_FONT_COUNT, font_segoe_symbol, font_source_count };
+
+struct font_view {
+    void* bytes = nullptr;
+    int size = 0;
+};
+
 struct tc_surface {
     HWND window = nullptr;
     ImGuiContext* context = nullptr;
@@ -21,6 +29,7 @@ struct tc_surface {
     ID3D11RenderTargetView* target = nullptr;
     UINT width = 0, height = 0;
     ImFont* fonts[TC_FONT_COUNT]{};
+    font_view font_sources[font_source_count]{};
     int font = -1;
     float scale = 0;
     bool platform = false, renderer = false;
@@ -93,8 +102,8 @@ static bool device_lost(HRESULT hr) {
     return hr == DXGI_ERROR_DEVICE_REMOVED || hr == DXGI_ERROR_DEVICE_RESET;
 }
 
-static constexpr const wchar_t* font_files[TC_FONT_COUNT] = {
-    nullptr, L"msyh.ttc", L"msyhbd.ttc", L"Deng.ttf", L"simsun.ttc"
+static constexpr const wchar_t* font_files[font_source_count] = {
+    nullptr, L"msyh.ttc", L"msyhbd.ttc", L"Deng.ttf", L"simsun.ttc", L"segoeui.ttf", L"seguisym.ttf"
 };
 
 static std::wstring system_font_path(const wchar_t* name) {
@@ -113,26 +122,44 @@ int tc_font_available(int font) {
         !system_font_path(font_files[font]).empty());
 }
 
-static ImFont* system_font(const wchar_t* name, const ImFontConfig& config) {
+static font_view map_font(const wchar_t* name) {
     const auto path = system_font_path(name);
-    if (path.empty()) return nullptr;
-    const int length_utf8 = WideCharToMultiByte(CP_UTF8, 0, path.c_str(), -1, nullptr, 0, nullptr, nullptr);
-    if (!length_utf8) return nullptr;
-    std::string utf8(length_utf8, '\0');
-    WideCharToMultiByte(CP_UTF8, 0, path.c_str(), -1, utf8.data(), length_utf8, nullptr, nullptr);
-    // Dear ImGui 1.92 loads glyphs on demand, including for arbitrary task text.
-    return ImGui::GetIO().Fonts->AddFontFromFileTTF(utf8.c_str(), 0, &config);
+    if (path.empty()) return {};
+    const HANDLE file = CreateFileW(path.c_str(), GENERIC_READ, FILE_SHARE_READ | FILE_SHARE_DELETE,
+                                    nullptr, OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, nullptr);
+    if (file == INVALID_HANDLE_VALUE) return {};
+    LARGE_INTEGER size{};
+    HANDLE mapping = nullptr;
+    if (GetFileSizeEx(file, &size) && size.QuadPart > 100 && size.QuadPart <= INT_MAX)
+        mapping = CreateFileMappingW(file, nullptr, PAGE_READONLY, 0, 0, nullptr);
+    CloseHandle(file);
+    if (!mapping) return {};
+    void* bytes = MapViewOfFile(mapping, FILE_MAP_READ, 0, 0, 0);
+    CloseHandle(mapping);
+    return bytes ? font_view{bytes, static_cast<int>(size.QuadPart)} : font_view{};
 }
 
-static void add_fallbacks(ImFont* font, bool has_segoe = false) {
+static ImFont* system_font(tc_surface* s, int source, ImFontConfig cfg) {
+    auto& view = s->font_sources[source];
+    if (!view.bytes) view = map_font(font_files[source]);
+    if (!view.bytes) return nullptr;
+    // Keep the source mapped while ImGui can rasterize new glyphs. Windows
+    // supplies only pages that are used and can share them with other windows.
+    cfg.FontDataOwnedByAtlas = false;
+    cfg.FontDataBorrowed = true;
+    if (!cfg.Name[0]) ImFormatString(cfg.Name, sizeof(cfg.Name), "%ls", font_files[source]);
+    return ImGui::GetIO().Fonts->AddFontFromMemoryTTF(view.bytes, view.size, 0, &cfg);
+}
+
+static void add_fallbacks(tc_surface* s, ImFont* font, bool has_segoe = false) {
     ImFontConfig cfg;
     cfg.MergeMode = true;
     cfg.DstFont = font;
     cfg.Flags |= ImFontFlags_NoLoadError;
     // Keep the chosen face where it has a glyph, and fill gaps with the
     // standard Windows UI face (accents, Greek, Cyrillic) and symbol font.
-    if (!has_segoe) system_font(L"segoeui.ttf", cfg);
-    system_font(L"seguisym.ttf", cfg);
+    if (!has_segoe) system_font(s, font_segoe_ui, cfg);
+    system_font(s, font_segoe_symbol, cfg);
 }
 
 static ImFont* named_font(tc_surface* s, int style) {
@@ -140,8 +167,8 @@ static ImFont* named_font(tc_surface* s, int style) {
     if (!font) {
         ImFontConfig cfg;
         cfg.Flags |= ImFontFlags_NoLoadError;
-        font = system_font(font_files[style], cfg);
-        if (font) add_fallbacks(font);
+        font = system_font(s, style, cfg);
+        if (font) add_fallbacks(s, font);
     }
     return font;
 }
@@ -160,10 +187,10 @@ static ImFont* surface_font(tc_surface* s, int style) {
     // Windows without optional Chinese fonts still gets a scalable UI face.
     ImFontConfig cfg;
     cfg.Flags |= ImFontFlags_NoLoadError;
-    fallback = system_font(L"segoeui.ttf", cfg);
+    fallback = system_font(s, font_segoe_ui, cfg);
     const bool has_segoe = fallback != nullptr;
     if (!fallback) fallback = ImGui::GetIO().Fonts->AddFontDefault();
-    if (fallback) add_fallbacks(fallback, has_segoe);
+    if (fallback) add_fallbacks(s, fallback, has_segoe);
     return fallback;
 }
 
@@ -173,6 +200,9 @@ static void close_surface(tc_surface* s) {
     if (s->platform) ImGui_ImplWin32_Shutdown();
     ImGui::DestroyContext(s->context);
     if (guard.previous == s->context) guard.previous = nullptr;
+    // The font atlas and its glyph loaders must stop using the views first.
+    for (const auto& view : s->font_sources)
+        if (view.bytes) UnmapViewOfFile(view.bytes);
     delete s;
 }
 

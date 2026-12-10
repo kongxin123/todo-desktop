@@ -110,6 +110,8 @@ go vet ./...
 
 `internal/tasks` 管理周期规则、状态与本地存储；`internal/winui` 负责原生窗口和提醒调度；`internal/dingtalk` 只负责机器人消息投递。
 
+[Windows 渲染器](internal/imgui/renderer_windows.cc) 以只读方式映射系统字体，避免把整个字体文件复制到私有内存。随附的 Dear ImGui 对明确借用的字体缓冲区不做复制，其他字体仍使用原有的所有权规则。更新 ImGui 时需保留此约定，确保在销毁字体图集之后才取消映射。
+
 ## 发布流程
 
 1. 参照 [GitHub Releases](../../releases) 更新 [VERSION](VERSION)，并在 `docs/releases/<版本号>.md` 写明相对上一个发布版本的实际新增、改进和修复，逐条说明影响。该文件用作 GitHub Release 正文。程序与发布包使用同一个版本号；运行程序并传入 `-version` 可查询版本，不打开界面或读取任务数据。
