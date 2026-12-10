@@ -298,23 +298,85 @@ static int resize_input(ImGuiInputTextCallbackData* d) {
     d->Buf = text.data();
     return 0;
 }
+
+// Multi-line fields with EnterReturnsTrue use plain Enter to submit, as
+// single-line fields do. Alt+Enter must insert a line break instead: Alt is a
+// modifier, so neither ImGui nor the Win32 backend turns it into a character.
+// The callback inserts the break at the caret once per key press.
+struct tc_split_input {
+    std::string text;
+    bool submit = false;
+};
+
+static int split_input(ImGuiInputTextCallbackData* d) {
+    auto* input = static_cast<tc_split_input*>(d->UserData);
+    if (d->EventFlag == ImGuiInputTextFlags_CallbackResize) {
+        input->text.resize(d->BufTextLen);
+        d->Buf = input->text.data();
+        return 0;
+    }
+    const bool enter = ImGui::IsKeyPressed(ImGuiKey_Enter, false) || ImGui::IsKeyPressed(ImGuiKey_KeypadEnter, false);
+    if (!enter) return 0;
+    const bool form = (d->Flags & 8) != 0; // Enter keeps its line break.
+    if (!ImGui::GetIO().KeyAlt) {
+        if (form) return 0; // ImGui already inserted the line break.
+        // Plain Enter submits; ImGui already inserted a break because this is
+        // a multi-line field, so remove it again.
+        if (d->CursorPos > 0 && d->Buf[d->CursorPos-1] == '\n') d->DeleteChars(d->CursorPos-1, 1);
+        input->submit = true;
+        return 0;
+    }
+    // Alt+Enter does not match ImGui's Enter shortcut, so add the break.
+    static ImGuiID inserted = 0;
+    const ImGuiID once = d->Ctx->ActiveId ^ (ImGuiID)ImGui::GetFrameCount();
+    if (inserted == once) return 0;
+    inserted = once;
+    d->InsertChars(d->CursorPos, "\n");
+    return 0;
+}
+
 char* tc_input(const char* id, const char* value, tc_vec size, int flags, int* submitted) {
+    const bool multiline = (flags & 2) != 0, split = multiline && submitted;
+    // Flag 8: a multi-line field inside a form, where Enter only adds a line.
+    const bool lines = split || ((flags & 8) != 0 && multiline);
+    tc_split_input field;
     std::string draft(value);
     ImGuiInputTextFlags mode = ImGuiInputTextFlags_CallbackResize;
     if (flags & 1) mode |= ImGuiInputTextFlags_Password;
     if (flags & 4) mode |= ImGuiInputTextFlags_ReadOnly;
-    if (submitted) mode |= ImGuiInputTextFlags_EnterReturnsTrue;
+    if (lines) mode |= ImGuiInputTextFlags_CallbackAlways;
+    // Split fields report Enter from the callback instead: EnterReturnsTrue
+    // would also deactivate the field on Alt+Enter.
+    if (submitted && !split) mode |= ImGuiInputTextFlags_EnterReturnsTrue;
     ImGui::SetNextItemWidth(size.x > 0 ? size.x*scale() : -FLT_MIN);
     const bool active = ImGui::GetActiveID() == ImGui::GetID(id);
     if (active) ImGui::PushStyleColor(ImGuiCol_Border, rgba(TC_ACCENT));
-    const bool activated = (flags & 2)
-        ? ImGui::InputTextMultiline(id, draft.data(), draft.capacity()+1,
-              {size.x > 0 ? size.x*scale() : -FLT_MIN, (size.y > 0 ? size.y : 88)*scale()}, mode, resize_input, &draft)
-        : ImGui::InputText(id, draft.data(), draft.capacity()+1, mode, resize_input, &draft);
+    bool activated = false, split_submitted = false;
+    int* submit_flag = submitted;
+    if (submitted) *submitted = 0;
+    if (lines) {
+        field.text = value;
+        activated = ImGui::InputTextMultiline(id, field.text.data(), field.text.capacity()+1,
+            {size.x > 0 ? size.x*scale() : -FLT_MIN, (size.y > 0 ? size.y : 88)*scale()}, mode, split_input, &field);
+        draft = field.text;
+        if (field.submit) {
+            // CallbackAlways replaces EnterReturnsTrue for this field, so the
+            // submit is reported here instead of the widget return value.
+            split_submitted = true;
+            if (!draft.empty() && draft.back() == '\n') draft.pop_back();
+        }
+    } else {
+        activated = multiline
+            ? ImGui::InputTextMultiline(id, draft.data(), draft.capacity()+1,
+                  {size.x > 0 ? size.x*scale() : -FLT_MIN, (size.y > 0 ? size.y : 88)*scale()}, mode, resize_input, &draft)
+            : ImGui::InputText(id, draft.data(), draft.capacity()+1, mode, resize_input, &draft);
+    }
     if (active) ImGui::PopStyleColor();
     // With EnterReturnsTrue the return value is submission, not a text edit.
-    if (submitted) *submitted = activated;
-    if (!activated && !(submitted && ImGui::IsItemEdited())) return nullptr;
+    // A split field returns a text edit from the widget; only its callback
+    // decides that Enter submitted the row.
+    if (submit_flag) *submit_flag = (split ? split_submitted : activated) ? 1 : 0;
+    if (!activated && !split_submitted && !(submit_flag && ImGui::IsItemEdited())) return nullptr;
     const auto n = std::strlen(draft.c_str()) + 1;
     auto* result = static_cast<char*>(std::malloc(n));
     if (result) std::memcpy(result, draft.c_str(), n);

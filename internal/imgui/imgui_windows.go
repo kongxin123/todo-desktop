@@ -282,6 +282,24 @@ func InputSubmit(id string, value *string, size Vec) bool {
 	return submitted != 0
 }
 
+// InputSubmitLines is a multi-line field that still submits on plain Enter;
+// Alt+Enter inserts a line break at the caret. A short height keeps it on one
+// line until a break is added.
+func InputSubmitLines(id string, value *string, size Vec) bool {
+	var submitted C.int
+	textInput(id, value, size, InputMultiline, &submitted)
+	return submitted != 0
+}
+
+// InputLines is a multi-line field where Enter and Alt+Enter both insert a
+// line break, e.g. a name inside a form submitted by its own button.
+func InputLines(id string, value *string, size Vec) {
+	textInput(id, value, size, InputMultiline|inputFormLines, nil)
+}
+
+// inputFormLines marks a multi-line field whose Enter key always adds a line.
+const inputFormLines InputFlags = 1 << 3
+
 func textInput(id string, value *string, size Vec, flags InputFlags, submitted *C.int) bool {
 	p, old := C.CString("##"+id), C.CString(*value)
 	defer releaseString(p)

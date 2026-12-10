@@ -78,7 +78,8 @@ func subtaskDefinitions(items []Subtask) ([]Subtask, error) {
 			}
 			item.ID = id
 		}
-		definitions = append(definitions, Subtask{ID: item.ID, Title: strings.TrimSpace(item.Title)})
+		item.Title = strings.TrimSpace(strings.ReplaceAll(item.Title, "\r\n", "\n"))
+		definitions = append(definitions, Subtask{ID: item.ID, Title: item.Title})
 	}
 	return definitions, nil
 }
@@ -113,8 +114,8 @@ func (t Task) validateSubtasks() error {
 			return errors.New("子任务编号无效或重复")
 		}
 		seen[item.ID] = true
-		if strings.TrimSpace(item.Title) == "" || utf8.RuneCountInString(item.Title) > 120 || strings.ContainsAny(item.Title, "\x00\r\n") {
-			return fmt.Errorf("第 %d 项子任务名称需填写 1–120 个字符，且不能换行", i+1)
+		if strings.TrimSpace(item.Title) == "" || utf8.RuneCountInString(item.Title) > 120 || strings.ContainsAny(item.Title, "\x00\r") {
+			return fmt.Errorf("第 %d 项子任务名称需填写 1–120 个字符", i+1)
 		}
 		for day := range item.Completed {
 			if t.Repeats() && !t.occursOn(day) || !t.Repeats() && day != "" {

@@ -397,7 +397,9 @@ func (s *State) DeleteCategory(id string) error {
 // PutTask replaces editable fields, including subtask definitions. It keeps
 // history and subtask completion wherever the original occurrence still exists.
 func (s *State) PutTask(t Task) error {
-	t.Title = strings.TrimSpace(t.Title)
+	// A task or subtask title can hold several lines, so keep the internal
+	// breaks but drop surrounding blank lines.
+	t.Title = strings.TrimSpace(strings.ReplaceAll(t.Title, "\r\n", "\n"))
 	t.Status, t.History, t.Receipts, t.DeadlineReceipt = Pending, nil, nil, nil
 	items, err := subtaskDefinitions(t.Subtasks)
 	if err != nil {

@@ -307,7 +307,8 @@ func (v *imguiView) taskEditor(original tasks.Task) {
 				ui.FocusNext(false)
 				focusName = false
 			}
-			ui.Input("title", &draft.Title, ui.Vec{}, 0)
+			ui.InputLines("title", &draft.Title, ui.Vec{Y: 30})
+			ui.Wrap("名称中按 Enter 或 Alt+Enter 换行，保存请点下方按钮。", ui.TextSmall)
 			ui.Space(4)
 
 			width := ui.Available().X
@@ -467,7 +468,8 @@ func (v *imguiView) drawRepeatValidity(width float32, start string, until *strin
 
 func (v *imguiView) taskViewer(row tasks.Occurrence) {
 	t := row.Task
-	title, notes := t.Title, strings.ReplaceAll(t.Notes, "\r\n", "\n")
+	// The read-only name field shows the stored line breaks on Windows.
+	title, notes := strings.ReplaceAll(t.Title, "\n", "\r\n"), strings.ReplaceAll(t.Notes, "\r\n", "\n")
 	repeat, series := "不重复", ""
 	if t.Repeats() {
 		repeat = t.RepeatLabel()

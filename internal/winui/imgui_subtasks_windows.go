@@ -33,7 +33,7 @@ func (v *imguiView) editSubtaskDefinitions(draft *tasks.Task) {
 	// Zero means the user is free to click elsewhere.
 	focusKey := items[0].key
 	v.open("编辑子任务", ui.Vec{X: 560, Y: 480}, func() {
-		ui.Wrap("按 Enter 保存本行并转到下一行；在最后一行按 Enter 会新增一行。保存主任务后生效，周期任务的子任务清单适用于整个系列。", ui.TextMuted)
+		ui.Wrap("按 Enter 保存本行并转到下一行；在最后一行按 Enter 会新增一行。Alt+Enter 在子任务名称中换行。保存主任务后生效，周期任务的子任务清单适用于整个系列。", ui.TextMuted)
 		remove := -1
 		if ui.Child("subtask-definitions", imguiTaskDialogBodySize(), ui.ChildBorder|ui.ChildPadding) {
 			insertAt := -1
@@ -46,7 +46,7 @@ func (v *imguiView) editSubtaskDefinitions(draft *tasks.Task) {
 					ui.FocusNext(false)
 					focusKey = 0
 				}
-				submitted := ui.InputSubmit("title", &e.item.Title, ui.Vec{X: max(1, ui.Available().X-72)})
+				submitted := ui.InputSubmitLines("title", &e.item.Title, ui.Vec{X: max(1, ui.Available().X-72), Y: 28})
 				ui.SameLine()
 				if ui.Button("移除", 64, ui.Plain) {
 					remove = i
