@@ -67,13 +67,13 @@ type app struct {
 	reminders                                      reminderLoop
 	holidays                                       *tasks.HolidayCalendar
 	holidaySync                                    holidaySyncLoop
-	// version is the build identifier from VERSION, shown in About.
-	version   string
-	toast     func(title, body string) bool // Windows notification; tests replace it.
-	sendRobot func(context.Context, dingtalk.Config, string) error
-	tray      trayIcon
-	startup   autoStart
-	imgui     *imguiView
+	version                                        string // Build identifier from VERSION.
+	updates                                        updateLoop
+	toast                                          func(title, body string) bool // Windows notification; tests replace it.
+	sendRobot                                      func(context.Context, dingtalk.Config, string) error
+	tray                                           trayIcon
+	startup                                        autoStart
+	imgui                                          *imguiView
 
 	languageDir    string
 	languages      i18n.Set

@@ -40,16 +40,16 @@ site/
 | `detail-checklist.png` | 1232×560 | 清单行放大细节 |
 | `detail-holiday.png` | 1188×312 | 农历 / 节气 / 班休放大细节 |
 
-## 发布新版本后
+## 同步新版本
 
-`index.html` 里的版本号和下载地址与 `VERSION` 保持一致。发版后运行：
+发版前，在 [changelog.json](changelog.json) 顶部添加与 `VERSION` 对应的一条记录，依次填写「新增」「改进」「修复」。没有改动的类别保留空列表。非空类别的标题和条目须与该版本的 GitHub Release 正文一致。
 
 ```sh
-sh site/release.sh          # 写入当前 VERSION
+sh site/release.sh          # 检查更新日志，再同步版本号和下载链接
 sh site/release.sh --check  # 只检查，不一致时以非零状态退出
 ```
 
-脚本只改这两处，不碰其他内容。发布新版时先确认 GitHub Releases 里已有对应的 ZIP，再更新页面。
+待 Release 发布后，确认官网链接指向该版本的 Windows x64 ZIP。
 
 ## 多语言
 

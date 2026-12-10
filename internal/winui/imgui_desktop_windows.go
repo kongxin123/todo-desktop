@@ -267,7 +267,9 @@ func (v *imguiView) message(m uint32, w, l uintptr) (uintptr, bool) {
 	case wmTimer:
 		switch w {
 		case clockTimer:
-			a.tick(time.Now())
+			now := time.Now()
+			a.tickUpdates(now)
+			a.tick(now)
 			return 0, true
 		case v.clickID:
 			if w != 0 {

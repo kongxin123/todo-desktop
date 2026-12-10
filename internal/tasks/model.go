@@ -179,6 +179,7 @@ type Settings struct {
 	FontSize             int             `json:"fontSize,omitempty"`
 	FontStyle            FontStyle       `json:"fontStyle,omitempty"`
 	Language             string          `json:"language,omitempty"` // Empty keeps the original Simplified Chinese UI.
+	AutoCheckUpdates     bool            `json:"autoCheckUpdates,omitempty"`
 	CalendarLunar        bool            `json:"calendarLunar"`
 	CalendarFestival     bool            `json:"calendarFestival"`
 	CalendarWorkday      bool            `json:"calendarWorkday"`

@@ -62,8 +62,8 @@ func TestSQLiteUpgradesV1AndRetainsExistingTaskData(t *testing.T) {
 	}
 	defer db.Close()
 	var version int
-	if err = db.QueryRow("PRAGMA user_version").Scan(&version); err != nil || version != 16 {
-		t.Fatalf("upgraded database schema version = %d, want 16 (error: %v)", version, err)
+	if err = db.QueryRow("PRAGMA user_version").Scan(&version); err != nil || version != 17 {
+		t.Fatalf("upgraded database schema version = %d, want 17 (error: %v)", version, err)
 	}
 }
 
@@ -334,8 +334,8 @@ func TestSQLiteUpgradesV8AndPersistsDeadlines(t *testing.T) {
 	if err := db.QueryRow(`SELECT count(*) FROM pragma_table_info('tasks') WHERE name IN ('deadline', 'deadline_clock', 'reminder_anchor')`).Scan(&taskColumns); err != nil {
 		t.Fatal(err)
 	}
-	if version != 16 || receiptTables != 1 || taskColumns != 3 {
-		t.Fatalf("v8 upgrade schema version = %d (want 16), receipt tables = %d, deadline columns = %d", version, receiptTables, taskColumns)
+	if version != 17 || receiptTables != 1 || taskColumns != 3 {
+		t.Fatalf("v8 upgrade schema version = %d (want 17), receipt tables = %d, deadline columns = %d", version, receiptTables, taskColumns)
 	}
 }
 
@@ -356,6 +356,39 @@ var sqliteV13Migration string
 
 //go:embed schema_calendar_holiday_years.sql
 var sqliteV14Migration string
+
+//go:embed schema_checklist_min_columns.sql
+var sqliteV15Migration string
+
+//go:embed schema_language.sql
+var sqliteV16Migration string
+
+func TestSQLiteUpgradesV16AndRemembersUpdatePreference(t *testing.T) {
+	path := filepath.Join(t.TempDir(), tasks.DatabaseName)
+	want := seedSQLiteV1(t, path)
+	execSQL(t, path, sqliteV2Migration+sqliteV3Migration+sqliteV4Migration+sqliteV5Migration+
+		sqliteV6Migration+sqliteV7Migration+sqliteV8Migration+sqliteV9Migration+sqliteV10Migration+
+		sqliteV11Migration+sqliteV12Migration+sqliteV13Migration+sqliteV14Migration+sqliteV15Migration+sqliteV16Migration+
+		`UPDATE settings SET language = 'en';`)
+	want.Settings.Language = "en"
+	store := openDB(t, path, "")
+	if !reflect.DeepEqual(store.Snapshot(), want) {
+		t.Fatal("v16 migration must keep existing data and leave automatic checks disabled")
+	}
+	for _, enabled := range []bool{true, false} {
+		if err := store.Update(func(s *tasks.State) error { s.Settings.AutoCheckUpdates = enabled; return nil }); err != nil {
+			t.Fatal(err)
+		}
+		if err := store.Close(); err != nil {
+			t.Fatal(err)
+		}
+		store = openDB(t, path, "")
+		want.Settings.AutoCheckUpdates = enabled
+		if !reflect.DeepEqual(store.Snapshot(), want) {
+			t.Fatalf("reopening did not retain auto-check = %t with existing data", enabled)
+		}
+	}
+}
 
 func TestSQLiteUpgradesV14AndRemembersMinimumColumns(t *testing.T) {
 	path := filepath.Join(t.TempDir(), tasks.DatabaseName)

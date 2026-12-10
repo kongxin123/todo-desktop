@@ -174,9 +174,14 @@ func (v *imguiView) drawSidebar() {
 		}
 		v.taskEditor(draft)
 	}
-	ui.Place(ui.Vec{X: p.X + 4, Y: ui.Cursor().Y})
+	settingsAt := ui.Vec{X: p.X + 4, Y: ui.Cursor().Y}
+	ui.Place(settingsAt)
 	if ui.IconButton(tr("board.settings"), ui.SettingsIcon) {
 		v.settingsEditor()
+	}
+	if v.a.updates.last.release.ReleaseURL != "" {
+		ui.Box(ui.Vec{X: settingsAt.X + 23, Y: settingsAt.Y + 3},
+			ui.Vec{X: settingsAt.X + 29, Y: settingsAt.Y + 9}, ui.Accent, ui.NoColor, 3)
 	}
 	ui.Place(ui.Vec{X: p.X + 4, Y: ui.Cursor().Y})
 	if ui.IconButton(tr("board.about"), ui.InfoIcon) {

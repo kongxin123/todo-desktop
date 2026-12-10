@@ -158,6 +158,8 @@ func (v *imguiView) settingsEditor() {
 	showSecrets := false
 	v.open(tr("settings.title"), ui.Vec{X: 704, Y: 742}, func() {
 		if ui.Child("settings-fields", ui.Vec{Y: max(1, ui.Available().Y-56)}, 0) {
+			v.drawUpdateSettings(&next.AutoCheckUpdates)
+			ui.Line()
 			v.drawLanguageSettings(&next)
 			ui.Text(tr("settings.appearance.title"), ui.TextTitle)
 			imguiSettingsCheck("settings.appearance.dark_mode", &next.DarkMode, ui.Available().X)
