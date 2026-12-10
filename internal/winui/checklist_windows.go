@@ -64,6 +64,17 @@ func (b *categoryBoard) selected() (tasks.Occurrence, bool) {
 	return listSelection(b.active.list, b.active.rows)
 }
 
+// checklistColumnIDs lists the columns shown for 全部分类. Defined categories
+// keep their saved order; 未分类 stays last and is always present, so tasks can
+// be dragged back to it or created there even when it currently has none.
+func checklistColumnIDs(state tasks.State) (ids, names []string) {
+	ids, names = make([]string, 0, len(state.Categories)+1), make([]string, 0, len(state.Categories)+1)
+	for _, category := range state.Categories {
+		ids, names = append(ids, category.ID), append(names, category.Name)
+	}
+	return append(ids, ""), append(names, tasks.DefaultCategoryName)
+}
+
 func (b *categoryBoard) fill(rows []tasks.Occurrence, filter tasks.Filter, keep tasks.Ref) {
 	b.filling = true
 	b.active = nil
@@ -120,11 +131,9 @@ func (b *categoryBoard) fill(rows []tasks.Occurrence, filter tasks.Filter, keep 
 	if filter.ByCategory {
 		add(filter.CategoryID, b.a.state.CategoryName(filter.CategoryID))
 	} else {
-		for _, c := range b.a.state.Categories {
-			add(c.ID, c.Name)
-		}
-		if len(byCategory[""]) != 0 || len(b.a.state.Categories) == 0 {
-			add("", tasks.DefaultCategoryName)
+		ids, names := checklistColumnIDs(b.a.state)
+		for i := range ids {
+			add(ids[i], names[i])
 		}
 	}
 	for _, column := range previous {

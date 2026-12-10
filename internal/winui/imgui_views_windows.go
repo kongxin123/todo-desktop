@@ -113,11 +113,9 @@ func (v *imguiView) boardChecklist() *imguiBoardChecklist {
 		id := key.filter.CategoryID
 		add(id, s.CategoryName(id))
 	} else {
-		for _, category := range s.Categories {
-			add(category.ID, category.Name)
-		}
-		if len(byCategory[""]) > 0 || len(s.Categories) == 0 {
-			add("", tasks.DefaultCategoryName)
+		ids, names := checklistColumnIDs(s)
+		for i := range ids {
+			add(ids[i], names[i])
 		}
 	}
 	v.board.checklist = c
