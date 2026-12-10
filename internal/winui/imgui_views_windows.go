@@ -76,7 +76,7 @@ func (v *imguiView) boardMonth(first time.Time) *imguiBoardMonth {
 	}
 	for i := range m.cells {
 		cell := &m.cells[i]
-		cell.mark = cell.date.Mark()
+		cell.mark = v.a.holidays.Mark(cell.date)
 		rows := m.byDay[cell.date]
 		cell.total, cell.preview = len(rows), rows
 		if v.filter.Status == "" {
@@ -489,7 +489,7 @@ func (v *imguiView) drawBoardDayTable(r imguiBoardRect, rows []tasks.Occurrence)
 		day := v.a.day
 		week := weekLabels[tasks.WeekdayIndex(day.CalendarTime())]
 		heading := fmt.Sprintf("%s  星期%s", day, week)
-		mark := day.Mark()
+		mark := v.a.holidays.Mark(day)
 		if mark.Lunar != "" || mark.Festival != "" {
 			// Show the lunar date and festival next to the date so the day
 			// table matches what the month cells display.

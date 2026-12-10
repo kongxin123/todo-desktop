@@ -1,0 +1,97 @@
+name: Windows release
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - '*.go'
+      - '*.syso'
+      - go.mod
+      - go.sum
+      - internal/**
+      - winres/**
+      - VERSION
+      - scripts/package-windows.ps1
+      - .github/workflows/windows-release.yml
+
+permissions:
+  contents: read
+
+jobs:
+  package:
+    runs-on: windows-2025
+    timeout-minutes: 25
+    outputs:
+      version: ${{ steps.package.outputs.version }}
+      artifact: ${{ steps.package.outputs.artifact }}
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@924ae3a1cded613372ab5595356fb5720e22ba16 # v6.5.0
+        with:
+          go-version-file: go.mod
+      - name: Install Zig 0.15.2
+        shell: pwsh
+        run: |
+          $name = 'zig-x86_64-windows-0.15.2'
+          $dir = Join-Path $env:RUNNER_TEMP ([Guid]::NewGuid().ToString('N'))
+          $null = New-Item -ItemType Directory -Path $dir
+          $archive = Join-Path $dir "$name.zip"
+          Invoke-WebRequest -Uri "https://ziglang.org/download/0.15.2/$name.zip" -OutFile $archive
+          $sha256 = (Get-FileHash -Algorithm SHA256 -LiteralPath $archive).Hash
+          if ($sha256 -ne '3a0ed1e8799a2f8ce2a6e6290a9ff22e6906f8227865911fb7ddedc3cc14cb0c') {
+            throw 'Zig archive SHA-256 mismatch.'
+          }
+          $tools = Join-Path $dir 'tools'
+          Expand-Archive -LiteralPath $archive -DestinationPath $tools
+          Join-Path $tools $name | Out-File -FilePath $env:GITHUB_PATH -Append -Encoding utf8
+      - name: Test, build, and zip
+        id: package
+        shell: pwsh
+        run: |
+          ./scripts/package-windows.ps1 -OutputDir "$env:RUNNER_TEMP/release"
+          $version = (Get-Content -Raw -LiteralPath VERSION).Trim()
+          "version=$version" >> $env:GITHUB_OUTPUT
+          "artifact=windows-x64-$env:GITHUB_RUN_ATTEMPT" >> $env:GITHUB_OUTPUT
+      - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6.0.0
+        with:
+          name: ${{ steps.package.outputs.artifact }}
+          path: ${{ runner.temp }}/release/TaskCalendar-ImGui-${{ steps.package.outputs.version }}-windows-x64.zip
+          if-no-files-found: error
+          compression-level: 0
+          retention-days: 7
+
+  release:
+    needs: package
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: write
+    concurrency:
+      group: windows-release-${{ needs.package.outputs.version }}
+    steps:
+      - uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131 # v7.0.0
+        with:
+          name: ${{ needs.package.outputs.artifact }}
+          path: release
+      - name: Publish verified ZIP to Releases
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          VERSION: ${{ needs.package.outputs.version }}
+        run: |
+          zip="release/TaskCalendar-ImGui-$VERSION-windows-x64.zip"
+          test -s "$zip"
+          ref="refs/tags/$VERSION"
+          tagged=$(gh api "repos/$GITHUB_REPOSITORY/git/matching-refs/tags/$VERSION" \
+            --jq ".[] | select(.ref == \"$ref\") | .object.sha")
+          if [[ -z "$tagged" ]]; then
+            gh api "repos/$GITHUB_REPOSITORY/git/refs" --method POST --silent \
+              -f "ref=$ref" -f "sha=$GITHUB_SHA"
+          elif [[ "$tagged" != "$GITHUB_SHA" ]]; then
+            echo "::error::Version $VERSION already points at another commit. Bump VERSION."
+            exit 1
+          fi
+          gh release create "$VERSION" "$zip" --repo "$GITHUB_REPOSITORY" \
+            --verify-tag --title "任务日程 $VERSION" --generate-notes

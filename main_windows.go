@@ -1,21 +1,33 @@
 package main
 
 import (
+	_ "embed"
 	"flag"
+	"fmt"
 	"os"
 	"path/filepath"
 	"runtime"
+	"strings"
 
 	"todo-desktop/internal/tasks"
 	"todo-desktop/internal/winui"
 )
 
+//go:embed VERSION
+var buildVersion string
+
 func main() {
-	runtime.LockOSThread()
-	defer runtime.UnlockOSThread()
 	dir := flag.String("data-dir", "", "本地数据目录（默认为程序同级的 data 目录）")
 	show := flag.Bool("show", false, "启动时显示主窗口，而不是直接进入托盘")
+	version := flag.Bool("version", false, "显示构建版本后退出")
 	flag.Parse()
+	if *version {
+		fmt.Println(strings.TrimSpace(buildVersion))
+		return
+	}
+
+	runtime.LockOSThread()
+	defer runtime.UnlockOSThread()
 	if err := run(*dir, *show); err != nil {
 		winui.ShowStartupError(err)
 		os.Exit(1)

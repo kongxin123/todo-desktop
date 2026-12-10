@@ -35,6 +35,7 @@ func (a *app) tick(now time.Time) {
 		a.today = today
 		a.refresh(tasks.Ref{})
 	}
+	a.tickHolidays(now)
 	a.pollRobot(now)
 	due := a.state.DueNotifications(now)
 	if item := a.reminders.nextPush(now, due); item != nil {

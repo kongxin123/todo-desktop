@@ -62,8 +62,8 @@ func TestSQLiteUpgradesV1AndRetainsExistingTaskData(t *testing.T) {
 	}
 	defer db.Close()
 	var version int
-	if err = db.QueryRow("PRAGMA user_version").Scan(&version); err != nil || version != 12 {
-		t.Fatalf("upgraded database schema version = %d, want 12 (error: %v)", version, err)
+	if err = db.QueryRow("PRAGMA user_version").Scan(&version); err != nil || version != 14 {
+		t.Fatalf("upgraded database schema version = %d, want 14 (error: %v)", version, err)
 	}
 }
 
@@ -334,8 +334,59 @@ func TestSQLiteUpgradesV8AndPersistsDeadlines(t *testing.T) {
 	if err := db.QueryRow(`SELECT count(*) FROM pragma_table_info('tasks') WHERE name IN ('deadline', 'deadline_clock', 'reminder_anchor')`).Scan(&taskColumns); err != nil {
 		t.Fatal(err)
 	}
-	if version != 12 || receiptTables != 1 || taskColumns != 3 {
-		t.Fatalf("v9 upgrade schema version = %d, receipt tables = %d, deadline columns = %d", version, receiptTables, taskColumns)
+	if version != 14 || receiptTables != 1 || taskColumns != 3 {
+		t.Fatalf("v8 upgrade schema version = %d (want 14), receipt tables = %d, deadline columns = %d", version, receiptTables, taskColumns)
+	}
+}
+
+//go:embed schema_deadline.sql
+var sqliteV9Migration string
+
+//go:embed schema_blank_actions.sql
+var sqliteV10Migration string
+
+//go:embed schema_calendar_marks.sql
+var sqliteV11Migration string
+
+//go:embed schema_column_widths.sql
+var sqliteV12Migration string
+
+//go:embed schema_calendar_holiday_sync.sql
+var sqliteV13Migration string
+
+func TestSQLiteUpgradesV13AndRemembersHolidayYears(t *testing.T) {
+	path := filepath.Join(t.TempDir(), tasks.DatabaseName)
+	want := seedSQLiteV1(t, path)
+	execSQL(t, path, sqliteV2Migration+sqliteV3Migration+sqliteV4Migration+sqliteV5Migration+
+		sqliteV6Migration+sqliteV7Migration+sqliteV8Migration+sqliteV9Migration+sqliteV10Migration+
+		sqliteV11Migration+sqliteV12Migration+sqliteV13Migration+`UPDATE settings SET calendar_holiday_sync = 1;`)
+	want.Settings.CalendarHolidaySync = true
+	store := openDB(t, path, "")
+	got := store.Snapshot()
+	if !reflect.DeepEqual(got, want) {
+		t.Fatal("cache range migration changed existing data")
+	}
+	if got, want := got.Settings.CalendarHolidayYears.Resolve(2029), (tasks.HolidayYears{From: 2029, To: 2030}); got != want {
+		t.Fatalf("upgraded settings should follow the current year: got %+v, want %+v", got, want)
+	}
+	setYears := func(years tasks.HolidayYears) error {
+		return store.Update(func(s *tasks.State) error { s.Settings.CalendarHolidayYears = years; return nil })
+	}
+	if err := setYears(tasks.HolidayYears{From: 2028, To: 2027}); err == nil {
+		t.Fatal("accepted a reversed range")
+	}
+	if !reflect.DeepEqual(store.Snapshot(), want) {
+		t.Fatal("invalid range changed saved settings")
+	}
+	want.Settings.CalendarHolidayYears = tasks.HolidayYears{From: 2020, To: 2028}
+	if err := setYears(want.Settings.CalendarHolidayYears); err != nil {
+		t.Fatal(err)
+	}
+	if err := store.Close(); err != nil {
+		t.Fatal(err)
+	}
+	if got := openDB(t, path, "").Snapshot(); !reflect.DeepEqual(got, want) {
+		t.Fatal("reopened database did not retain the new range with existing data")
 	}
 }
 

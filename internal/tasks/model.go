@@ -161,20 +161,22 @@ const (
 )
 
 type Settings struct {
-	SingleClick      Action          `json:"singleClick"`
-	RightClick       Action          `json:"rightClick"`
-	DoubleClick      Action          `json:"doubleClick"`
-	BlankClick       Action          `json:"blankClick"`
-	BlankDoubleClick Action          `json:"blankDoubleClick"`
-	Robot            dingtalk.Config `json:"dingtalk"`
-	ScheduleDays     int             `json:"scheduleDays"`
-	DarkMode         bool            `json:"darkMode,omitempty"`
-	FontSize         int             `json:"fontSize,omitempty"`
-	FontStyle        FontStyle       `json:"fontStyle,omitempty"`
-	CalendarLunar    bool            `json:"calendarLunar"`
-	CalendarFestival bool            `json:"calendarFestival"`
-	CalendarWorkday  bool            `json:"calendarWorkday"`
-	ColumnWidths     map[string]int  `json:"columnWidths,omitempty"` // category ID to logical px
+	SingleClick          Action          `json:"singleClick"`
+	RightClick           Action          `json:"rightClick"`
+	DoubleClick          Action          `json:"doubleClick"`
+	BlankClick           Action          `json:"blankClick"`
+	BlankDoubleClick     Action          `json:"blankDoubleClick"`
+	Robot                dingtalk.Config `json:"dingtalk"`
+	ScheduleDays         int             `json:"scheduleDays"`
+	DarkMode             bool            `json:"darkMode,omitempty"`
+	FontSize             int             `json:"fontSize,omitempty"`
+	FontStyle            FontStyle       `json:"fontStyle,omitempty"`
+	CalendarLunar        bool            `json:"calendarLunar"`
+	CalendarFestival     bool            `json:"calendarFestival"`
+	CalendarWorkday      bool            `json:"calendarWorkday"`
+	CalendarHolidaySync  bool            `json:"calendarHolidaySync,omitempty"`
+	CalendarHolidayYears HolidayYears    `json:"calendarHolidayYears,omitzero"`
+	ColumnWidths         map[string]int  `json:"columnWidths,omitempty"` // category ID to logical px
 }
 
 // UnmarshalJSON keeps old JSON data working. The former
@@ -731,6 +733,9 @@ func (s State) validate() error {
 	}
 	if n := s.Settings.ScheduleDays; n < 1 || n > MaxScheduleDays {
 		return fmt.Errorf("周期日程显示天数应为 1–%d 天", MaxScheduleDays)
+	}
+	if err := s.Settings.CalendarHolidayYears.Validate(); err != nil {
+		return err
 	}
 	if n := s.Settings.EffectiveFontSize(); n < MinFontSize || n > MaxFontSize {
 		return fmt.Errorf("字号应为 %d–%d px", MinFontSize, MaxFontSize)

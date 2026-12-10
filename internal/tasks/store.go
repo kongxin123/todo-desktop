@@ -18,8 +18,14 @@ const (
 	DatabaseName  = "tasks.sqlite3"
 	LegacyName    = "data.json"
 	applicationID = 0x54434c44
-	schemaVersion = 12
+	schemaVersion = 14
 )
+
+//go:embed schema_calendar_holiday_years.sql
+var schemaCalendarHolidayYears string
+
+//go:embed schema_calendar_holiday_sync.sql
+var schemaCalendarHolidaySync string
 
 //go:embed schema.sql
 var schemaV1 string
@@ -191,6 +197,16 @@ func openSnapshot(db *sql.DB, seed *State, initial func() (State, error)) (*Stor
 				return nil, fmt.Errorf("无法升级清单列宽设置：%w", err)
 			}
 		}
+		if version < 13 {
+			if _, err = tx.Exec(schemaCalendarHolidaySync); err != nil {
+				return nil, fmt.Errorf("无法升级班休更新设置：%w", err)
+			}
+		}
+		if version < 14 {
+			if _, err = tx.Exec(schemaCalendarHolidayYears); err != nil {
+				return nil, fmt.Errorf("无法升级班休缓存年份设置：%w", err)
+			}
+		}
 		s.state, s.revision, err = readSnapshot(tx)
 		if err != nil {
 			return nil, err
@@ -216,7 +232,7 @@ func openSnapshot(db *sql.DB, seed *State, initial func() (State, error)) (*Stor
 		s.state = *seed
 		schema := strings.Join([]string{schemaV1, schemaSubtasks, schemaSchedule, schemaBlankDoubleClick,
 			schemaTheme, schemaReminderClock, schemaReminderDelivery, schemaFontPreferences, schemaDeadline,
-			schemaBlankActions, schemaCalendarMarks, schemaColumnWidths}, "\n")
+			schemaBlankActions, schemaCalendarMarks, schemaColumnWidths, schemaCalendarHolidaySync, schemaCalendarHolidayYears}, "\n")
 		if _, err = tx.Exec(schema); err != nil {
 			return nil, err
 		}

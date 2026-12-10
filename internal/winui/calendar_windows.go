@@ -90,7 +90,7 @@ func (a *app) refreshMonth(f tasks.Filter) []tasks.Occurrence {
 	enable(a.buttons[cmdNext], tasks.DayOf(first.AddDate(0, 1, 0)) != "")
 	for i, day := range days {
 		rows := byDay[day]
-		cell := calendarDay{date: day, total: len(rows), preview: rows, mark: day.Mark()}
+		cell := calendarDay{date: day, total: len(rows), preview: rows, mark: a.holidays.Mark(day)}
 		if f.Status == "" {
 			// Occurrences are sorted with unfinished tasks first. Finished or
 			// canceled tasks remain in the full day list, not the default preview.

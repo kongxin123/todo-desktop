@@ -46,10 +46,12 @@ func (m DayMark) LunarLabel() string {
 	return m.Lunar
 }
 
-// Mark computes the lunar date, festival and work/rest arrangement of d.
-// Statutory holidays use the official calendar bundled with lunar-go, which
-// covers 2001–2027; other years fall back to weekends only.
-func (d Day) Mark() DayMark {
+// Mark computes the lunar date, festival, and bundled 2001–2027 work/rest mark.
+func (d Day) Mark() DayMark { return (*HolidayCalendar)(nil).Mark(d) }
+
+// Mark computes the date's annotations, preferring downloaded notices to the
+// bundled holiday data. A nil calendar uses only the bundled data.
+func (c *HolidayCalendar) Mark(d Day) DayMark {
 	t := d.CalendarTime()
 	if d == "" || t.IsZero() {
 		return DayMark{}
@@ -75,14 +77,24 @@ func (d Day) Mark() DayMark {
 			}
 		}
 	}
-	if holiday := HolidayUtil.GetHolidayByYmd(year, month, day); holiday != nil {
+	if holiday, known := c.noticeDay(d, t); known {
+		mark.Holiday = holiday.name
+		if holiday.name != "" {
+			if holiday.off {
+				mark.Workday = WorkdayRest
+			} else {
+				mark.Workday = WorkdayShift
+			}
+		}
+	} else if holiday := HolidayUtil.GetHolidayByYmd(year, month, day); holiday != nil {
 		mark.Holiday = holiday.GetName()
 		if holiday.IsWork() {
 			mark.Workday = WorkdayShift
 		} else {
 			mark.Workday = WorkdayRest
 		}
-	} else if wd := t.Weekday(); wd == time.Saturday || wd == time.Sunday {
+	}
+	if wd := t.Weekday(); mark.Workday == WorkdayNone && (wd == time.Saturday || wd == time.Sunday) {
 		mark.Workday = WorkdayRest
 	}
 	return mark

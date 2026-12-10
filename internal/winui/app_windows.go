@@ -64,6 +64,8 @@ type app struct {
 	messageDepth                                   int
 	ctx                                            context.Context
 	reminders                                      reminderLoop
+	holidays                                       *tasks.HolidayCalendar
+	holidaySync                                    holidaySyncLoop
 	sendRobot                                      func(context.Context, dingtalk.Config, string) error
 	tray                                           trayIcon
 	startup                                        autoStart
@@ -110,7 +112,8 @@ func Run(options LaunchOptions) error {
 	}
 	today := tasks.DayOf(time.Now())
 	a := &app{store: store, state: store.Snapshot(), dpi: dpiForSystem(),
-		day: today, today: today, ctx: ctx, startup: startup, sendRobot: dingtalk.Send}
+		day: today, today: today, ctx: ctx, startup: startup, sendRobot: dingtalk.Send,
+		holidays: tasks.OpenHolidayCalendar(options.DataDir, nil)}
 	area := workArea(0)
 	x, y, w, h := center(0, min(area.width()-a.px(24), a.imguiPx(1180)), min(area.height()-a.px(50), a.imguiPx(760)))
 	a.h, err = createWindow(0, wsOverlapped, windowClass, "任务日程", x, y, w, h, 0, 0)

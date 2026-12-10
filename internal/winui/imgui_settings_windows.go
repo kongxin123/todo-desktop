@@ -3,6 +3,7 @@ package winui
 import (
 	"strconv"
 	"strings"
+	"time"
 
 	ui "todo-desktop/internal/imgui"
 	"todo-desktop/internal/tasks"
@@ -82,6 +83,7 @@ func drawFontSettings(next *tasks.Settings, available [len(imguiFontChoices)]boo
 func (v *imguiView) settingsEditor() {
 	a := v.a
 	next := a.state.Settings
+	holidayYears := newHolidayYearInputs(next.CalendarHolidayYears)
 	var fontAvailable [len(imguiFontChoices)]bool
 	for i, choice := range imguiFontChoices {
 		fontAvailable[i] = ui.FontAvailable(choice.font)
@@ -108,7 +110,8 @@ func (v *imguiView) settingsEditor() {
 			ui.Check("节日与节气", &next.CalendarFestival)
 			ui.Place(ui.Vec{X: markAt.X + 2*markWidth, Y: markAt.Y})
 			ui.Check("班休标记", &next.CalendarWorkday)
-			ui.Wrap("农历和班休默认开启。节日开启后，节日或节气会取代当格的农历日期；班休按国务院公布的调休显示「休」「班」。", ui.TextSmall)
+			ui.Wrap("节日开启后，节日或节气会取代当格的农历日期；班休按国务院公布的安排显示「休」「班」。", ui.TextSmall)
+			v.drawHolidaySettings(&next, &holidayYears)
 			ui.Line()
 			ui.Text("任务管理", ui.TextTitle)
 			if ui.Button("分类管理", 112, ui.Plain) {
@@ -252,14 +255,23 @@ func (v *imguiView) settingsEditor() {
 			return
 		}
 		if save {
-			previous := a.state.Settings.Robot
+			years, err := holidayYears.years()
+			if err != nil {
+				v.warn(err.Error())
+				return
+			}
+			previous := a.state.Settings
+			next.CalendarHolidayYears = years
 			next.Robot = cfg
 			if err := v.update(func(s *tasks.State) error { s.Settings = next; return nil }); err != nil {
 				v.warn(err.Error())
 				return
 			}
-			if previous != cfg {
+			if previous.Robot != cfg {
 				a.robotChanged()
+			}
+			if previous.CalendarHolidaySync != next.CalendarHolidaySync || previous.CalendarHolidayYears != next.CalendarHolidayYears {
+				a.tickHolidays(time.Now())
 			}
 			v.close()
 			if cfg.Enabled {
