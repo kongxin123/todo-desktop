@@ -690,10 +690,14 @@ func (v *imguiView) drawColumnResizers(start ui.Vec, board imguiBoardRect, colum
 		// A 14px grab strip centered on the divider. It overlaps each
 		// neighbor's edge slightly so the pointer does not need pixel aim.
 		handle := imguiBoardRect{divider - 7, start.Y, 14, height}
+		v.dividers = append(v.dividers, struct{ x0, x1, y0, y1 float32 }{
+			handle.x, handle.x + handle.w, handle.y, handle.y + handle.h,
+		})
 		ui.Place(handle.start())
 		hit := ui.Hit("column-resize/"+strconv.Itoa(i), ui.Vec{X: handle.w, Y: handle.h})
 		active := v.columnResize != nil && v.columnResize.category == columns[i].id
-		if hit.Hovered || active {
+		over := handle.contains(ui.MousePos())
+		if hit.Hovered || active || over {
 			imguiBoardRect{divider - 1, start.Y, 2, height}.box(ui.Accent, ui.NoColor, 1)
 		}
 		if hit.Left && v.columnResize == nil && len(v.modals) == 0 && v.alert == nil {
@@ -1103,6 +1107,10 @@ func (r imguiBoardRect) size() ui.Vec     { return imguiBoardPoint(r.w, r.h) }
 
 func (r imguiBoardRect) inset(x, y float32) imguiBoardRect {
 	return imguiBoardRect{r.x + x, r.y + y, r.w - 2*x, r.h - 2*y}
+}
+
+func (r imguiBoardRect) contains(p ui.Vec) bool {
+	return p.X >= r.x && p.X < r.x+r.w && p.Y >= r.y && p.Y < r.y+r.h
 }
 
 func (r imguiBoardRect) text(s string, color uint32, fontSize, align float32) {

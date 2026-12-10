@@ -51,6 +51,9 @@ type imguiView struct {
 	// columnResize holds the category whose width is being dragged, the press
 	// position and its starting width. The width is committed on release.
 	columnResize *imguiColumnResize
+	// dividers are the current checklist column dividers in client pixels at
+	// the UI scale. WM_SETCURSOR uses them to show the resize pointer.
+	dividers dividerSpans
 
 	testModal  uint64
 	testResult string
@@ -180,6 +183,11 @@ func (w *imguiWindow) paint() {
 }
 
 func (w *imguiWindow) message(m uint32, wp, lp uintptr) (uintptr, bool) {
+	if m == wmSetCursor && w.view != nil && w.view.handleSetCursor() {
+		// Over a column divider: keep the resize pointer instead of letting
+		// ImGui reset it to the arrow.
+		return 1, true
+	}
 	if w.surface != nil {
 		if result, handled := w.surface.Message(m, wp, lp); handled {
 			return result, true
@@ -229,6 +237,11 @@ func (w *imguiWindow) message(m uint32, wp, lp uintptr) (uintptr, bool) {
 
 func (v *imguiView) message(m uint32, w, l uintptr) (uintptr, bool) {
 	a := v.a
+	// The main window's proc is this method, not imguiWindow.message below.
+	// Answer the resize pointer here before any other handling.
+	if m == wmSetCursor && v.handleSetCursor() {
+		return 1, true
+	}
 	switch m {
 	case a.tray.taskbarCreated:
 		if m != 0 {
@@ -294,6 +307,7 @@ func (v *imguiView) message(m uint32, w, l uintptr) (uintptr, bool) {
 func (v *imguiView) onFrame(action func()) { v.after = append(v.after, action) }
 
 func (v *imguiView) drawDesktop() {
+	v.dividers = v.dividers[:0] // Only the checklist drawn this frame can offer resizing.
 	v.clickMovedPastSlop()
 	if count := ui.LeftPressCount(); count != 0 {
 		v.blankDouble = ""
