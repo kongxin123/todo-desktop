@@ -38,6 +38,7 @@ func (a *app) taskEditor(original tasks.Task) {
 		firstWeekID
 	)
 	const deadlineID, deadlineClockID = 327, 328
+	const deadlineTodayID = 329
 	const colorGroupID, colorSwatchID = 319, 320
 	const labelWidth = 96 // Leave space between the label controls and the field frames at x=122.
 	d.label("任务名称", 20, 21, labelWidth, 24)
@@ -111,8 +112,9 @@ func (a *app) taskEditor(original tasks.Task) {
 	d.hint("0 表示到点提醒。请保持应用运行；确认提醒不会把任务标成完成。", 122, 318, right-122, 21)
 	d.label("截止日期", 20, 345, labelWidth, 24)
 	deadline := d.edit(deadlineID, string(original.Deadline), 122, 340, 161, 27, esAutoHScroll, 10)
-	d.label("截止时间", 308, 345, 72, 24)
-	deadlineClock := d.edit(deadlineClockID, original.DeadlineClock, 384, 340, 168, 27, esAutoHScroll, 5)
+	d.button(deadlineTodayID, "今天", 288, 340, 64)
+	d.label("截止时间", 360, 345, 72, 24)
+	deadlineClock := d.edit(deadlineClockID, original.DeadlineClock, 436, 340, 116, 27, esAutoHScroll, 5)
 	d.hint("截止时间可留空，表示截止当天结束；留空时截止提醒按当天 09:00 计算。", 122, 373, right-122, 21)
 	d.label("备注", 20, 405, labelWidth, 24)
 	notes := d.edit(notesID, original.Notes, 122, 400, right-122, 79, wsVScroll|esMultiline|esAutoVScroll|esWantReturn, 8000)
@@ -143,6 +145,9 @@ func (a *app) taskEditor(original tasks.Task) {
 			return
 		case id == repeatID && code == 1 || id == reminderID && code == 0:
 			updateFields()
+			return
+		case id == deadlineTodayID && code == 0:
+			setText(deadline, string(a.today))
 			return
 		case id != idOK || code != 0:
 			return

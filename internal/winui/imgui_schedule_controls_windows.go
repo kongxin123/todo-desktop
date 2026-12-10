@@ -99,11 +99,16 @@ func (v *imguiView) chooseDate(title, draft string, fallback tasks.Day, apply fu
 		if ui.Child("date-fields", ui.Vec{Y: max(1, ui.Available().Y-52)}, 0) {
 			ui.Text("日期（YYYY-MM-DD）", ui.TextRegular)
 			enter = ui.InputActive() && ui.KeyPressed(ui.Enter)
-			if ui.Input("picker-date", &draft, ui.Vec{}, 0) {
+			if ui.Input("picker-date", &draft, ui.Vec{X: max(120, ui.Available().X-72)}, 0) {
 				invalid = false
 				if day, ok := tasks.ParseDay(strings.TrimSpace(draft)); ok {
 					month = imguiBoardMonthStart(day)
 				}
+			}
+			ui.SameLine()
+			if ui.Button("今天###picker-today", 64, ui.Plain) {
+				draft, invalid = string(v.a.today), false
+				month = imguiBoardMonthStart(v.a.today)
 			}
 			chosen, _ := tasks.ParseDay(strings.TrimSpace(draft))
 			if day := drawMonthPicker(&month, chosen, v.a.today); day != "" {

@@ -353,6 +353,11 @@ func (v *imguiView) taskEditor(original tasks.Task) {
 			ui.Disabled(repeating)
 			ui.Input("deadline", &deadline, ui.Vec{X: 136}, 0)
 			ui.SameLine()
+			if ui.Button("今天###task-deadline-today", 56, ui.Plain) {
+				deadline = string(v.a.today)
+			}
+			ui.Tip("将截止日期设为今天")
+			ui.SameLine()
 			if ui.Button("选日期…###task-deadline-picker", 88, ui.Plain) {
 				v.chooseDate("选择截止日期", deadline, v.a.today, func(day tasks.Day) { deadline = string(day) })
 			}
