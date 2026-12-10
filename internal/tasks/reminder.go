@@ -2,16 +2,125 @@ package tasks
 
 import (
 	"errors"
+	"fmt"
 	"slices"
 	"strings"
 	"time"
 )
 
 const MaxLeadMinutes = 7 * 24 * 60
+const clockLayout = "15:04"
+
+// A deadline without a time ends at 23:59. Reminders and the automatic
+// deadline-day alert use 09:00 instead, so a date-only deadline still
+// produces a useful morning reminder.
+const (
+	defaultDeadlineClock = "09:00"
+	deadlineEndClock     = "23:59"
+)
+
+type ReminderDelivery string
+
+const (
+	// The zero value preserves existing tasks: desktop plus DingTalk when configured.
+	ReminderBoth     ReminderDelivery = ""
+	ReminderDesktop  ReminderDelivery = "desktop"
+	ReminderDingTalk ReminderDelivery = "dingtalk"
+)
+
+func (d ReminderDelivery) Label() string {
+	switch d {
+	case ReminderDesktop:
+		return "桌面弹窗并响铃"
+	case ReminderDingTalk:
+		return "仅钉钉推送"
+	default:
+		return "桌面 + 钉钉推送"
+	}
+}
+
+// ReminderAnchor selects what a reminder counts back from. The zero value is
+// the original behavior: the task time, or the fixed reminder clock.
+type ReminderAnchor string
+
+const (
+	ReminderAnchorTask     ReminderAnchor = ""
+	ReminderAnchorDeadline ReminderAnchor = "deadline"
+)
 
 type ReminderOptions struct {
-	Enabled     bool `json:"enabled"`
-	LeadMinutes int  `json:"leadMinutes,omitempty"`
+	Enabled     bool             `json:"enabled"`
+	Anchor      ReminderAnchor   `json:"anchor,omitempty"`
+	LeadMinutes int              `json:"leadMinutes,omitempty"`
+	Clock       string           `json:"clock,omitempty"` // Local HH:MM on each occurrence day; empty follows the task time.
+	Delivery    ReminderDelivery `json:"delivery,omitempty"`
+}
+
+// ScheduleClock returns the local time that places a recurring occurrence on
+// the schedule: the task's own time, or the fixed reminder time when the task
+// has none. The second result reports that the time comes from the reminder.
+func (t Task) ScheduleClock() (clock string, fromReminder bool) {
+	if t.Clock != "" {
+		return t.Clock, false
+	}
+	if t.Reminder.Enabled && t.Reminder.Clock != "" {
+		return t.Reminder.Clock, true
+	}
+	return "", false
+}
+
+func validClock(value string) bool {
+	clock, err := time.Parse(clockLayout, value)
+	return err == nil && clock.Format(clockLayout) == value
+}
+
+func (r ReminderOptions) validate(t Task) error {
+	switch r.Delivery {
+	case ReminderBoth, ReminderDesktop, ReminderDingTalk:
+	default:
+		return errors.New("请选择有效的提醒通知方式")
+	}
+	switch r.Anchor {
+	case ReminderAnchorTask, ReminderAnchorDeadline:
+	default:
+		return errors.New("请选择有效的提醒依据")
+	}
+	if r.LeadMinutes < 0 || r.LeadMinutes > MaxLeadMinutes {
+		return fmt.Errorf("提前时间须在 0–%d 分钟内", MaxLeadMinutes)
+	}
+	if r.Clock != "" {
+		if !validClock(r.Clock) {
+			return errors.New("提醒时间需为 24 小时制的 HH:MM，例如 16:30")
+		}
+		if r.LeadMinutes != 0 {
+			return errors.New("固定提醒时间不能同时设置提前分钟数")
+		}
+		if r.Anchor == ReminderAnchorDeadline {
+			return errors.New("按截止时间提醒不能同时设置固定提醒时间")
+		}
+	}
+	if !r.Enabled {
+		return nil
+	}
+	if r.Anchor == ReminderAnchorDeadline {
+		if t.Deadline == "" {
+			return errors.New("按截止时间提醒需要先填写截止日期")
+		}
+		if t.Repeats() {
+			return errors.New("周期任务不能设置按截止时间提醒")
+		}
+		if r.LeadMinutes == 0 {
+			return errors.New("按截止时间提醒需设置大于 0 的提前时间")
+		}
+		return nil
+	}
+	if t.Start == "" {
+		return errors.New("开启提醒前，请填写任务日期（重复任务的起始日期）")
+	}
+	if r.Clock == "" && t.Clock == "" {
+		return errors.New("按任务时间提醒需要填写任务时间，也可选择固定时间")
+	}
+	return nil
 }
 
 type ReminderReceipt struct {
@@ -21,73 +130,258 @@ type ReminderReceipt struct {
 	Pushed       bool  `json:"pushed,omitempty"`
 }
 
+// DeadlineReceipt records delivery for the task's current deadline. AnchorUnix
+// invalidates the whole receipt when the deadline date or time changes;
+// ReminderTriggerUnix re-arms only the pre-deadline reminder when its lead
+// changes.
+type DeadlineReceipt struct {
+	AnchorUnix          int64 `json:"anchorUnix"`
+	ReminderTriggerUnix int64 `json:"reminderTriggerUnix,omitempty"`
+	ReminderAck         bool  `json:"reminderAcknowledged,omitempty"`
+	ReminderPushed      bool  `json:"reminderPushed,omitempty"`
+	StrongAck           bool  `json:"strongAcknowledged,omitempty"`
+}
+
+type ReminderKind string
+
+const (
+	// The zero value is the original reminder tied to one task occurrence.
+	OccurrenceReminder ReminderKind = ""
+	DeadlineReminder   ReminderKind = "deadline"
+	DeadlineStrong     ReminderKind = "deadline-strong"
+)
+
 type ReminderKey struct {
 	Ref
+	Kind ReminderKind
+	// Keep the existing receipt format: the trigger is DueUnix minus the lead.
+	// A fixed clock is its own anchor with zero lead, independent of Task.Clock.
+	// For deadline reminders DueUnix is the deadline anchor time.
 	DueUnix     int64
 	LeadMinutes int
 }
 
 func (r ReminderReceipt) matches(k ReminderKey) bool {
-	return r.DueUnix == k.DueUnix && r.LeadMinutes == k.LeadMinutes
+	return k.Kind == OccurrenceReminder && r.DueUnix == k.DueUnix && r.LeadMinutes == k.LeadMinutes
 }
 
 type Reminder struct {
-	Key       ReminderKey
-	Title     string
-	Due       time.Time
-	Trigger   time.Time
-	ShowLocal bool
-	Push      bool
+	Key              ReminderKey
+	Title            string
+	Due              time.Time // The optional task time, not necessarily the reminder time.
+	Deadline         time.Time // The deadline instant, for deadline reminders.
+	DeadlineDateOnly bool      // The deadline has no time, so it ends at the end of the day.
+	Trigger          time.Time
+	ShowLocal        bool
+	Push             bool
 }
 
-func (t Task) dueOn(d Day, loc *time.Location) time.Time {
+func clockOn(d Day, value string, loc *time.Location) time.Time {
+	clock, err := time.Parse(clockLayout, value)
+	if d == "" || err != nil {
+		return time.Time{}
+	}
 	date := d.CalendarTime()
-	clock, _ := time.Parse("15:04", t.Clock)
 	return time.Date(date.Year(), date.Month(), date.Day(), clock.Hour(), clock.Minute(), 0, 0, loc)
+}
+
+func (t Task) deadlineClockOr(fallback string) string {
+	if t.DeadlineClock != "" {
+		return t.DeadlineClock
+	}
+	return fallback
+}
+
+// DeadlineAt is the end of the deadline day unless the task sets a time.
+func (t Task) DeadlineAt(loc *time.Location) time.Time {
+	return clockOn(t.Deadline, t.deadlineClockOr(deadlineEndClock), loc)
+}
+
+// deadlineAnchor is when the deadline-day alert fires and the reference point
+// for "before deadline" reminders.
+func (t Task) deadlineAnchor(loc *time.Location) time.Time {
+	return clockOn(t.Deadline, t.deadlineClockOr(defaultDeadlineClock), loc)
+}
+
+// StrongReminderAt is the automatic deadline-day alert time for this task.
+func (t Task) StrongReminderAt(loc *time.Location) time.Time {
+	return t.deadlineAnchor(loc)
+}
+
+func (t Task) Overdue(now time.Time) bool {
+	if t.Deadline == "" || t.Status.Closed() {
+		return false
+	}
+	deadline := t.DeadlineAt(now.Location())
+	return !deadline.IsZero() && now.After(deadline)
+}
+
+func (t Task) reminderOn(d Day, loc *time.Location) Reminder {
+	due := clockOn(d, t.Clock, loc)
+	anchor, lead := due, t.Reminder.LeadMinutes
+	if t.Reminder.Clock != "" {
+		anchor, lead = clockOn(d, t.Reminder.Clock, loc), 0
+	}
+	if anchor.IsZero() {
+		return Reminder{}
+	}
+	return Reminder{
+		Key:   ReminderKey{Ref: Ref{t.ID, d}, DueUnix: anchor.Unix(), LeadMinutes: lead},
+		Title: t.Title, Due: due, Trigger: anchor.Add(-time.Duration(lead) * time.Minute),
+	}
+}
+
+func (t Task) deadlineReminderOn(loc *time.Location) Reminder {
+	anchor := t.deadlineAnchor(loc)
+	if anchor.IsZero() || !t.Reminder.Enabled || t.Reminder.Anchor != ReminderAnchorDeadline {
+		return Reminder{}
+	}
+	lead := t.Reminder.LeadMinutes
+	return Reminder{
+		Key: ReminderKey{Ref: Ref{t.ID, t.Deadline}, Kind: DeadlineReminder,
+			DueUnix: anchor.Unix(), LeadMinutes: lead},
+		Title: t.Title, Due: clockOn(t.Start, t.Clock, loc), Deadline: t.DeadlineAt(loc),
+		DeadlineDateOnly: t.DeadlineClock == "", Trigger: anchor.Add(-time.Duration(lead) * time.Minute),
+	}
+}
+
+func (t Task) strongReminder(loc *time.Location) Reminder {
+	anchor := t.deadlineAnchor(loc)
+	if anchor.IsZero() {
+		return Reminder{}
+	}
+	return Reminder{
+		Key:   ReminderKey{Ref: Ref{t.ID, t.Deadline}, Kind: DeadlineStrong, DueUnix: anchor.Unix()},
+		Title: t.Title, Due: clockOn(t.Start, t.Clock, loc), Deadline: t.DeadlineAt(loc),
+		DeadlineDateOnly: t.DeadlineClock == "", Trigger: anchor,
+	}
+}
+
+// ReminderAt is the configured trigger for this occurrence, or zero if disabled.
+func (o Occurrence) ReminderAt(loc *time.Location) time.Time {
+	if !o.Task.Reminder.Enabled {
+		return time.Time{}
+	}
+	if o.Task.Reminder.Anchor == ReminderAnchorDeadline {
+		return o.Task.deadlineReminderOn(loc).Trigger
+	}
+	return o.Task.reminderOn(o.Day, loc).Trigger
 }
 
 func (s State) DueReminders(now time.Time) []Reminder {
 	var out []Reminder
 	for _, t := range s.Tasks {
-		if !t.Reminder.Enabled {
+		if !t.Reminder.Enabled || t.Reminder.Anchor == ReminderAnchorDeadline {
 			continue
 		}
-		lead := time.Duration(t.Reminder.LeadMinutes) * time.Minute
-		through := DayOf(now.Add(lead))
+		// A lead can reach into a future occurrence day. Fixed reminders have no lead.
+		through := DayOf(now.Add(time.Duration(t.Reminder.LeadMinutes) * time.Minute))
 		d := t.PrevDate(through)
 		if d == "" {
 			continue
 		}
-		due := t.dueOn(d, now.Location())
-		// Only the latest triggered occurrence of a series is recovered after
-		// shutdown or sleep. Early reminders can target a future calendar date.
-		if now.Before(due.Add(-lead)) {
+		item := t.reminderOn(d, now.Location())
+		// After shutdown or sleep, recover only the latest triggered occurrence.
+		if now.Before(item.Trigger) {
 			d = t.PrevDate(d.Add(-1))
 			if d == "" {
 				continue
 			}
-			due = t.dueOn(d, now.Location())
+			item = t.reminderOn(d, now.Location())
 		}
-		if t.statusOn(d).Closed() || now.Before(due.Add(-lead)) {
+		if item.Trigger.IsZero() || t.statusOn(d).Closed() || now.Before(item.Trigger) {
 			continue
 		}
-		key := ReminderKey{Ref{t.ID, d}, due.Unix(), t.Reminder.LeadMinutes}
 		receipt := t.Receipts[d]
-		if !receipt.matches(key) {
+		if !receipt.matches(item.Key) {
 			receipt = ReminderReceipt{}
 		}
-		local, push := !receipt.Acknowledged, s.Settings.Robot.Enabled && !receipt.Pushed
-		if local || push {
-			out = append(out, Reminder{key, t.Title, due, due.Add(-lead), local, push})
+		item.ShowLocal = t.Reminder.Delivery != ReminderDingTalk && !receipt.Acknowledged
+		item.Push = t.Reminder.Delivery != ReminderDesktop && s.Settings.Robot.Enabled && !receipt.Pushed
+		if item.ShowLocal || item.Push {
+			out = append(out, item)
 		}
 	}
+	sortReminders(out)
+	return out
+}
+
+// DeadlineAlerts returns the configured pre-deadline reminder and the
+// automatic strong alert for unfinished one-off tasks. The strong alert
+// appears once on the deadline day at the deadline time, or at 09:00 when the
+// deadline has no time.
+func (s State) DeadlineAlerts(now time.Time) []Reminder {
+	var out []Reminder
+	loc := now.Location()
+	today := DayOf(now)
+	for _, t := range s.Tasks {
+		if t.Deadline == "" || t.Repeats() || t.Status.Closed() {
+			continue
+		}
+		anchor := t.deadlineAnchor(loc)
+		if anchor.IsZero() {
+			continue
+		}
+		var receipt DeadlineReceipt
+		if r := t.DeadlineReceipt; r != nil && r.AnchorUnix == anchor.Unix() {
+			receipt = *r
+		}
+		// The strong alert fires on the deadline day and, after the app was
+		// closed then, once more on the first run past the deadline. It stays
+		// acknowledged across restarts.
+		if today >= t.Deadline && !now.Before(anchor) {
+			if receipt.StrongAck {
+				continue
+			}
+			item := t.strongReminder(loc)
+			item.ShowLocal = true
+			out = append(out, item)
+			continue
+		}
+		// Once the strong alert was acknowledged, the earlier reminder does
+		// not reappear later that day.
+		if receipt.StrongAck {
+			continue
+		}
+		if !t.Reminder.Enabled || t.Reminder.Anchor != ReminderAnchorDeadline {
+			continue
+		}
+		item := t.deadlineReminderOn(loc)
+		if item.Trigger.IsZero() || now.Before(item.Trigger) || !now.Before(anchor) {
+			continue
+		}
+		// The receipt only applies while its recorded trigger still matches.
+		reminderAck, reminderPushed := false, false
+		if t.DeadlineReceipt != nil && t.DeadlineReceipt.AnchorUnix == anchor.Unix() &&
+			t.DeadlineReceipt.ReminderTriggerUnix == item.Trigger.Unix() {
+			reminderAck, reminderPushed = t.DeadlineReceipt.ReminderAck, t.DeadlineReceipt.ReminderPushed
+		}
+		item.ShowLocal = t.Reminder.Delivery != ReminderDingTalk && !reminderAck
+		item.Push = t.Reminder.Delivery != ReminderDesktop && s.Settings.Robot.Enabled && !reminderPushed
+		if item.ShowLocal || item.Push {
+			out = append(out, item)
+		}
+	}
+	sortReminders(out)
+	return out
+}
+
+// DueNotifications merges occurrence reminders with deadline alerts in
+// trigger order. The desktop UI shows the first local item and the push loop
+// picks the first DingTalk item.
+func (s State) DueNotifications(now time.Time) []Reminder {
+	out := append(s.DueReminders(now), s.DeadlineAlerts(now)...)
+	sortReminders(out)
+	return out
+}
+
+func sortReminders(out []Reminder) {
 	slices.SortFunc(out, func(a, b Reminder) int {
 		if n := a.Trigger.Compare(b.Trigger); n != 0 {
 			return n
 		}
 		return strings.Compare(a.Key.TaskID, b.Key.TaskID)
 	})
-	return out
 }
 
 var ErrStaleReminder = errors.New("这次提醒已失效")
@@ -100,19 +394,53 @@ func (s *State) RecordReminder(key ReminderKey, acknowledged, pushed bool, loc *
 		return ErrStaleReminder
 	}
 	t := &s.Tasks[i]
-	if !t.Reminder.Enabled || key.LeadMinutes != t.Reminder.LeadMinutes || !t.occursOn(key.Day) ||
-		key.DueUnix != t.dueOn(key.Day, loc).Unix() {
+	switch key.Kind {
+	case DeadlineReminder:
+		item := t.deadlineReminderOn(loc)
+		if item.Key != key {
+			return ErrStaleReminder
+		}
+		receipt := t.deadlineReceipt(item.Key.DueUnix)
+		if receipt.ReminderTriggerUnix != item.Trigger.Unix() {
+			receipt.ReminderTriggerUnix = item.Trigger.Unix()
+			receipt.ReminderAck, receipt.ReminderPushed = false, false
+		}
+		receipt.ReminderAck = receipt.ReminderAck || acknowledged
+		receipt.ReminderPushed = receipt.ReminderPushed || pushed
+		t.DeadlineReceipt = &receipt
+		return nil
+	case DeadlineStrong:
+		item := t.strongReminder(loc)
+		if item.Key != key || t.Status.Closed() {
+			return ErrStaleReminder
+		}
+		receipt := t.deadlineReceipt(item.Key.DueUnix)
+		receipt.StrongAck = receipt.StrongAck || acknowledged
+		t.DeadlineReceipt = &receipt
+		return nil
+	case OccurrenceReminder:
+		if !t.Reminder.Enabled || !t.occursOn(key.Day) || key != t.reminderOn(key.Day, loc).Key {
+			return ErrStaleReminder
+		}
+		if t.Receipts == nil {
+			t.Receipts = make(map[Day]ReminderReceipt)
+		}
+		r := t.Receipts[key.Day]
+		if !r.matches(key) {
+			r = ReminderReceipt{DueUnix: key.DueUnix, LeadMinutes: key.LeadMinutes}
+		}
+		r.Acknowledged = r.Acknowledged || acknowledged
+		r.Pushed = r.Pushed || pushed
+		t.Receipts[key.Day] = r
+		return nil
+	default:
 		return ErrStaleReminder
 	}
-	if t.Receipts == nil {
-		t.Receipts = make(map[Day]ReminderReceipt)
+}
+
+func (t *Task) deadlineReceipt(anchorUnix int64) DeadlineReceipt {
+	if r := t.DeadlineReceipt; r != nil && r.AnchorUnix == anchorUnix {
+		return *r
 	}
-	r := t.Receipts[key.Day]
-	if !r.matches(key) {
-		r = ReminderReceipt{DueUnix: key.DueUnix, LeadMinutes: key.LeadMinutes}
-	}
-	r.Acknowledged = r.Acknowledged || acknowledged
-	r.Pushed = r.Pushed || pushed
-	t.Receipts[key.Day] = r
-	return nil
+	return DeadlineReceipt{AnchorUnix: anchorUnix}
 }

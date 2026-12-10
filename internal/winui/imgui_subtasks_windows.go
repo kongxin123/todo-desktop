@@ -6,12 +6,15 @@ import (
 	"fmt"
 	"slices"
 	"strconv"
+	"strings"
 
 	ui "todo-desktop/internal/imgui"
 	"todo-desktop/internal/tasks"
 )
 
 // Edit a separate draft so canceling either dialog never changes the saved task.
+// Rows behave like a spreadsheet: Enter commits the row and moves to the next
+// one, adding a row when the last one was used.
 func (v *imguiView) editSubtaskDefinitions(draft *tasks.Task) {
 	type entry struct {
 		key  int
@@ -21,20 +24,19 @@ func (v *imguiView) editSubtaskDefinitions(draft *tasks.Task) {
 	for i, item := range draft.Subtasks {
 		items = append(items, entry{i + 1, tasks.Subtask{ID: item.ID, Title: item.Title}})
 	}
+	// An empty task starts with one row so the user can type immediately.
+	if len(items) == 0 {
+		items = append(items, entry{key: 1})
+	}
 	nextKey := len(items) + 1
+	// A nonzero key requests keyboard focus for that row on the next frame.
+	// Zero means the user is free to click elsewhere.
+	focusKey := items[0].key
 	v.open("编辑子任务", ui.Vec{X: 560, Y: 480}, func() {
-		ui.Wrap("保存主任务后生效。周期任务的子任务清单适用于整个系列。", ui.TextMuted)
-		focusKey := 0
-		if ui.Button("＋ 添加子任务", 132, ui.Primary) {
-			focusKey = nextKey
-			items = append(items, entry{key: nextKey})
-			nextKey++
-		}
+		ui.Wrap("按 Enter 保存本行并转到下一行；在最后一行按 Enter 会新增一行。保存主任务后生效，周期任务的子任务清单适用于整个系列。", ui.TextMuted)
 		remove := -1
 		if ui.Child("subtask-definitions", imguiTaskDialogBodySize(), ui.ChildBorder|ui.ChildPadding) {
-			if len(items) == 0 {
-				ui.Text("暂无子任务", ui.TextMuted)
-			}
+			insertAt := -1
 			for i := range items {
 				e := &items[i]
 				ui.PushID(strconv.Itoa(e.key))
@@ -42,23 +44,47 @@ func (v *imguiView) editSubtaskDefinitions(draft *tasks.Task) {
 				ui.SameLine()
 				if focusKey == e.key {
 					ui.FocusNext(false)
+					focusKey = 0
 				}
-				ui.Input("title", &e.item.Title, ui.Vec{X: max(1, ui.Available().X-72)}, 0)
+				submitted := ui.InputSubmit("title", &e.item.Title, ui.Vec{X: max(1, ui.Available().X-72)})
 				ui.SameLine()
 				if ui.Button("移除", 64, ui.Plain) {
 					remove = i
 				}
 				ui.PopID()
+				if !submitted {
+					continue
+				}
+				if i == len(items)-1 {
+					// Enter on the last row starts a new one below it.
+					insertAt = i + 1
+				} else {
+					focusKey = items[i+1].key
+				}
+			}
+			if insertAt >= 0 {
+				items = slices.Insert(items, insertAt, entry{key: nextKey})
+				focusKey = nextKey
+				nextKey++
 			}
 		}
 		ui.EndChild()
 		if remove >= 0 {
 			items = slices.Delete(items, remove, remove+1)
+			if len(items) == 0 {
+				items = append(items, entry{key: nextKey})
+				nextKey++
+				focusKey = items[0].key
+			} else {
+				focusKey = items[min(remove, len(items)-1)].key
+			}
 		}
 		if v.taskDialogFooter("取消", "确定") {
 			draft.Subtasks = nil
 			for _, e := range items {
-				draft.Subtasks = append(draft.Subtasks, e.item)
+				if strings.TrimSpace(e.item.Title) != "" {
+					draft.Subtasks = append(draft.Subtasks, e.item)
+				}
 			}
 			v.close()
 		}

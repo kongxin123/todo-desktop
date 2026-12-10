@@ -3,6 +3,7 @@ package winui
 import (
 	"context"
 	"errors"
+	"path/filepath"
 	"strings"
 	"testing"
 	"time"
@@ -54,4 +55,75 @@ func TestRejectedPushDoesNotBlockOtherReminders(t *testing.T) {
 	}
 	a.tick(now.Add(5 * time.Second))
 	awaitPush("deliverable")
+}
+
+func TestFixedRecurringReminderPushesOnlyTasksThatSelectedDingTalk(t *testing.T) {
+	store, err := tasks.Open(filepath.Join(t.TempDir(), tasks.DatabaseName), "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer store.Close()
+	if err := store.Update(func(s *tasks.State) error {
+		s.Settings.Robot = dingtalk.Config{
+			Enabled: true,
+			Webhook: "https://oapi.dingtalk.com/robot/send?access_token=test-fixture-only",
+		}
+		if err := s.PutTask(tasks.Task{
+			Title: "只在桌面提醒", Start: "2026-12-09", ColorID: tasks.DefaultColorID,
+			Repeat:   tasks.Repeat{Unit: tasks.Daily, Every: 1},
+			Reminder: tasks.ReminderOptions{Enabled: true, Clock: "16:20", Delivery: tasks.ReminderDesktop},
+		}); err != nil {
+			return err
+		}
+		return s.PutTask(tasks.Task{
+			Title: "检查库存", Notes: "不应出现在通知中", Start: "2026-12-09", Clock: "18:00", ColorID: tasks.DefaultColorID,
+			Repeat:   tasks.Repeat{Unit: tasks.Daily, Every: 1},
+			Reminder: tasks.ReminderOptions{Enabled: true, Clock: "16:30", Delivery: tasks.ReminderDingTalk},
+		})
+	}); err != nil {
+		t.Fatal(err)
+	}
+
+	messages := make(chan string, 2)
+	a := &app{ctx: t.Context(), store: store, state: store.Snapshot(), sendRobot: func(_ context.Context, _ dingtalk.Config, text string) error {
+		messages <- text // Exercise the app's send loop without contacting a real group.
+		return nil
+	}}
+	zone := time.FixedZone("UTC+8", 8*60*60)
+	for _, day := range []int{9, 10} {
+		now := time.Date(2026, time.December, day, 16, 30, 0, 0, zone)
+		a.today = tasks.DayOf(now)
+		a.tick(now.Add(-time.Second))
+		if a.reminders.pushing != nil {
+			t.Fatal("sent a desktop-only reminder or pushed before the configured time")
+		}
+		a.tick(now)
+		if a.reminders.pushing == nil {
+			t.Fatal("no push was started at the fixed reminder time")
+		}
+		var ref tasks.Ref
+		select {
+		case result := <-a.reminders.pushing:
+			if result.key.Day != a.today || result.err != nil {
+				t.Fatal("push targeted the wrong occurrence or failed")
+			}
+			ref = result.key.Ref
+			a.reminders.pushing <- result // Let the timer persist the successful receipt.
+		case <-time.After(2 * time.Second):
+			t.Fatal("stubbed robot did not return")
+		}
+		want := "任务提醒\n检查库存\n提醒时间：" + string(a.today) + " 16:30\n任务时间：" + string(a.today) + " 18:00"
+		if body := <-messages; body != want {
+			t.Fatalf("wrong push body: %q", body)
+		}
+		a.tick(now.Add(time.Second))
+		row, ok := store.Snapshot().Occurrence(ref)
+		if r := row.Task.Receipts[a.today]; !ok || !r.Pushed || r.Acknowledged {
+			t.Fatal("robot delivery was not recorded independently of local acknowledgment")
+		}
+		a.tick(now.Add(6 * time.Second))
+		if a.reminders.pushing != nil {
+			t.Fatal("sent the same occurrence again")
+		}
+	}
 }

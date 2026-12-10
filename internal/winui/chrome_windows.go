@@ -1,6 +1,9 @@
 package winui
 
-import "unsafe"
+import (
+	"syscall"
+	"unsafe"
+)
 
 // Element Plus Dialog header: 16px padding, an 18px title and a 48px
 // close target with a 16px icon. The main window uses the same header.
@@ -38,8 +41,18 @@ const (
 )
 
 var (
-	pIsZoomed    = user.NewProc("IsZoomed")
-	pMonitorRect = user.NewProc("MonitorFromRect")
+	pIsZoomed              = user.NewProc("IsZoomed")
+	pMonitorRect           = user.NewProc("MonitorFromRect")
+	pDwmSetWindowAttribute = syscall.NewLazyDLL("dwmapi.dll").NewProc("DwmSetWindowAttribute")
+	pCreateRoundRectRgn    = gdi.NewProc("CreateRoundRectRgn")
+	pSetWindowRgn          = user.NewProc("SetWindowRgn")
+)
+
+type cornerMode uint8
+
+const (
+	nativeCorners cornerMode = iota + 1
+	clippedCorners
 )
 
 type windowChrome struct {
@@ -51,7 +64,10 @@ type windowChrome struct {
 	edgeX          int32
 	edgeY          int32
 	buttons        []hwnd
-	captionTargets int // ImGui client-side title buttons
+	captionTargets int           // ImGui client-side title buttons
+	captionPx      func(int) int // ImGui caption metrics also follow the saved font size.
+	corners        cornerMode
+	clipSize       [2]int // size of the applied fallback region; zero means unshaped
 }
 
 func (a *app) newWindowChrome(h hwnd, title string, resizable, forced bool) *windowChrome {
@@ -80,14 +96,68 @@ func (a *app) newWindowChrome(h hwnd, title string, resizable, forced bool) *win
 			c.buttons = append(c.buttons, button)
 		}
 	}
-	// Keep the native window styles, system menu and caption commands. Ask
-	// Windows to recalculate the client area without drawing its own caption.
-	const frameChanged = 0x0037 // SWP_FRAMECHANGED | NOACTIVATE | NOZORDER | NOMOVE | NOSIZE
-	if ok, _, _ := pSetWindowPos.Call(uintptr(h), 0, 0, 0, 0, 0, frameChanged); ok == 0 {
+	if err := c.setupFrame(); err != nil {
 		return nil
 	}
 	c.layout()
 	return c
+}
+
+func (c *windowChrome) setupFrame() error {
+	const dwmwaWindowCornerPreference = 33
+	const dwmwcpRound uint32 = 2
+	preference := dwmwcpRound
+	hr, _, _ := pDwmSetWindowAttribute.Call(uintptr(c.h), dwmwaWindowCornerPreference,
+		uintptr(unsafe.Pointer(&preference)), unsafe.Sizeof(preference))
+	c.corners = nativeCorners
+	if int32(hr) < 0 {
+		// Windows 10 has no compositor corner preference.
+		c.corners = clippedCorners
+	}
+
+	// Keep the native window styles and caption commands, but recalculate
+	// the client area without the system-drawn caption.
+	const frameChanged = 0x0037 // SWP_FRAMECHANGED | NOACTIVATE | NOZORDER | NOMOVE | NOSIZE
+	if ok, _, err := pSetWindowPos.Call(uintptr(c.h), 0, 0, 0, 0, 0, frameChanged); ok == 0 {
+		return err
+	}
+	c.updateCornerClip()
+	return nil
+}
+
+func (c *windowChrome) updateCornerClip() {
+	if c.corners != clippedCorners || minimized(c.h) {
+		return
+	}
+	var size [2]int // No region when maximized, so the window fills the work area.
+	if !c.resizable || !c.maximized() {
+		r := windowRect(c.h)
+		size = [2]int{r.width(), r.height()}
+		if size[0] <= 0 || size[1] <= 0 {
+			return
+		}
+	}
+	if size == c.clipSize {
+		return
+	}
+	var region uintptr
+	if size[0] != 0 {
+		diameter := uintptr(min(c.a.px(16), size[0], size[1]))
+		region, _, _ = pCreateRoundRectRgn.Call(0, 0, uintptr(size[0]), uintptr(size[1]), diameter, diameter)
+		if region == 0 {
+			return
+		}
+	}
+	// SetWindowRgn sends window-position messages synchronously. Cache the
+	// size before calling it so a nested resize does not reapply the region.
+	previous := c.clipSize
+	c.clipSize = size
+	if ok, _, _ := pSetWindowRgn.Call(uintptr(c.h), region, 1); ok == 0 {
+		c.clipSize = previous
+		if region != 0 {
+			pDeleteObject.Call(region) // Windows takes ownership only on success.
+		}
+	}
 }
 
 func (c *windowChrome) maximized() bool {
@@ -116,15 +186,25 @@ func (c *windowChrome) layout() {
 func (c *windowChrome) message(m uint32, w, l uintptr) (uintptr, bool) {
 	switch m {
 	case wmNCCalcSize:
-		if c.resizable && c.maximized() && l != 0 {
+		if l == 0 {
+			return 0, true
+		}
+		bounds := readNative[rect](l)
+		if c.resizable && c.maximized() {
 			// Maximized frame bounds extend beyond the monitor work area. Keep
 			// the client and its buttons inside it (and clear of the taskbar).
 			mon, _, _ := pMonitorRect.Call(l, 2) // MONITOR_DEFAULTTONEAREST
-			area, bounds := monitorWorkArea(mon), readNative[rect](l)
+			area := monitorWorkArea(mon)
 			bounds.Left, bounds.Top = max(bounds.Left, area.Left), max(bounds.Top, area.Top)
 			bounds.Right, bounds.Bottom = min(bounds.Right, area.Right), min(bounds.Bottom, area.Bottom)
-			writeNative(l, &bounds)
+		} else if c.corners == nativeCorners && bounds.width() > 2 && bounds.height() > 2 {
+			// Leave a one-pixel non-client border for the DWM to round.
+			bounds.Left++
+			bounds.Top++
+			bounds.Right--
+			bounds.Bottom--
 		}
+		writeNative(l, &bounds)
 		return 0, true
 	case wmNCHitTest:
 		return c.hitTest(l), true
@@ -132,6 +212,7 @@ func (c *windowChrome) message(m uint32, w, l uintptr) (uintptr, bool) {
 		// Both the main window and dialogs paint their own backgrounds.
 		return 1, true
 	case wmSize:
+		c.updateCornerClip()
 		c.layout()
 	case wmCommand:
 		i := int(w&0xffff) - firstFrameButton
@@ -184,9 +265,13 @@ func (c *windowChrome) hitTest(l uintptr) uintptr {
 		}
 	}
 	pMapWindowPoints.Call(0, uintptr(c.h), uintptr(unsafe.Pointer(&pt)), 1)
-	if pt.Y >= 0 && pt.Y < int32(c.a.px(epChromeHeight)) {
-		buttonLeft := clientRect(c.h).Right - int32(max(c.captionTargets, len(c.buttons))*c.a.px(epChromeButton))
-		if pt.X < buttonLeft || pt.Y >= int32(c.a.px(epChromeButton)) {
+	px := c.captionPx
+	if px == nil {
+		px = c.a.px
+	}
+	if pt.Y >= 0 && pt.Y < int32(px(epChromeHeight)) {
+		buttonLeft := clientRect(c.h).Right - int32(px(max(c.captionTargets, len(c.buttons))*epChromeButton))
+		if pt.X < buttonLeft || pt.Y >= int32(px(epChromeButton)) {
 			return htCaption
 		}
 	}

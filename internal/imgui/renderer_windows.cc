@@ -8,7 +8,9 @@
 #include "backends/imgui_impl_dx11.h"
 
 extern IMGUI_IMPL_API LRESULT ImGui_ImplWin32_WndProcHandler(HWND, UINT, WPARAM, LPARAM);
-void tc_theme(float scale);
+void tc_style(float scale);
+void tc_theme(bool dark);
+ImVec4 tc_canvas_color();
 
 struct tc_surface {
     HWND window = nullptr;
@@ -18,6 +20,9 @@ struct tc_surface {
     IDXGISwapChain* chain = nullptr;
     ID3D11RenderTargetView* target = nullptr;
     UINT width = 0, height = 0;
+    ImFont* fonts[TC_FONT_COUNT]{};
+    int font = -1;
+    float scale = 0;
     bool platform = false, renderer = false;
 };
 
@@ -88,18 +93,71 @@ static bool device_lost(HRESULT hr) {
     return hr == DXGI_ERROR_DEVICE_REMOVED || hr == DXGI_ERROR_DEVICE_RESET;
 }
 
-static ImFont* system_font(const wchar_t* name, const ImFontConfig* config = nullptr) {
+static constexpr const wchar_t* font_files[TC_FONT_COUNT] = {
+    nullptr, L"msyh.ttc", L"msyhbd.ttc", L"Deng.ttf", L"simsun.ttc"
+};
+
+static std::wstring system_font_path(const wchar_t* name) {
     constexpr auto size = MAX_PATH + 1;
     wchar_t win[size]{};
     const UINT length = GetWindowsDirectoryW(win, size);
-    if (!length || length >= size) return nullptr;
-    const std::wstring path = std::wstring(win, length) + L"\\Fonts\\" + name;
+    if (!length || length >= size) return {};
+    std::wstring path = std::wstring(win, length) + L"\\Fonts\\" + name;
+    const DWORD attrs = GetFileAttributesW(path.c_str());
+    if (attrs == INVALID_FILE_ATTRIBUTES || (attrs & FILE_ATTRIBUTE_DIRECTORY)) return {};
+    return path;
+}
+
+int tc_font_available(int font) {
+    return font == TC_FONT_SYSTEM || (font > TC_FONT_SYSTEM && font < TC_FONT_COUNT &&
+        !system_font_path(font_files[font]).empty());
+}
+
+static ImFont* system_font(const wchar_t* name, const ImFontConfig& config) {
+    const auto path = system_font_path(name);
+    if (path.empty()) return nullptr;
     const int length_utf8 = WideCharToMultiByte(CP_UTF8, 0, path.c_str(), -1, nullptr, 0, nullptr, nullptr);
-    if (!length_utf8 || GetFileAttributesW(path.c_str()) == INVALID_FILE_ATTRIBUTES) return nullptr;
+    if (!length_utf8) return nullptr;
     std::string utf8(length_utf8, '\0');
     WideCharToMultiByte(CP_UTF8, 0, path.c_str(), -1, utf8.data(), length_utf8, nullptr, nullptr);
     // Dear ImGui 1.92 loads glyphs on demand, including for arbitrary task text.
-    return ImGui::GetIO().Fonts->AddFontFromFileTTF(utf8.c_str(), 0, config);
+    return ImGui::GetIO().Fonts->AddFontFromFileTTF(utf8.c_str(), 0, &config);
+}
+
+static void add_symbols(ImFont* font) {
+    ImFontConfig symbols;
+    symbols.MergeMode = true;
+    symbols.DstFont = font;
+    symbols.Flags |= ImFontFlags_NoLoadError;
+    system_font(L"seguisym.ttf", symbols);
+}
+
+static ImFont* named_font(tc_surface* s, int style) {
+    auto*& font = s->fonts[style];
+    if (!font) {
+        ImFontConfig cfg;
+        cfg.Flags |= ImFontFlags_NoLoadError;
+        font = system_font(font_files[style], cfg);
+        if (font) add_symbols(font);
+    }
+    return font;
+}
+
+static ImFont* surface_font(tc_surface* s, int style) {
+    if (style > TC_FONT_SYSTEM && style < TC_FONT_COUNT) {
+        if (auto* font = named_font(s, style)) return font;
+    }
+    auto*& fallback = s->fonts[TC_FONT_SYSTEM];
+    if (fallback) return fallback;
+    // Preserve the original preference order on existing installations.
+    constexpr int order[] = {TC_FONT_YAHEI, TC_FONT_SIMSUN, TC_FONT_DENGXIAN};
+    for (const auto candidate : order) {
+        if (auto* font = named_font(s, candidate)) return fallback = font;
+    }
+    // Keep startup diagnostics legible without the optional Chinese fonts.
+    fallback = ImGui::GetIO().Fonts->AddFontDefault();
+    if (fallback) add_symbols(fallback);
+    return fallback;
 }
 
 static void close_surface(tc_surface* s) {
@@ -111,7 +169,7 @@ static void close_surface(tc_surface* s) {
     delete s;
 }
 
-tc_surface* tc_create(uintptr_t window, int dpi, int32_t* error) {
+tc_surface* tc_create(uintptr_t window, int32_t* error) {
     auto* s = new tc_surface;
     s->window = reinterpret_cast<HWND>(window);
     auto* previous = ImGui::GetCurrentContext();
@@ -125,17 +183,6 @@ tc_surface* tc_create(uintptr_t window, int dpi, int32_t* error) {
     io.ConfigMemoryCompactTimer = 15.0f;
     io.MouseDoubleClickTime = GetDoubleClickTime() / 1000.0f;
     io.MouseDoubleClickMaxDist = float(GetSystemMetrics(SM_CXDOUBLECLK)) * 0.5f;
-    tc_theme(dpi / 96.0f);
-    if (!system_font(L"msyh.ttc") && !system_font(L"simsun.ttc") && !system_font(L"Deng.ttf")) {
-        // Keep startup diagnostics legible even on a Windows install without CJK fonts.
-        ImFontConfig cfg;
-        cfg.Flags |= ImFontFlags_NoLoadError;
-        io.Fonts->AddFontDefault(&cfg);
-    }
-    ImFontConfig symbols;
-    symbols.MergeMode = true;
-    symbols.Flags |= ImFontFlags_NoLoadError;
-    system_font(L"seguisym.ttf", &symbols);
 
     s->platform = ImGui_ImplWin32_Init(s->window);
     *error = s->platform ? open_device(s) : E_FAIL;
@@ -151,7 +198,19 @@ intptr_t tc_message(tc_surface* s, uint32_t message, uintptr_t w, uintptr_t l) {
     return ImGui_ImplWin32_WndProcHandler(s->window, message, w, l);
 }
 
-int32_t tc_begin_frame(tc_surface* s) {
+static void apply_appearance(tc_surface* s, bool dark, int font, float scale) {
+    if (s->scale != scale) {
+        tc_style(scale);
+        s->scale = scale;
+    }
+    if (s->font != font) {
+        ImGui::GetIO().FontDefault = surface_font(s, font);
+        s->font = font;
+    }
+    tc_theme(dark);
+}
+
+int32_t tc_begin_frame(tc_surface* s, int dark, int font, float scale) {
     if (!IsWindowVisible(s->window) || IsIconic(s->window)) return 0;
     RECT client{};
     if (!GetClientRect(s->window, &client) || client.right <= 0 || client.bottom <= 0) return 0;
@@ -160,6 +219,7 @@ int32_t tc_begin_frame(tc_surface* s) {
     if (device_lost(hr)) { close_device(s); hr = open_device(s); }
     if (SUCCEEDED(hr)) hr = fit_device(s, client.right, client.bottom);
     if (FAILED(hr)) return hr;
+    apply_appearance(s, dark != 0, font, scale);
     ImGui_ImplDX11_NewFrame();
     ImGui_ImplWin32_NewFrame();
     ImGui::NewFrame();
@@ -180,9 +240,10 @@ int32_t tc_end_frame(tc_surface* s) {
     if (g.DragDropActive && g.DragDropMouseButton >= 0 && !ImGui::IsMouseDown(g.DragDropMouseButton))
         ImGui::ClearDragDrop();
     ImGui::Render();
-    const float white[4] = {1, 1, 1, 1};
+    const auto bg = tc_canvas_color();
+    const float clear[4] = {bg.x, bg.y, bg.z, bg.w};
     s->gpu->OMSetRenderTargets(1, &s->target, nullptr);
-    s->gpu->ClearRenderTargetView(s->target, white);
+    s->gpu->ClearRenderTargetView(s->target, clear);
     ImGui_ImplDX11_RenderDrawData(ImGui::GetDrawData());
     HRESULT hr = s->chain->Present(0, 0);
     if (device_lost(hr)) { close_device(s); hr = S_OK; } // Recreate on the next visible frame.

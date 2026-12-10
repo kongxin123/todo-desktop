@@ -8,17 +8,118 @@ import (
 	"todo-desktop/internal/tasks"
 )
 
+var imguiFontChoices = [...]struct {
+	style tasks.FontStyle
+	font  ui.Font
+	label string
+}{
+	{tasks.FontSystem, ui.SystemFont, "系统默认"},
+	{tasks.FontYaHei, ui.YaHeiFont, "微软雅黑"},
+	{tasks.FontYaHeiBold, ui.YaHeiBoldFont, "微软雅黑（加粗）"},
+	{tasks.FontDengXian, ui.DengXianFont, "等线"},
+	{tasks.FontSimSun, ui.SimSunFont, "宋体"},
+}
+
+func imguiFontIndex(style tasks.FontStyle) int {
+	for i, choice := range imguiFontChoices {
+		if choice.style == style {
+			return i
+		}
+	}
+	return 0
+}
+
+func fontSizeLabel(size int) string {
+	label := strconv.Itoa(size) + " px"
+	if size == tasks.DefaultFontSize {
+		label += "（默认）"
+	}
+	return label
+}
+
+func drawFontSettings(next *tasks.Settings, available [len(imguiFontChoices)]bool) {
+	width := ui.Available().X
+	ui.Text("字号", ui.TextRegular)
+	ui.SameLine()
+	current := next.EffectiveFontSize()
+	if ui.Combo("font-size", fontSizeLabel(current), min(132, max(1, ui.Available().X))) {
+		for size := tasks.MinFontSize; size <= tasks.MaxFontSize; size++ {
+			if imguiBoardOption(strconv.Itoa(size), fontSizeLabel(size), size == current) {
+				next.FontSize = size
+				if size == tasks.DefaultFontSize {
+					next.FontSize = 0
+				}
+			}
+		}
+		ui.EndCombo()
+	}
+	if width >= 480 {
+		ui.SameLine()
+	}
+	ui.Text("字体样式", ui.TextRegular)
+	ui.SameLine()
+	selected := imguiFontIndex(next.FontStyle)
+	if ui.Combo("font-style", imguiFontChoices[selected].label, min(228, max(1, ui.Available().X))) {
+		for i, choice := range imguiFontChoices {
+			label := choice.label
+			if !available[i] {
+				label += "（未安装）"
+			}
+			ui.Disabled(!available[i])
+			if imguiBoardOption("font/"+string(choice.style), label, i == selected) {
+				next.FontStyle = choice.style
+			}
+			ui.EndDisabled()
+		}
+		ui.EndCombo()
+	}
+	if !available[imguiFontIndex(next.FontStyle)] {
+		ui.Wrap("所选字体未安装，暂用系统默认字体。", ui.TextMuted)
+	}
+	ui.Wrap("保存后生效，字号仍随 Windows 显示缩放。", ui.TextSmall)
+}
+
 func (v *imguiView) settingsEditor() {
 	a := v.a
 	next := a.state.Settings
+	var fontAvailable [len(imguiFontChoices)]bool
+	for i, choice := range imguiFontChoices {
+		fontAvailable[i] = ui.FontAvailable(choice.font)
+	}
 	var registered, currentPath bool
 	var startupErr error
 	readStartup := func() { registered, currentPath, startupErr = a.startup.status() }
 	readStartup()
 	modalID := v.modalID + 1
 	v.testResult = ""
-	v.open("设置", ui.Vec{X: 620, Y: 578}, func() {
+	showSecrets := false
+	v.open("设置", ui.Vec{X: 620, Y: 742}, func() {
 		if ui.Child("settings-fields", ui.Vec{Y: max(1, ui.Available().Y-56)}, 0) {
+			ui.Text("外观", ui.TextTitle)
+			ui.Check("夜间黑色主题", &next.DarkMode)
+			drawFontSettings(&next, fontAvailable)
+			ui.Line()
+			ui.Text("任务日历显示", ui.TextTitle)
+			markWidth := max(1, (ui.Available().X-16)/3)
+			markAt := ui.Cursor()
+			ui.Place(markAt)
+			ui.Check("农历日期", &next.CalendarLunar)
+			ui.Place(ui.Vec{X: markAt.X + markWidth, Y: markAt.Y})
+			ui.Check("节日与节气", &next.CalendarFestival)
+			ui.Place(ui.Vec{X: markAt.X + 2*markWidth, Y: markAt.Y})
+			ui.Check("班休标记", &next.CalendarWorkday)
+			ui.Wrap("农历和班休默认开启。节日开启后，节日或节气会取代当格的农历日期；班休按国务院公布的调休显示「休」「班」。", ui.TextSmall)
+			ui.Line()
+			ui.Text("任务管理", ui.TextTitle)
+			if ui.Button("分类管理", 112, ui.Plain) {
+				v.categoryEditor()
+			}
+			ui.SameLine()
+			if ui.Button("颜色管理", 112, ui.Plain) {
+				v.colorEditor()
+			}
+			ui.Text("分类和颜色的改动会即时保存。", ui.TextSmall)
+			ui.Line()
 			ui.Text("列表鼠标动作", ui.TextTitle)
 			width := max(1, (ui.Available().X-28)/3)
 			origin := ui.Cursor()
@@ -42,10 +143,27 @@ func (v *imguiView) settingsEditor() {
 				}
 			}
 			ui.Wrap("左键单击会等待系统双击间隔；右键动作立即执行。", ui.TextSmall)
-			createOnBlank := !next.DisableBlankDoubleClick
-			if ui.Check("单击或双击任务列空白处新建任务", &createOnBlank) {
-				next.DisableBlankDoubleClick = !createOnBlank
+			blankOrigin := ui.Cursor()
+			for i, field := range [...]struct {
+				name string
+				val  *tasks.Action
+			}{{"空白处单击", &next.BlankClick}, {"空白处双击", &next.BlankDoubleClick}} {
+				x := blankOrigin.X + float32(i)*(width+14)
+				ui.Place(ui.Vec{X: x, Y: blankOrigin.Y})
+				ui.Text(field.name, ui.TextRegular)
+				ui.Place(ui.Vec{X: x, Y: blankOrigin.Y + 23})
+				if ui.Combo("blank/"+strconv.Itoa(i), field.val.BlankLabel(), width) {
+					for _, action := range tasks.BlankActions {
+						ui.PushID(string(action))
+						if ui.Option(action.BlankLabel(), *field.val == action) {
+							*field.val = action
+						}
+						ui.PopID()
+					}
+					ui.EndCombo()
+				}
 			}
+			ui.Wrap("在任务清单中，空白处指任务下方没有任务的列区域。单击会等待系统双击间隔；检测到双击时只执行双击动作。", ui.TextSmall)
 			want := registered
 			ui.Disabled(startupErr != nil)
 			toggled := ui.Check("开机自启（即时保存）", &want)
@@ -68,25 +186,33 @@ func (v *imguiView) settingsEditor() {
 				ui.Wrap("未登记启动项。勾选后将在登录 Windows 时进入托盘。", ui.TextSmall)
 			}
 			ui.Line()
-			if ui.Button("颜色管理", 112, ui.Plain) {
-				v.colorEditor()
-			}
-			ui.SameLine()
-			ui.Text("新增、编辑或删除任务的自定义颜色", ui.TextSmall)
-			ui.Line()
 			ui.Text("钉钉群机器人", ui.TextTitle)
-			ui.Check("对开启强制提醒的任务自动推送", &next.Robot.Enabled)
+			ui.Check("启用钉钉群推送", &next.Robot.Enabled)
+			// The webhook and signing secret are credentials, so they stay masked
+			// unless the user explicitly asks to see them. The switch is a view
+			// option only and is never saved.
+			ui.Check("显示 Webhook 和加签密钥明文", &showSecrets)
+			flags := ui.InputPassword
+			if showSecrets {
+				flags = 0
+			}
 			for i, field := range [...]struct {
 				label string
 				val   *string
 				flags ui.InputFlags
-			}{{"Webhook", &next.Robot.Webhook, ui.InputPassword}, {"加签密钥（可选）", &next.Robot.Secret, ui.InputPassword}, {"关键词（可选）", &next.Robot.Keyword, 0}} {
+			}{{"Webhook", &next.Robot.Webhook, flags}, {"加签密钥（可选）", &next.Robot.Secret, flags}, {"关键词（可选）", &next.Robot.Keyword, 0}} {
 				p := ui.Cursor()
-				ui.TextAt(p, ui.Vec{X: p.X + 123, Y: p.Y + 32}, field.label, epTextRegular, 14, 0)
+				ui.TextAt(p, ui.Vec{X: p.X + 123, Y: p.Y + 32}, field.label, ui.TextColor, 14, 0)
 				ui.Place(ui.Vec{X: p.X + 128, Y: p.Y})
 				ui.Input("##robot/"+strconv.Itoa(i), field.val, ui.Vec{}, field.flags)
 			}
-			ui.Wrap("仅支持钉钉官方 Webhook。推送包含任务标题和时间，不包含备注。凭据存于本机。", ui.TextSmall)
+			if ui.Button("如何配置机器人？打开官方教程 ↗", 252, ui.Link) {
+				if !openURL(dingTalkSecurityDocURL) {
+					v.warn("无法打开浏览器，请手动访问：\n" + dingTalkSecurityDocURL)
+				}
+			}
+			ui.Tip(dingTalkSecurityDocURL)
+			ui.Wrap("仅推送通知方式包含钉钉的任务。消息包含任务标题和时间，不发送备注；凭据存于本机。", ui.TextSmall)
 			if a.reminders.testing != nil {
 				ui.Text("测试消息正在发送…", ui.TextSmall)
 			} else if v.testModal == modalID && v.testResult != "" {

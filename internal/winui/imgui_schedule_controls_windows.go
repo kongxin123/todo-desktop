@@ -27,7 +27,7 @@ func (v *imguiView) drawScheduleControls(r imguiBoardRect) {
 	quickX := r.x + r.w - 3*quickWidth - 2*gap
 	helpX := r.x + dateWidth + daysWidth + 3*gap
 	if quickX-helpX >= 180 {
-		imguiBoardRect{helpX, r.y, quickX - helpX - gap, r.h}.text("仅显示设置了时间的周期任务", epTextSecondary, epSmallFontSize, 0)
+		imguiBoardRect{helpX, r.y, quickX - helpX - gap, r.h}.text("显示有任务时间或固定提醒时间的周期任务", ui.MutedInk, epSmallFontSize, 0)
 	}
 	for i, label := range [...]string{"今天", "明天", "后天"} {
 		day := v.a.today.Add(i)
@@ -156,12 +156,12 @@ func drawMonthPicker(month *time.Time, chosen, today tasks.Day) tasks.Day {
 		ui.EndDisabled()
 	}
 	imguiBoardRect{p.X + navWidth, p.Y, width - 2*navWidth, epControlHeight}.text(
-		fmt.Sprintf("%d 年 %d 月", month.Year(), month.Month()), epTextPrimary, epFontSize, .5)
+		fmt.Sprintf("%d 年 %d 月", month.Year(), month.Month()), ui.Ink, epFontSize, .5)
 
 	const weekHeight, cellHeight = 24, 28
 	weekY, cellW := p.Y+epControlHeight+4, width/7
 	for i, label := range weekLabels {
-		imguiBoardRect{p.X + float32(i)*cellW, weekY, cellW, weekHeight}.text(label, epTextSecondary, epSmallFontSize, .5)
+		imguiBoardRect{p.X + float32(i)*cellW, weekY, cellW, weekHeight}.text(label, ui.MutedInk, epSmallFontSize, .5)
 	}
 	var picked tasks.Day
 	offset := tasks.WeekdayIndex(*month)
@@ -171,20 +171,20 @@ func drawMonthPicker(month *time.Time, chosen, today tasks.Day) tasks.Day {
 		cell := imguiBoardRect{p.X + float32(i%7)*cellW, weekY + weekHeight + float32(i/7)*cellHeight, cellW, cellHeight}
 		ui.Place(cell.start())
 		hit := ui.Hit("schedule-picker/"+string(day), cell.size())
-		ink := uint32(epTextRegular)
+		ink := ui.TextColor
 		switch {
 		case day == chosen:
-			cell.inset(2, 2).box(epPrimary, ui.NoColor, epRadius)
-			ink = epWhite
+			cell.inset(2, 2).box(ui.AccentFill, ui.NoColor, epRadius)
+			ink = 0xffffff
 		case hit.Hovered:
-			cell.inset(2, 2).box(epPrimaryLight9, ui.NoColor, epRadius)
-			ink = epPrimaryDark2
+			cell.inset(2, 2).box(ui.AccentSoft, ui.NoColor, epRadius)
+			ink = ui.AccentText
 		case day == today:
-			ink = epPrimaryDark2
+			ink = ui.AccentText
 		}
 		cell.text(strconv.Itoa(t.Day()), ink, epFontSize, .5)
-		if hit.Focused {
-			cell.inset(2, 2).box(ui.NoColor, epPrimary, epRadius)
+		if hit.Focused && hit.NavVisible {
+			cell.inset(2, 2).box(ui.NoColor, ui.Accent, epRadius)
 		}
 		if hit.Pressed {
 			picked = day

@@ -7,6 +7,7 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"time"
 
 	ui "todo-desktop/internal/imgui"
 	"todo-desktop/internal/tasks"
@@ -64,7 +65,29 @@ func imguiTaskCategoryCombo(state tasks.State, id *string, width float32) {
 }
 
 func imguiTaskDialogSwatch(pos ui.Vec, rgb uint32) {
-	ui.Box(pos, ui.Vec{X: pos.X + 14, Y: pos.Y + 14}, rgb, 0xdcdfe6, 3)
+	imguiColorSwatch(imguiBoardRect{pos.X, pos.Y, 14, 14}, rgb, 3)
+}
+
+// imguiTaskDialogSubtask draws one read-only checklist line: a ticked or empty
+// box followed by the item title, which is muted once completed.
+func imguiTaskDialogSubtask(title string, done bool) {
+	pos := ui.Cursor()
+	const size = 15
+	centerY := pos.Y + size/2
+	if done {
+		ui.Box(pos, ui.Vec{X: pos.X + size, Y: pos.Y + size}, ui.SuccessSoft, ui.SuccessEdge, 3)
+		ui.Rule(ui.Vec{X: pos.X + 3, Y: centerY}, ui.Vec{X: pos.X + 6, Y: centerY + 4}, ui.SuccessInk)
+		ui.Rule(ui.Vec{X: pos.X + 6, Y: centerY + 4}, ui.Vec{X: pos.X + 12, Y: centerY - 4}, ui.SuccessInk)
+	} else {
+		ui.Box(pos, ui.Vec{X: pos.X + size, Y: pos.Y + size}, ui.NoColor, ui.Border, 3)
+	}
+	ink := ui.TextColor
+	if done {
+		ink = ui.MutedInk
+	}
+	// Center the text line on the checkbox: the 14px font is about 19px tall.
+	ui.TextAt(ui.Vec{X: pos.X + size + 8, Y: pos.Y - 1}, ui.Vec{X: pos.X + ui.Available().X, Y: pos.Y + size + 1}, title, ink, 14, 0)
+	ui.Space(size)
 }
 
 func imguiTaskDialogColorOption(c tasks.Color, selected bool) bool {
@@ -110,7 +133,7 @@ func (v *imguiView) taskEditor(original tasks.Task) {
 		if original.Repeats() {
 			title = "编辑周期系列"
 		}
-	} else if v.mode == imguiSchedule {
+	} else if v.mode == imguiSchedule || v.mode == imguiRepeating {
 		title = "新建周期任务"
 	}
 	draft := original
@@ -119,9 +142,11 @@ func (v *imguiView) taskEditor(original tasks.Task) {
 	}
 	draft.ColorID = v.a.state.Color(draft.ColorID).ID
 	start, until := string(original.Start), string(original.Repeat.Until)
+	deadline, deadlineClock := string(original.Deadline), original.DeadlineClock
 	bounded := original.Repeat.Until != ""
 	every := strconv.Itoa(max(1, original.Repeat.Every))
-	lead := strconv.Itoa(original.Reminder.LeadMinutes)
+	reminder := newTaskReminderDraft(original)
+	reminder.syncDeadline(original)
 	var weekdays [7]bool
 	for i := range weekdays {
 		weekdays[i] = original.Repeat.Weekdays&(1<<i) != 0
@@ -184,6 +209,12 @@ func (v *imguiView) taskEditor(original tasks.Task) {
 		switch {
 		case v.mode == imguiSchedule && isTimedRecurring(next):
 			v.showScheduleDay(day)
+		case v.mode == imguiRepeating:
+			// Stay in the series overview, which lists every repeating task
+			// regardless of dates. Turning off the rule leaves for the checklist.
+			if !next.Repeats() {
+				v.setBoardMode(imguiChecklist)
+			}
 		case v.mode != imguiChecklist:
 			if day == "" {
 				v.setBoardMode(imguiChecklist)
@@ -202,7 +233,12 @@ func (v *imguiView) taskEditor(original tasks.Task) {
 		next := draft
 		next.Start = tasks.Day(strings.TrimSpace(start))
 		next.Clock = strings.TrimSpace(next.Clock)
+		next.Deadline = tasks.Day(strings.TrimSpace(deadline))
+		next.DeadlineClock = strings.TrimSpace(deadlineClock)
 		next.Repeat = tasks.Repeat{Unit: repeatOptions[repeat].unit}
+		if next.Repeats() {
+			next.Deadline, next.DeadlineClock = "", ""
+		}
 		if next.Repeats() {
 			interval, err := strconv.Atoi(strings.TrimSpace(every))
 			if err != nil {
@@ -232,14 +268,21 @@ func (v *imguiView) taskEditor(original tasks.Task) {
 				}
 			}
 		}
-		next.Reminder.LeadMinutes = 0
-		if next.Reminder.Enabled {
-			minutes, err := strconv.Atoi(strings.TrimSpace(lead))
-			if err != nil {
-				v.warn("请输入整数形式的提前分钟数（到点提醒请填 0）")
-				return
+		options, err := reminder.options()
+		if err != nil {
+			v.warn(err.Error())
+			return
+		}
+		next.Reminder = options
+		if next.Repeats() && next.Reminder.Anchor == tasks.ReminderAnchorDeadline {
+			// Deadline reminders need a one-off deadline, so keep the reminder
+			// on its fixed-clock mode instead of rejecting the whole save.
+			next.Reminder = tasks.ReminderOptions{Enabled: true, Delivery: next.Reminder.Delivery}
+			hour, minute := reminder.hour, reminder.minute
+			if hour < 0 || minute < 0 {
+				hour, minute = 9, 0
 			}
-			next.Reminder.LeadMinutes = minutes
+			next.Reminder.Clock = fmt.Sprintf("%02d:%02d", hour, minute)
 		}
 		if original.Repeats() && (original.Repeat != next.Repeat || original.Start != next.Start) {
 			hasChecks := slices.ContainsFunc(original.Subtasks, func(item tasks.Subtask) bool { return len(item.Completed) > 0 })
@@ -286,20 +329,49 @@ func (v *imguiView) taskEditor(original tasks.Task) {
 			if ui.Button("选日期…###task-start-picker", 88, ui.Plain) {
 				v.chooseDate("选择起始日期", start, v.a.today, func(day tasks.Day) { start = string(day) })
 			}
-			if width >= 430 {
+			if width >= 450 {
 				ui.SameLine()
 			}
-			ui.Text("时间", ui.TextRegular)
+			ui.Text("任务时间", ui.TextRegular)
 			ui.SameLine()
 			ui.Input("clock", &draft.Clock, ui.Vec{X: 82}, 0)
 			dateHelp := "日期 YYYY-MM-DD，时间 HH:MM；无日期时只在清单显示。"
 			switch {
 			case v.mode == imguiSchedule:
-				dateHelp = "日期 YYYY-MM-DD，时间 HH:MM。填写时间并设置重复规则后，会显示在「周期日程」。"
+				dateHelp = "日期 YYYY-MM-DD，时间 HH:MM。填写时间（或固定提醒时间）并设置重复规则后，会显示在「周期日程」。"
 			case repeatOptions[repeat].unit != tasks.NoRepeat:
 				dateHelp = "周期任务从起始日期生效。日期 YYYY-MM-DD，时间 HH:MM。"
 			}
 			ui.Wrap(dateHelp, ui.TextMuted)
+			ui.Space(4)
+
+			// A deadline only makes sense for a one-off task. The fields stay
+			// visible for a repeating series but are disabled and cleared.
+			repeating := repeatOptions[repeat].unit != tasks.NoRepeat
+			ui.Text("截止日期", ui.TextRegular)
+			ui.SameLine()
+			ui.Disabled(repeating)
+			ui.Input("deadline", &deadline, ui.Vec{X: 136}, 0)
+			ui.SameLine()
+			if ui.Button("选日期…###task-deadline-picker", 88, ui.Plain) {
+				v.chooseDate("选择截止日期", deadline, v.a.today, func(day tasks.Day) { deadline = string(day) })
+			}
+			ui.SameLine()
+			ui.Text("截止时间", ui.TextRegular)
+			ui.SameLine()
+			ui.Input("deadline-clock", &deadlineClock, ui.Vec{X: 82}, 0)
+			ui.EndDisabled()
+			deadlineHelp := "截止时间可留空，表示截止当天结束；留空时提醒按当天 09:00 计算。"
+			if repeating {
+				deadlineHelp = "周期任务不支持截止日期，请改用单次任务。"
+			}
+			ui.Wrap(deadlineHelp, ui.TextMuted)
+			reminder.syncDeadline(tasks.Task{Deadline: tasks.Day(strings.TrimSpace(deadline)), DeadlineClock: strings.TrimSpace(deadlineClock)})
+			if repeating && reminder.enabled && reminder.mode == reminderModeDeadline {
+				ui.Wrap("周期任务不能按截止时间提醒，保存时会自动改为固定时间提醒。", ui.TextDanger)
+			}
+			ui.Space(4)
+			v.drawTaskReminder(&reminder, tasks.Day(strings.TrimSpace(deadline)))
 			ui.Space(4)
 
 			ui.Text("重复规则", ui.TextRegular)
@@ -332,22 +404,6 @@ func (v *imguiView) taskEditor(original tasks.Task) {
 					}
 				}
 				v.drawRepeatValidity(width, start, &until, &bounded)
-			}
-			ui.Space(4)
-
-			ui.Text("强制提醒", ui.TextRegular)
-			ui.SameLine()
-			ui.Check("置顶弹窗并响铃", &draft.Reminder.Enabled)
-			if draft.Reminder.Enabled {
-				if width >= 460 {
-					ui.SameLine()
-				}
-				ui.Text("提前", ui.TextRegular)
-				ui.SameLine()
-				ui.Input("lead", &lead, ui.Vec{X: 66}, 0)
-				ui.SameLine()
-				ui.Text("分钟", ui.TextRegular)
-				ui.Wrap("0 表示到点提醒。请保持应用运行；确认提醒不会把任务标为完成。", ui.TextMuted)
 			}
 			ui.Space(4)
 			ui.Text(fmt.Sprintf("子任务：%d 项", len(draft.Subtasks)), ui.TextRegular)
@@ -427,17 +483,19 @@ func (v *imguiView) taskViewer(row tasks.Occurrence) {
 			series = "生效期限：" + string(t.Start) + " 至 " + string(t.Repeat.Until) + "（含首尾）"
 		}
 	}
-	reminder := "未开启"
-	if t.Reminder.Enabled {
-		reminder = "到点提醒"
-		if t.Reminder.LeadMinutes > 0 {
-			reminder = fmt.Sprintf("提前 %d 分钟", t.Reminder.LeadMinutes)
-		}
-	}
+	reminder := reminderLabel(row)
 
 	height := float32(484)
-	if len(t.Subtasks) > 0 {
-		height += 40
+	if n := len(t.Subtasks); n > 0 {
+		// The detail lists every subtask, so the dialog grows with the list
+		// until the body starts scrolling instead.
+		height += 40 + min(float32(n)*23, 184)
+		if t.Repeats() {
+			height += 22
+		}
+	}
+	if t.Deadline != "" {
+		height += 24
 	}
 	v.open("任务详情", ui.Vec{X: 600, Y: height}, func() {
 		if ui.Child("task-details", imguiTaskDialogBodySize(), ui.ChildPadding) {
@@ -457,13 +515,39 @@ func (v *imguiView) taskViewer(row tasks.Occurrence) {
 			if series != "" {
 				ui.Wrap(series, ui.TextMuted)
 			}
-			ui.Text("强制提醒："+reminder, ui.TextRegular)
+			if t.Deadline != "" {
+				deadline := "截止：" + string(t.Deadline)
+				if t.DeadlineClock != "" {
+					deadline += "  " + t.DeadlineClock
+				}
+				if t.Overdue(time.Now()) {
+					deadline += "（已逾期）"
+				}
+				ui.Wrap(deadline, ui.TextRegular)
+			}
+			ui.Text("提醒时间："+reminder, ui.TextRegular)
+			if t.Reminder.Enabled {
+				delivery := t.Reminder.Delivery.Label()
+				if t.Reminder.Delivery != tasks.ReminderDesktop && !v.a.state.Settings.Robot.Enabled {
+					delivery += "（钉钉未启用）"
+				}
+				ui.Text("通知方式："+delivery, ui.TextRegular)
+			}
+			if alert := deadlineAlertText(t); alert != "" {
+				ui.Text("截止提醒："+alert, ui.TextRegular)
+			}
 			if current, ok := v.a.state.Occurrence(row.Ref()); ok && len(current.Task.Subtasks) > 0 {
 				done, total := current.SubtaskProgress()
 				ui.Text(fmt.Sprintf("子任务：%d / %d", done, total), ui.TextRegular)
 				ui.SameLine()
 				if ui.Button("勾选子任务…", 112, ui.Plain) {
 					v.subtaskChecklist(row.Ref())
+				}
+				for _, item := range current.Task.Subtasks {
+					imguiTaskDialogSubtask(item.Title, current.SubtaskDone(item))
+				}
+				if current.Task.Repeats() {
+					ui.Wrap("以上为 "+string(current.Day)+" 这一次的勾选状态，其他日期各自独立。", ui.TextMuted)
 				}
 			}
 			ui.Space(4)

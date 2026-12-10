@@ -6,17 +6,19 @@ import (
 	"reflect"
 )
 
-const taskColumns = `id, position, title, notes, category_id, start_day, clock, color_id,
-repeat_unit, repeat_every, repeat_weekdays, repeat_until, reminder_enabled, reminder_lead, status`
+const taskColumns = `id, position, title, notes, category_id, start_day, clock, deadline, deadline_clock, color_id,
+repeat_unit, repeat_every, repeat_weekdays, repeat_until, reminder_enabled, reminder_anchor, reminder_lead, reminder_clock, reminder_delivery, status`
 
 func readSnapshot(tx *sql.Tx) (State, int64, error) {
 	s := DefaultState()
 	var revision int64
 	cfg := &s.Settings
-	err := tx.QueryRow(`SELECT revision, single_click, right_click, double_click, robot_enabled, webhook, secret,
-		keyword, schedule_days, disable_blank_double_click FROM settings WHERE id = 1`).Scan(
-		&revision, &cfg.SingleClick, &cfg.RightClick, &cfg.DoubleClick, &cfg.Robot.Enabled, &cfg.Robot.Webhook,
-		&cfg.Robot.Secret, &cfg.Robot.Keyword, &cfg.ScheduleDays, &cfg.DisableBlankDoubleClick)
+	err := tx.QueryRow(`SELECT revision, single_click, right_click, double_click, blank_click, blank_double_click,
+		robot_enabled, webhook, secret, keyword, schedule_days, dark_mode, font_size, font_style,
+		calendar_lunar, calendar_festival, calendar_workday FROM settings WHERE id = 1`).Scan(
+		&revision, &cfg.SingleClick, &cfg.RightClick, &cfg.DoubleClick, &cfg.BlankClick, &cfg.BlankDoubleClick,
+		&cfg.Robot.Enabled, &cfg.Robot.Webhook, &cfg.Robot.Secret, &cfg.Robot.Keyword, &cfg.ScheduleDays, &cfg.DarkMode,
+		&cfg.FontSize, &cfg.FontStyle, &cfg.CalendarLunar, &cfg.CalendarFestival, &cfg.CalendarWorkday)
 	if err != nil {
 		return State{}, 0, err
 	}
@@ -36,12 +38,13 @@ func readSnapshot(tx *sql.Tx) (State, int64, error) {
 	}); err != nil {
 		return State{}, 0, err
 	}
-	if err = eachRow(tx, `SELECT id, title, notes, COALESCE(category_id, ''), start_day, clock, color_id,
-		repeat_unit, repeat_every, repeat_weekdays, repeat_until, reminder_enabled, reminder_lead, status
+	if err = eachRow(tx, `SELECT id, title, notes, COALESCE(category_id, ''), start_day, clock, deadline, deadline_clock, color_id,
+		repeat_unit, repeat_every, repeat_weekdays, repeat_until, reminder_enabled, reminder_anchor, reminder_lead, reminder_clock, reminder_delivery, status
 		FROM tasks ORDER BY position, id`, func(r *sql.Rows) error {
 		var t Task
-		err := r.Scan(&t.ID, &t.Title, &t.Notes, &t.CategoryID, &t.Start, &t.Clock, &t.ColorID, &t.Repeat.Unit,
-			&t.Repeat.Every, &t.Repeat.Weekdays, &t.Repeat.Until, &t.Reminder.Enabled, &t.Reminder.LeadMinutes, &t.Status)
+		err := r.Scan(&t.ID, &t.Title, &t.Notes, &t.CategoryID, &t.Start, &t.Clock, &t.Deadline, &t.DeadlineClock, &t.ColorID, &t.Repeat.Unit,
+			&t.Repeat.Every, &t.Repeat.Weekdays, &t.Repeat.Until, &t.Reminder.Enabled, &t.Reminder.Anchor, &t.Reminder.LeadMinutes,
+			&t.Reminder.Clock, &t.Reminder.Delivery, &t.Status)
 		s.Tasks = append(s.Tasks, t)
 		return err
 	}); err != nil {
@@ -89,7 +92,37 @@ func readSnapshot(tx *sql.Tx) (State, int64, error) {
 	}); err != nil {
 		return State{}, 0, err
 	}
+	if err = eachRow(tx, `SELECT task_id, anchor_unix, reminder_trigger_unix, reminder_acknowledged,
+		reminder_pushed, strong_acknowledged FROM deadline_receipts`, func(r *sql.Rows) error {
+		var id string
+		var x DeadlineReceipt
+		if err := r.Scan(&id, &x.AnchorUnix, &x.ReminderTriggerUnix, &x.ReminderAck, &x.ReminderPushed, &x.StrongAck); err != nil {
+			return err
+		}
+		t := byID[id]
+		if t == nil {
+			return fmt.Errorf("有截止提醒记录缺少对应的任务")
+		}
+		t.DeadlineReceipt = &x
+		return nil
+	}); err != nil {
+		return State{}, 0, err
+	}
 	if err = readSubtasks(tx, byID); err != nil {
+		return State{}, 0, err
+	}
+	if err = eachRow(tx, `SELECT category_id, width FROM column_widths`, func(r *sql.Rows) error {
+		var id string
+		var width int
+		if err := r.Scan(&id, &width); err != nil {
+			return err
+		}
+		if s.Settings.ColumnWidths == nil {
+			s.Settings.ColumnWidths = make(map[string]int)
+		}
+		s.Settings.ColumnWidths[id] = width
+		return nil
+	}); err != nil {
 		return State{}, 0, err
 	}
 	return s, revision, nil
@@ -133,13 +166,17 @@ func writeSnapshot(tx *sql.Tx, before, after State, revision int64) error {
 	if err := syncOrdered(before.Tasks, after.Tasks, func(t Task) string { return t.ID },
 		func(id string) error { return exec(`DELETE FROM tasks WHERE id = ?`, id) },
 		func(pos int, old, t Task) error {
-			if err := exec(`INSERT INTO tasks (`+taskColumns+`) VALUES (?, ?, ?, ?, NULLIF(?, ''), ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+			if err := exec(`INSERT INTO tasks (`+taskColumns+`) VALUES (?, ?, ?, ?, NULLIF(?, ''), ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
 				ON CONFLICT(id) DO UPDATE SET position = excluded.position, title = excluded.title, notes = excluded.notes,
-				category_id = excluded.category_id, start_day = excluded.start_day, clock = excluded.clock, color_id = excluded.color_id,
+				category_id = excluded.category_id, start_day = excluded.start_day, clock = excluded.clock,
+				deadline = excluded.deadline, deadline_clock = excluded.deadline_clock, color_id = excluded.color_id,
 				repeat_unit = excluded.repeat_unit, repeat_every = excluded.repeat_every, repeat_weekdays = excluded.repeat_weekdays,
-				repeat_until = excluded.repeat_until, reminder_enabled = excluded.reminder_enabled, reminder_lead = excluded.reminder_lead,
-				status = excluded.status`, t.ID, pos, t.Title, t.Notes, t.CategoryID, t.Start, t.Clock, t.ColorID, t.Repeat.Unit,
-				t.Repeat.Every, t.Repeat.Weekdays, t.Repeat.Until, t.Reminder.Enabled, t.Reminder.LeadMinutes, t.Status); err != nil {
+				repeat_until = excluded.repeat_until, reminder_enabled = excluded.reminder_enabled, reminder_anchor = excluded.reminder_anchor,
+				reminder_lead = excluded.reminder_lead, reminder_clock = excluded.reminder_clock,
+				reminder_delivery = excluded.reminder_delivery, status = excluded.status`,
+				t.ID, pos, t.Title, t.Notes, t.CategoryID, t.Start, t.Clock, t.Deadline, t.DeadlineClock, t.ColorID, t.Repeat.Unit,
+				t.Repeat.Every, t.Repeat.Weekdays, t.Repeat.Until, t.Reminder.Enabled, t.Reminder.Anchor, t.Reminder.LeadMinutes,
+				t.Reminder.Clock, t.Reminder.Delivery, t.Status); err != nil {
 				return err
 			}
 			if err := syncDays(old.History, t.History,
@@ -159,19 +196,30 @@ func writeSnapshot(tx *sql.Tx, before, after State, revision int64) error {
 				}); err != nil {
 				return err
 			}
+			if err := writeDeadlineReceipt(exec, t.ID, old.DeadlineReceipt, t.DeadlineReceipt); err != nil {
+				return err
+			}
 			return syncSubtasks(exec, t.ID, old.Subtasks, t.Subtasks)
 		}); err != nil {
 		return err
 	}
+	if err := syncColumnWidths(exec, before.Settings.ColumnWidths, after.Settings.ColumnWidths); err != nil {
+		return err
+	}
 	cfg := after.Settings
-	return exec(`INSERT INTO settings (id, revision, single_click, right_click, double_click, robot_enabled, webhook, secret,
-		keyword, schedule_days, disable_blank_double_click) VALUES (1, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+	return exec(`INSERT INTO settings (id, revision, single_click, right_click, double_click, blank_click, blank_double_click,
+		robot_enabled, webhook, secret, keyword, schedule_days, dark_mode, font_size, font_style,
+		calendar_lunar, calendar_festival, calendar_workday) VALUES (1, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
 		ON CONFLICT(id) DO UPDATE SET revision = excluded.revision, single_click = excluded.single_click,
-		right_click = excluded.right_click, double_click = excluded.double_click, robot_enabled = excluded.robot_enabled,
+		right_click = excluded.right_click, double_click = excluded.double_click, blank_click = excluded.blank_click,
+		blank_double_click = excluded.blank_double_click, robot_enabled = excluded.robot_enabled,
 		webhook = excluded.webhook, secret = excluded.secret, keyword = excluded.keyword, schedule_days = excluded.schedule_days,
-		disable_blank_double_click = excluded.disable_blank_double_click`,
-		revision, cfg.SingleClick, cfg.RightClick, cfg.DoubleClick, cfg.Robot.Enabled, cfg.Robot.Webhook,
-		cfg.Robot.Secret, cfg.Robot.Keyword, cfg.ScheduleDays, cfg.DisableBlankDoubleClick)
+		dark_mode = excluded.dark_mode, font_size = excluded.font_size, font_style = excluded.font_style,
+		calendar_lunar = excluded.calendar_lunar, calendar_festival = excluded.calendar_festival,
+		calendar_workday = excluded.calendar_workday`,
+		revision, cfg.SingleClick, cfg.RightClick, cfg.DoubleClick, cfg.BlankClick, cfg.BlankDoubleClick, cfg.Robot.Enabled,
+		cfg.Robot.Webhook, cfg.Robot.Secret, cfg.Robot.Keyword, cfg.ScheduleDays, cfg.DarkMode, cfg.FontSize, cfg.FontStyle,
+		cfg.CalendarLunar, cfg.CalendarFestival, cfg.CalendarWorkday)
 }
 
 // Persist only changed records, while retaining user-defined order on disk.
@@ -200,6 +248,46 @@ func syncOrdered[T any](before, after []T, key func(T) string, remove func(strin
 		}
 	}
 	return nil
+}
+
+// syncColumnWidths persists only the widths that changed or disappeared. The
+// categories themselves are written separately and must exist first.
+func syncColumnWidths(exec func(string, ...any) error, before, after map[string]int) error {
+	for id := range before {
+		if _, exists := after[id]; !exists {
+			if err := exec(`DELETE FROM column_widths WHERE category_id = ?`, id); err != nil {
+				return err
+			}
+		}
+	}
+	for id, width := range after {
+		if old, exists := before[id]; exists && old == width {
+			continue
+		}
+		if err := exec(`INSERT INTO column_widths (category_id, width) VALUES (?, ?)
+			ON CONFLICT(category_id) DO UPDATE SET width = excluded.width`, id, width); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+func writeDeadlineReceipt(exec func(string, ...any) error, taskID string, before, after *DeadlineReceipt) error {
+	if after == nil {
+		if before != nil {
+			return exec(`DELETE FROM deadline_receipts WHERE task_id = ?`, taskID)
+		}
+		return nil
+	}
+	if before != nil && *before == *after {
+		return nil
+	}
+	return exec(`INSERT INTO deadline_receipts (task_id, anchor_unix, reminder_trigger_unix, reminder_acknowledged,
+		reminder_pushed, strong_acknowledged) VALUES (?, ?, ?, ?, ?, ?)
+		ON CONFLICT(task_id) DO UPDATE SET anchor_unix = excluded.anchor_unix,
+		reminder_trigger_unix = excluded.reminder_trigger_unix, reminder_acknowledged = excluded.reminder_acknowledged,
+		reminder_pushed = excluded.reminder_pushed, strong_acknowledged = excluded.strong_acknowledged`,
+		taskID, after.AnchorUnix, after.ReminderTriggerUnix, after.ReminderAck, after.ReminderPushed, after.StrongAck)
 }
 
 func syncDays[T comparable](before, after map[Day]T, remove func(Day) error, write func(Day, T) error) error {

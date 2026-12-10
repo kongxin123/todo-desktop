@@ -8,15 +8,32 @@ extern "C" {
 typedef struct tc_surface tc_surface;
 typedef struct { float x, y; } tc_vec;
 
-tc_surface* tc_create(uintptr_t window, int dpi, int32_t* error);
+// Paint roles outside the literal 24-bit RGB range. Task colors stay literal.
+enum tc_paint {
+    TC_NO_COLOR = 0x01000000,
+    TC_PANEL, TC_INK, TC_TEXT, TC_MUTED, TC_FAINT,
+    TC_BORDER, TC_LIGHT_BORDER, TC_DIVIDER, TC_FILL,
+    TC_ACCENT, TC_ACCENT_TEXT, TC_ACCENT_SOFT, TC_ACCENT_EDGE, TC_ACCENT_FILL,
+    TC_SUCCESS, TC_SUCCESS_SOFT, TC_SUCCESS_EDGE, TC_DANGER, TC_DANGER_SOFT, TC_DANGER_EDGE,
+    TC_PAINT_END
+};
+
+enum tc_font_style {
+    TC_FONT_SYSTEM, TC_FONT_YAHEI, TC_FONT_YAHEI_BOLD, TC_FONT_DENGXIAN, TC_FONT_SIMSUN, TC_FONT_COUNT
+};
+int tc_font_available(int font);
+tc_surface* tc_create(uintptr_t window, int32_t* error);
 void tc_destroy(tc_surface*);
 intptr_t tc_message(tc_surface*, uint32_t message, uintptr_t w, uintptr_t l);
 // 1 for a new frame, 0 for a hidden/empty window, negative HRESULT on failure.
-int32_t tc_begin_frame(tc_surface*);
+int32_t tc_begin_frame(tc_surface*, int dark, int font, float scale);
 int32_t tc_end_frame(tc_surface*);
 
 void tc_root(void);
 void tc_end_root(void);
+tc_vec tc_mouse_pos(void);
+float tc_mouse_click_slop(void);
+int tc_mouse_down(void);
 int tc_modal(const char* id, tc_vec size);
 void tc_end_modal(void);
 void tc_close_popup(void);
@@ -35,6 +52,8 @@ void tc_pop_id(void);
 void tc_text(const char* text, int kind, int wrap);
 void tc_tip(const char* text);
 int tc_button(const char* label, float width, int kind);
+enum tc_icon { TC_ICON_ADD, TC_ICON_SETTINGS };
+int tc_icon_button(const char* label, int icon);
 void tc_disabled(int disabled);
 void tc_end_disabled(void);
 int tc_combo(const char* id, const char* preview, float width);

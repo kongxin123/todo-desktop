@@ -18,7 +18,7 @@ const (
 	DatabaseName  = "tasks.sqlite3"
 	LegacyName    = "data.json"
 	applicationID = 0x54434c44
-	schemaVersion = 4
+	schemaVersion = 12
 )
 
 //go:embed schema.sql
@@ -32,6 +32,30 @@ var schemaSchedule string
 
 //go:embed schema_blank_double_click.sql
 var schemaBlankDoubleClick string
+
+//go:embed schema_theme.sql
+var schemaTheme string
+
+//go:embed schema_reminder_clock.sql
+var schemaReminderClock string
+
+//go:embed schema_reminder_delivery.sql
+var schemaReminderDelivery string
+
+//go:embed schema_font_preferences.sql
+var schemaFontPreferences string
+
+//go:embed schema_deadline.sql
+var schemaDeadline string
+
+//go:embed schema_blank_actions.sql
+var schemaBlankActions string
+
+//go:embed schema_calendar_marks.sql
+var schemaCalendarMarks string
+
+//go:embed schema_column_widths.sql
+var schemaColumnWidths string
 
 // Store is owned by the desktop UI thread. The in-memory snapshot is published
 // only after the SQLite transaction commits.
@@ -127,6 +151,46 @@ func openSnapshot(db *sql.DB, seed *State, initial func() (State, error)) (*Stor
 				return nil, fmt.Errorf("无法升级列表鼠标设置：%w", err)
 			}
 		}
+		if version < 5 {
+			if _, err = tx.Exec(schemaTheme); err != nil {
+				return nil, fmt.Errorf("无法升级外观设置：%w", err)
+			}
+		}
+		if version < 6 {
+			if _, err = tx.Exec(schemaReminderClock); err != nil {
+				return nil, fmt.Errorf("无法升级任务提醒时间：%w", err)
+			}
+		}
+		if version < 7 {
+			if _, err = tx.Exec(schemaReminderDelivery); err != nil {
+				return nil, fmt.Errorf("无法升级任务通知方式：%w", err)
+			}
+		}
+		if version < 8 {
+			if _, err = tx.Exec(schemaFontPreferences); err != nil {
+				return nil, fmt.Errorf("无法升级字体设置：%w", err)
+			}
+		}
+		if version < 9 {
+			if _, err = tx.Exec(schemaDeadline); err != nil {
+				return nil, fmt.Errorf("无法升级任务截止时间：%w", err)
+			}
+		}
+		if version < 10 {
+			if _, err = tx.Exec(schemaBlankActions); err != nil {
+				return nil, fmt.Errorf("无法升级空白处鼠标动作设置：%w", err)
+			}
+		}
+		if version < 11 {
+			if _, err = tx.Exec(schemaCalendarMarks); err != nil {
+				return nil, fmt.Errorf("无法升级日历显示设置：%w", err)
+			}
+		}
+		if version < 12 {
+			if _, err = tx.Exec(schemaColumnWidths); err != nil {
+				return nil, fmt.Errorf("无法升级清单列宽设置：%w", err)
+			}
+		}
 		s.state, s.revision, err = readSnapshot(tx)
 		if err != nil {
 			return nil, err
@@ -150,7 +214,10 @@ func openSnapshot(db *sql.DB, seed *State, initial func() (State, error)) (*Stor
 			seed = &state
 		}
 		s.state = *seed
-		if _, err = tx.Exec(schemaV1 + "\n" + schemaSubtasks + "\n" + schemaSchedule + "\n" + schemaBlankDoubleClick); err != nil {
+		schema := strings.Join([]string{schemaV1, schemaSubtasks, schemaSchedule, schemaBlankDoubleClick,
+			schemaTheme, schemaReminderClock, schemaReminderDelivery, schemaFontPreferences, schemaDeadline,
+			schemaBlankActions, schemaCalendarMarks, schemaColumnWidths}, "\n")
+		if _, err = tx.Exec(schema); err != nil {
 			return nil, err
 		}
 		if err = writeSnapshot(tx, State{}, s.state, 0); err != nil {
@@ -178,7 +245,11 @@ func importJSON(paths ...string) (State, error) {
 			return State{}, fmt.Errorf("无法读取旧数据：%w", err)
 		}
 		// Older JSON may not include the right-click or schedule display settings.
-		state := State{Settings: Settings{RightClick: EditTask, ScheduleDays: DefaultScheduleDays}}
+		state := State{Settings: Settings{RightClick: EditTask, BlankClick: BlankNewTask,
+			BlankDoubleClick: BlankNewTask, ScheduleDays: DefaultScheduleDays,
+			CalendarLunar: true, CalendarWorkday: true}}
+		// The same defaults apply when the JSON has no settings object at all,
+		// which skips Settings.UnmarshalJSON.
 		if json.Unmarshal(data, &state) != nil {
 			return State{}, fmt.Errorf("旧数据不是有效的 JSON 文件，原文件未改动：%s", path)
 		}

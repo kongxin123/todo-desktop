@@ -19,7 +19,7 @@ func (a *app) taskEditor(original tasks.Task) {
 		}
 	}
 	const width, right = 662, 642
-	d := a.openDialog(title, width, 511, false)
+	d := a.openDialog(title, width, 573, false)
 	if d == nil {
 		return
 	}
@@ -37,6 +37,7 @@ func (a *app) taskEditor(original tasks.Task) {
 		notesID
 		firstWeekID
 	)
+	const deadlineID, deadlineClockID = 327, 328
 	const colorGroupID, colorSwatchID = 319, 320
 	const labelWidth = 96 // Leave space between the label controls and the field frames at x=122.
 	d.label("任务名称", 20, 21, labelWidth, 24)
@@ -107,14 +108,19 @@ func (a *app) taskEditor(original tasks.Task) {
 	d.label("提前", 308, 291, 68, 24)
 	lead := d.edit(leadID, strconv.Itoa(original.Reminder.LeadMinutes), 384, 285, 70, 27, esAutoHScroll, 5)
 	d.label("分钟", 462, 291, 80, 24)
-	d.hint("0 表示到点提醒。请保持应用运行；确认提醒不会把任务标为完成。", 122, 318, right-122, 21)
-	d.label("备注", 20, 353, labelWidth, 24)
-	notes := d.edit(notesID, original.Notes, 122, 348, right-122, 79, wsVScroll|esMultiline|esAutoVScroll|esWantReturn, 8000)
+	d.hint("0 表示到点提醒。请保持应用运行；确认提醒不会把任务标成完成。", 122, 318, right-122, 21)
+	d.label("截止日期", 20, 345, labelWidth, 24)
+	deadline := d.edit(deadlineID, string(original.Deadline), 122, 340, 161, 27, esAutoHScroll, 10)
+	d.label("截止时间", 308, 345, 72, 24)
+	deadlineClock := d.edit(deadlineClockID, original.DeadlineClock, 384, 340, 168, 27, esAutoHScroll, 5)
+	d.hint("截止时间可留空，表示截止当天结束；留空时截止提醒按当天 09:00 计算。", 122, 373, right-122, 21)
+	d.label("备注", 20, 405, labelWidth, 24)
+	notes := d.edit(notesID, original.Notes, 122, 400, right-122, 79, wsVScroll|esMultiline|esAutoVScroll|esWantReturn, 8000)
 	if original.Repeats() && original.ID != "" {
-		d.hint("此处编辑整个系列；只修改当天的状态，请用主窗口的「设置状态…」。", 20, 437, right-20, 22)
+		d.hint("此处编辑整个系列；只修改当天的状态，请用主窗口的「设置状态…」。", 20, 486, right-20, 22)
 	}
-	d.button(idCancel, "取消", right-202, 463, 94)
-	d.button(idOK, "保存", right-96, 463, 96)
+	d.button(idCancel, "取消", right-202, 517, 94)
+	d.button(idOK, "保存", right-96, 517, 96)
 
 	updateFields := func() {
 		i := max(0, choice(repeat))
@@ -171,6 +177,20 @@ func (a *app) taskEditor(original tasks.Task) {
 				return
 			}
 			draft.Reminder.LeadMinutes = leadMinutes
+		}
+		draft.Deadline = tasks.Day(strings.TrimSpace(text(deadline)))
+		draft.DeadlineClock = strings.TrimSpace(text(deadlineClock))
+		if draft.Repeats() {
+			draft.Deadline, draft.DeadlineClock = "", ""
+		}
+		// Keep an existing deadline-anchored reminder when its deadline survives;
+		// this fallback editor has no trigger-mode selector.
+		if original.Reminder.Anchor == tasks.ReminderAnchorDeadline && draft.Reminder.Enabled &&
+			draft.Deadline == original.Deadline && draft.Deadline != "" {
+			draft.Reminder.Anchor = tasks.ReminderAnchorDeadline
+			if draft.Reminder.LeadMinutes == 0 {
+				draft.Reminder.LeadMinutes = original.Reminder.LeadMinutes
+			}
 		}
 		if len(original.History) > 0 && (original.Repeat != draft.Repeat || original.Start != draft.Start) &&
 			!a.confirm(d.h, "修改周期系列", "不再匹配新规则的日期将移除原有状态记录。确定保存吗？") {

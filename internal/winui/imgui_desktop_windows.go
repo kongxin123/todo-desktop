@@ -14,7 +14,6 @@ const (
 	wmShowWindow      = 0x0018
 	wmEnterSizeMove   = 0x0231
 	wmExitSizeMove    = 0x0232
-	frameChanged      = 0x0037 // FRAMECHANGED | NOACTIVATE | NOZORDER | NOMOVE | NOSIZE
 	firstClickTimerID = 100
 )
 
@@ -43,14 +42,26 @@ type imguiView struct {
 	clickSeq     uintptr
 	clickAction  func()
 	clickRef     tasks.Ref
+	clickAt      ui.Vec    // cursor position of the pending click's release
 	doubleRef    tasks.Ref // second press of a double-click, not yet released
 	blankClick   string    // column with a pending blank-area single click
 	blankDouble  string    // same column required on the second release
 	dragTask     tasks.Ref
 	dragCategory string
+	// columnResize holds the category whose width is being dragged, the press
+	// position and its starting width. The width is committed on release.
+	columnResize *imguiColumnResize
 
 	testModal  uint64
 	testResult string
+}
+
+// imguiColumnResize is one in-progress width drag of a checklist column.
+type imguiColumnResize struct {
+	category string
+	startX   float32 // pointer position when the drag began
+	width    int     // width at the start of the drag
+	current  int     // width under the pointer now
 }
 
 type imguiModal struct {
@@ -77,9 +88,15 @@ func (v *imguiView) setup() error {
 	return v.main.init(v, v.a.h, true, v.drawDesktop)
 }
 
+func (a *app) imguiScale() float32 {
+	return float32(a.dpi*a.state.Settings.EffectiveFontSize()) / (96 * tasks.DefaultFontSize)
+}
+
+func (a *app) imguiPx(n int) int { return int(float32(n)*a.imguiScale() + .5) }
+
 func (w *imguiWindow) init(v *imguiView, h hwnd, main bool, draw func()) error {
 	w.h, w.view, w.draw = h, v, draw
-	w.chrome = windowChrome{a: v.a, h: h, resizable: main}
+	w.chrome = windowChrome{a: v.a, h: h, resizable: main, captionPx: v.a.imguiPx}
 	if main {
 		x, _, _ := pMetrics.Call(32) // SM_CXSIZEFRAME
 		y, _, _ := pMetrics.Call(33) // SM_CYSIZEFRAME
@@ -88,7 +105,7 @@ func (w *imguiWindow) init(v *imguiView, h hwnd, main bool, draw func()) error {
 		w.chrome.captionTargets = 3
 	}
 	var err error
-	if w.surface, err = ui.New(uintptr(h), v.a.dpi); err != nil {
+	if w.surface, err = ui.New(uintptr(h)); err != nil {
 		return err
 	}
 	if main {
@@ -96,10 +113,7 @@ func (w *imguiWindow) init(v *imguiView, h hwnd, main bool, draw func()) error {
 	} else {
 		windowProcs[h] = w.message
 	}
-	if ok, _, err := pSetWindowPos.Call(uintptr(h), 0, 0, 0, 0, 0, frameChanged); ok == 0 {
-		return err
-	}
-	return nil
+	return w.chrome.setupFrame()
 }
 
 func (w *imguiWindow) dispose() {
@@ -138,7 +152,12 @@ func (w *imguiWindow) paint() {
 		return
 	}
 	w.painting = true
-	err := w.surface.Render(func() {
+	settings := w.view.a.state.Settings
+	appearance := ui.Appearance{
+		Dark: settings.DarkMode, Font: imguiFontChoices[imguiFontIndex(settings.FontStyle)].font,
+		Scale: w.view.a.imguiScale(),
+	}
+	err := w.surface.Render(appearance, func() {
 		ui.Root()
 		w.draw()
 		ui.EndRoot()
@@ -177,6 +196,9 @@ func (w *imguiWindow) message(m uint32, wp, lp uintptr) (uintptr, bool) {
 			return 0, true
 		}
 	case wmSize, wmSetFocus, wmKillFocus, wmEnterSizeMove, wmExitSizeMove:
+		if m == wmSize {
+			w.chrome.updateCornerClip()
+		}
 		w.scheduleFrames()
 	case wmShowWindow:
 		// During WM_SHOWWINDOW the visible flag may not have changed yet.
@@ -223,7 +245,8 @@ func (v *imguiView) message(m uint32, w, l uintptr) (uintptr, bool) {
 		if l != 0 {
 			info := readNative[minMaxInfo](l)
 			area := workArea(a.h)
-			info.MinTrack.X, info.MinTrack.Y = int32(min(a.px(930), area.width())), int32(min(a.px(565), area.height()))
+			info.MinTrack.X = int32(min(a.imguiPx(930), area.width()))
+			info.MinTrack.Y = int32(min(a.imguiPx(565), area.height()))
 			writeNative(l, &info)
 		}
 		return 0, true
@@ -270,6 +293,7 @@ func (v *imguiView) message(m uint32, w, l uintptr) (uintptr, bool) {
 func (v *imguiView) onFrame(action func()) { v.after = append(v.after, action) }
 
 func (v *imguiView) drawDesktop() {
+	v.clickMovedPastSlop()
 	if count := ui.LeftPressCount(); count != 0 {
 		v.blankDouble = ""
 		if column := v.blankClick; column != "" {
@@ -289,7 +313,7 @@ func (v *imguiView) drawDesktop() {
 	v.drawTitle(bounds.X)
 	p := ui.Vec{X: epPagePadding, Y: epChromeHeight}
 	width, height := max(1, bounds.X-2*p.X), max(1, bounds.Y-p.Y-36)
-	sideWidth, gap := min(116, width/3), min(20, width/8)
+	const sideWidth, gap = 40, 16
 	ui.Place(p)
 	if ui.Child("app-sidebar", ui.Vec{X: sideWidth, Y: height}, ui.ChildNoScroll) {
 		v.drawSidebar()
@@ -297,15 +321,15 @@ func (v *imguiView) drawDesktop() {
 	ui.EndChild()
 
 	divider := p.X + sideWidth + gap/2
-	ui.Rule(ui.Vec{X: divider, Y: p.Y}, ui.Vec{X: divider, Y: p.Y + height}, epBorderLighter)
+	ui.Rule(ui.Vec{X: divider, Y: p.Y}, ui.Vec{X: divider, Y: p.Y + height}, ui.Divider)
 	ui.Place(ui.Vec{X: p.X + sideWidth + gap, Y: p.Y})
 	if ui.Child("app-body", ui.Vec{X: max(1, width-sideWidth-gap), Y: height}, ui.ChildNoScroll) {
 		v.drawMain()
 	}
 	ui.EndChild()
 	line := bounds.Y - 32
-	ui.Rule(ui.Vec{X: 20, Y: line}, ui.Vec{X: bounds.X - 20, Y: line}, epBorderLighter)
-	ui.TextAt(ui.Vec{X: 20, Y: line}, ui.Vec{X: bounds.X - 20, Y: bounds.Y}, v.footer, epTextSecondary, 12, 0)
+	ui.Rule(ui.Vec{X: 20, Y: line}, ui.Vec{X: bounds.X - 20, Y: line}, ui.Divider)
+	ui.TextAt(ui.Vec{X: 20, Y: line}, ui.Vec{X: bounds.X - 20, Y: bounds.Y}, v.footer, ui.MutedInk, 12, 0)
 	v.drawModal()
 }
 
@@ -313,7 +337,7 @@ func (v *imguiView) drawTitle(width float32) {
 	const size = epChromeButton
 	h := v.a.h
 	maximized := v.main.chrome.maximized()
-	ui.TextAt(ui.Vec{X: epChromePadding}, ui.Vec{X: width - 3*size, Y: epChromeHeight}, "任务日程", epTextPrimary, epTitleSize, 0)
+	ui.TextAt(ui.Vec{X: epChromePadding}, ui.Vec{X: width - 3*size, Y: epChromeHeight}, "任务日程", ui.Ink, epTitleSize, 0)
 	labels := [3]string{"关闭到托盘", "最大化", "最小化"}
 	if maximized {
 		labels[1] = "还原"
@@ -323,13 +347,13 @@ func (v *imguiView) drawTitle(width float32) {
 		ui.Place(p)
 		hit := ui.Hit(label, ui.Vec{X: size, Y: size})
 		if hit.Hovered || hit.Active {
-			color := uint32(epPrimaryLight9)
+			color := ui.AccentSoft
 			if hit.Active {
-				color = epPrimaryLight8
+				color = ui.AccentEdge
 			}
 			ui.Box(p, ui.Vec{X: p.X + size, Y: size}, color, ui.NoColor, epRadius)
 		}
-		drawCaptionIcon(ui.Vec{X: p.X + size/2, Y: size / 2}, i, maximized, hit.Hovered || hit.Focused)
+		drawCaptionIcon(ui.Vec{X: p.X + size/2, Y: size / 2}, i, maximized, hit.Hovered || (hit.Focused && hit.NavVisible))
 		ui.Tip(label)
 		if !hit.Pressed {
 			continue
@@ -354,9 +378,9 @@ func (v *imguiView) drawTitle(width float32) {
 
 // Element Plus Close, Minus and FullScreen icon paths, at a 16px scale.
 func drawCaptionIcon(at ui.Vec, icon int, maximized, hot bool) {
-	rgb := uint32(epTextSecondary)
+	rgb := ui.MutedInk
 	if hot {
-		rgb = epPrimary
+		rgb = ui.Accent
 	}
 	stroke := func(x, y, endX, endY float32) {
 		ui.Rule(ui.Vec{X: at.X + x, Y: at.Y + y}, ui.Vec{X: at.X + endX, Y: at.Y + endY}, rgb)
@@ -411,10 +435,10 @@ func (v *imguiView) drawModal() {
 	}
 	ui.PushID(strconv.FormatUint(m.id, 10))
 	p, width := ui.Cursor(), ui.Available().X
-	ui.TextAt(p, ui.Vec{X: p.X + width - 34, Y: p.Y + 32}, m.title, epTextPrimary, 18, 0)
+	ui.TextAt(p, ui.Vec{X: p.X + width - 34, Y: p.Y + 32}, m.title, ui.Ink, 18, 0)
 	ui.Place(ui.Vec{X: p.X + width - 28, Y: p.Y})
 	close := ui.Hit("关闭对话框", ui.Vec{X: 28, Y: 28})
-	drawCaptionIcon(ui.Vec{X: p.X + width - 14, Y: p.Y + 14}, frameClose, false, close.Hovered || close.Focused)
+	drawCaptionIcon(ui.Vec{X: p.X + width - 14, Y: p.Y + 14}, frameClose, false, close.Hovered || (close.Focused && close.NavVisible))
 	ui.Tip("关闭")
 	if close.Pressed || ui.KeyPressed(ui.Escape) {
 		v.close()
@@ -498,6 +522,16 @@ func (v *imguiView) changeStatus(row tasks.Occurrence, status tasks.Status) bool
 	return true
 }
 
+// singleClickDelay bounds how long a single-click action waits for a possible
+// second click. Waiting the full system interval (500 ms by default) made
+// every click feel sluggish, so actions fire sooner: a following double-click
+// still runs only the double action, because the second press cancels the
+// pending timer. 400 ms stays long enough for an ordinary double-click.
+func singleClickDelay() uintptr {
+	interval, _, _ := pDoubleClickTime.Call()
+	return min(interval, 400)
+}
+
 func (v *imguiView) queueClick(ref tasks.Ref) {
 	if v.queueSingleClick(func() { v.perform(ref, v.a.state.Settings.SingleClick) }) {
 		v.clickRef = ref
@@ -507,14 +541,30 @@ func (v *imguiView) queueClick(ref tasks.Ref) {
 func (v *imguiView) queueSingleClick(action func()) bool {
 	v.cancelClick()
 	v.clickSeq++
-	interval, _, _ := pDoubleClickTime.Call()
-	v.clickID, _, _ = pSetTimer.Call(uintptr(v.a.h), v.clickSeq, interval+25, 0)
+	v.clickID, _, _ = pSetTimer.Call(uintptr(v.a.h), v.clickSeq, singleClickDelay(), 0)
 	if v.clickID == 0 {
 		action()
 		return false
 	}
-	v.clickAction = action
+	v.clickAction, v.clickAt = action, ui.MousePos()
 	return true
+}
+
+// clickMovedPastSlop fires a pending single click as soon as the pointer
+// leaves the double-click range: no second click can land on the item any
+// more, so waiting out the timer would only add latency.
+func (v *imguiView) clickMovedPastSlop() {
+	if v.clickID == 0 || v.clickAction == nil {
+		return
+	}
+	pos, slop := ui.MousePos(), ui.MouseClickSlop()
+	dx, dy := pos.X-v.clickAt.X, pos.Y-v.clickAt.Y
+	if dx*dx+dy*dy <= slop*slop {
+		return
+	}
+	action := v.clickAction
+	v.cancelClick()
+	action()
 }
 
 func (v *imguiView) cancelClick() {
@@ -563,8 +613,9 @@ func (v *imguiView) showReminder(item tasks.Reminder) {
 	if visible(a.h) && !minimized(a.h) {
 		owner = a.h
 	}
-	const title = "任务日程 · 强制提醒"
-	x, y, width, height := center(owner, a.px(508), a.px(240))
+	title := reminderTitle(item)
+	area := workArea(owner)
+	x, y, width, height := center(owner, min(a.imguiPx(508), area.width()), min(a.imguiPx(240), area.height()))
 	h, err := createWindow(wsExTopMost, wsPopup|wsCaption, reminderWindowClass, title, x, y, width, height, owner, 0)
 	if err != nil {
 		v.notice("无法打开强制提醒窗口，将重试")
@@ -575,13 +626,17 @@ func (v *imguiView) showReminder(item tasks.Reminder) {
 	var failed string
 	if err := window.init(v, h, false, func() {
 		bounds := ui.Available()
-		ui.Box(ui.Vec{}, bounds, epWhite, epBorderLight, 0)
-		ui.TextAt(ui.Vec{X: 16}, ui.Vec{X: bounds.X - 16, Y: epChromeHeight}, title, epTextPrimary, 18, 0)
+		ui.Box(ui.Vec{}, bounds, ui.Panel, ui.LightBorder, 0)
+		ui.TextAt(ui.Vec{X: 16}, ui.Vec{X: bounds.X - 16, Y: epChromeHeight}, title, ui.Ink, 18, 0)
 		ui.Place(ui.Vec{X: 20, Y: 58})
 		if ui.Child("reminder-body", ui.Vec{X: bounds.X - 40, Y: bounds.Y - 114}, 0) {
 			ui.Wrap(item.Title, ui.TextTitle)
-			ui.Text("任务时间："+item.Due.Format("2006-01-02 15:04"), ui.TextRegular)
-			ui.Wrap("确认仅记录已读，不会改变任务状态。", ui.TextMuted)
+			ui.Text(reminderTimesText(item), ui.TextRegular)
+			hint := "确认仅记录已读，不会改变任务状态。"
+			if item.Key.Kind == tasks.DeadlineStrong {
+				hint = reminderHint(item)
+			}
+			ui.Wrap(hint, ui.TextMuted)
 			if failed != "" {
 				ui.Wrap(failed, ui.TextDanger)
 			}

@@ -88,7 +88,7 @@ func (a *app) addTray() bool {
 	}
 	data := a.trayData()
 	data.Flags, data.Callback = nifMessage|nifIcon|nifTip|nifShowTip, wmTrayIcon
-	data.Icon, _, _ = pLoadIcon.Call(0, 32512) // shared system IDI_APPLICATION
+	data.Icon = loadAppIcon()
 	if data.Icon == 0 {
 		return false
 	}

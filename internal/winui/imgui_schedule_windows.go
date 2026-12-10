@@ -24,7 +24,12 @@ type imguiBoardSchedule struct {
 	rows []tasks.Occurrence
 }
 
-func isTimedRecurring(t tasks.Task) bool { return t.Repeats() && t.Clock != "" }
+// A recurring task belongs on the schedule when it has a task time or a
+// fixed reminder time; the reminder time is the column's time otherwise.
+func isTimedRecurring(t tasks.Task) bool {
+	clock, _ := t.ScheduleClock()
+	return t.Repeats() && clock != ""
+}
 
 func (v *imguiView) boardSchedule() *imguiBoardSchedule {
 	key := imguiBoardKey{v.scheduleStart, v.filter, v.revision}
@@ -48,8 +53,12 @@ func (v *imguiView) boardSchedule() *imguiBoardSchedule {
 		})
 		// The month projects open tasks first. In the schedule, marking a
 		// task done should not move it out of its chronological position.
+		clock := func(t tasks.Task) string {
+			value, _ := t.ScheduleClock()
+			return value
+		}
 		slices.SortFunc(col.rows, func(a, b tasks.Occurrence) int {
-			return cmp.Or(strings.Compare(a.Task.Clock, b.Task.Clock),
+			return cmp.Or(strings.Compare(clock(a.Task), clock(b.Task)),
 				strings.Compare(a.Task.Title, b.Task.Title), strings.Compare(a.Task.ID, b.Task.ID))
 		})
 		s.rows = append(s.rows, col.rows...)
@@ -119,9 +128,9 @@ func (v *imguiView) drawBoardSchedule(r imguiBoardRect) int {
 		}
 		ui.Tip(button.tip)
 		ui.EndDisabled()
-		ink := uint32(epPrimaryDark2)
+		ink := ui.AccentText
 		if button.first == "" {
-			ink = epTextPlaceholder
+			ink = ui.FaintInk
 		}
 		x, centerY := button.x+arrowWidth/2, y+epControlHeight/2
 		tip := imguiBoardPoint(x+3*button.direction, centerY)
@@ -164,7 +173,7 @@ func (v *imguiView) drawScheduleGrid(grid imguiBoardRect, columns []imguiSchedul
 			x := start.X + offset
 			v.drawScheduleHeader(imguiBoardRect{x, start.Y, width, scheduleHeaderHeight}, col.day)
 			list := imguiBoardRect{x, start.Y + scheduleHeaderHeight, width, height - scheduleHeaderHeight}
-			v.drawBoardTaskList(list, "schedule/"+string(col.day), col.rows, 0, false, nil)
+			v.drawBoardTaskList(list, "schedule/"+string(col.day), col.rows, 0, false, nil, nil)
 		}
 	}
 	ui.EndChild()
@@ -179,35 +188,41 @@ func (v *imguiView) drawScheduleHeader(r imguiBoardRect, day tasks.Day) {
 	}
 	switch {
 	case v.a.day == day:
-		r.box(epPrimaryLight9, ui.NoColor, epRadius)
+		r.box(ui.AccentSoft, ui.NoColor, epRadius)
 	case hit.Hovered:
-		r.box(epFillLight, ui.NoColor, epRadius)
+		r.box(ui.HoverFill, ui.NoColor, epRadius)
 	}
-	ink := uint32(epTextPrimary)
+	ink := ui.Ink
 	if day == v.a.today {
-		ink = epPrimaryDark2
+		ink = ui.AccentText
 	}
 	label := "星期" + weekLabels[tasks.WeekdayIndex(day.CalendarTime())]
 	imguiBoardRect{r.x, r.y + 2, r.w, 22}.text(label, ink, epFontSize, .5)
-	imguiBoardRect{r.x, r.y + 23, r.w, 18}.text(string(day), epTextRegular, epSmallFontSize, .5)
-	r.bottomRule(epBorderLight)
-	if hit.Focused {
-		r.inset(2, 2).box(ui.NoColor, epPrimary, epRadius)
+	imguiBoardRect{r.x, r.y + 23, r.w, 18}.text(string(day), ui.TextColor, epSmallFontSize, .5)
+	r.bottomRule(ui.LightBorder)
+	if hit.Focused && hit.NavVisible {
+		r.inset(2, 2).box(ui.NoColor, ui.Accent, epRadius)
 	}
 	ui.Tip("选择日期 " + string(day))
 }
 
 func imguiBoardScheduleRow(r imguiBoardRect, row tasks.Occurrence, rgb, bg uint32) {
-	const titleStart, clockWidth, pad = 20, 36, 4
+	const titleStart, pad = 20, 4
+	clock, fromReminder := row.Task.ScheduleClock()
+	label, clockWidth := clock, float32(36)
+	if fromReminder {
+		// Keep the fixed reminder time visible even when the task has no time.
+		label, clockWidth = "提醒 "+clock, 62
+	}
 	if r.w < 106 {
 		// Keep the title and time readable when many days fit side by side.
 		half := r.h / 2
 		ink := imguiBoardTaskMarker(r.x+pad, r.y+(half-10)/2, row.Status, rgb, bg)
-		imguiBoardRect{r.x + titleStart, r.y, r.w - titleStart - pad, half}.text(row.Task.Clock, ink, epSmallFontSize, 0)
+		imguiBoardRect{r.x + titleStart, r.y, r.w - titleStart - pad, half}.text(label, ink, epSmallFontSize, 0)
 		imguiBoardRect{r.x + pad, r.y + half, r.w - 2*pad, half}.text(row.Task.Title, ink, epSmallFontSize, 0)
 		return
 	}
 	ink := imguiBoardTaskMarker(r.x+4, r.y+(r.h-10)/2, row.Status, rgb, bg)
 	imguiBoardRect{r.x + titleStart, r.y, r.w - titleStart - clockWidth - 2*pad, r.h}.text(row.Task.Title, ink, epFontSize, 0)
-	imguiBoardRect{r.x + r.w - clockWidth - pad, r.y, clockWidth, r.h}.text(row.Task.Clock, ink, epSmallFontSize, 1)
+	imguiBoardRect{r.x + r.w - clockWidth - pad, r.y, clockWidth, r.h}.text(label, ink, epSmallFontSize, 1)
 }

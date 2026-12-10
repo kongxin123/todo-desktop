@@ -36,7 +36,7 @@ func (a *app) tick(now time.Time) {
 		a.refresh(tasks.Ref{})
 	}
 	a.pollRobot(now)
-	due := a.state.DueReminders(now)
+	due := a.state.DueNotifications(now)
 	if item := a.reminders.nextPush(now, due); item != nil {
 		a.push(*item)
 	}
@@ -81,13 +81,13 @@ func (r *reminderLoop) nextPush(now time.Time, due []tasks.Reminder) *tasks.Remi
 
 func (a *app) showReminder(item tasks.Reminder) {
 	a.cancelClick()
-	d := a.openDialog("任务日程 · 强制提醒", 508, 231, true)
+	d := a.openDialog(reminderTitle(item), 508, 231, true)
 	if d == nil {
 		return
 	}
-	d.label(item.Title, 24, 19, 460, 81)
-	d.label("任务时间："+item.Due.Format("2006-01-02 15:04"), 24, 107, 460, 24)
-	d.hint("请确认你已看到提醒。确认不会改变任务状态。", 24, 143, 460, 24)
+	d.label(item.Title, 24, 19, 460, 74)
+	d.label(reminderTimesText(item), 24, 98, 460, 44)
+	d.hint(reminderHint(item), 24, 143, 460, 24)
 	ok := d.button(idOK, "确认提醒", 368, 183, 116)
 	d.onCommand = func(id, code int) {
 		if id != idOK || code != 0 {
@@ -105,13 +105,73 @@ func (a *app) showReminder(item tasks.Reminder) {
 	pMessageBeep.Call(mbWarning)
 }
 
+const reminderTimeLayout = "2006-01-02 15:04"
+
+func reminderLabel(row tasks.Occurrence) string {
+	if at := row.ReminderAt(time.Local); !at.IsZero() {
+		return at.Format(reminderTimeLayout)
+	}
+	return "未开启"
+}
+
+// deadlineAlertText describes the automatic deadline-day alert for viewers.
+func deadlineAlertText(t tasks.Task) string {
+	if t.Deadline == "" {
+		return ""
+	}
+	return t.StrongReminderAt(time.Local).Format(reminderTimeLayout) + "（截止当天）"
+}
+
+func reminderTimesText(item tasks.Reminder) string {
+	if !item.Deadline.IsZero() {
+		deadline := item.Deadline.Format(reminderTimeLayout)
+		if item.DeadlineDateOnly {
+			deadline = item.Deadline.Format("2006-01-02") + "（当天结束）"
+		}
+		text := "截止时间：" + deadline
+		if !item.Due.IsZero() {
+			text += "\n任务时间：" + item.Due.Format(reminderTimeLayout)
+		}
+		if item.Key.Kind == tasks.DeadlineReminder {
+			text = "提醒时间：" + item.Trigger.Format(reminderTimeLayout) + "\n" + text
+		}
+		return text
+	}
+	text := "提醒时间：" + item.Trigger.Format(reminderTimeLayout)
+	if !item.Due.IsZero() && !item.Due.Equal(item.Trigger) {
+		text += "\n任务时间：" + item.Due.Format(reminderTimeLayout)
+	}
+	return text
+}
+
+// reminderTitle labels the popup by what it is asking the user to notice.
+func reminderTitle(item tasks.Reminder) string {
+	if item.Key.Kind == tasks.DeadlineStrong {
+		return "任务日程 · 截止提醒"
+	}
+	return "任务日程 · 强制提醒"
+}
+
+func reminderHint(item tasks.Reminder) string {
+	if item.Key.Kind != tasks.DeadlineStrong {
+		return "请确认你已看到提醒。确认不会改变任务状态。"
+	}
+	if today := tasks.DayOf(time.Now()); today > item.Key.Day {
+		return "任务已超过截止日期。确认后不再重复提醒，任务状态不变。"
+	}
+	return "今天是任务截止日期。确认后不再重复提醒，任务状态不变。"
+}
+
 func (a *app) push(item tasks.Reminder) {
 	r := &a.reminders
 	cfg := a.state.Settings.Robot
 	ctx, cancel := context.WithCancel(a.ctx)
 	ch := make(chan pushResult, 1)
 	r.pushing, r.cancelPush = ch, cancel
-	body := "任务提醒\n" + item.Title + "\n任务时间：" + item.Due.Format("2006-01-02 15:04")
+	body := "任务提醒\n" + item.Title + "\n" + reminderTimesText(item)
+	if item.Key.Kind == tasks.DeadlineStrong {
+		body = "任务截止提醒\n" + item.Title + "\n" + reminderTimesText(item)
+	}
 	go func() { ch <- pushResult{item.Key, cfg, a.sendRobot(ctx, cfg, body)} }()
 }
 

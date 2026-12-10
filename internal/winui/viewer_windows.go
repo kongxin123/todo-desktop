@@ -1,8 +1,8 @@
 package winui
 
 import (
-	"fmt"
 	"strings"
+	"time"
 
 	"todo-desktop/internal/tasks"
 )
@@ -31,11 +31,33 @@ func (a *app) taskViewer(row tasks.Occurrence) {
 			series = "起始日期：" + string(t.Start) + "    结束日期：" + string(t.Repeat.Until) + "（含当天）"
 		}
 	}
-	reminderY := 227
-	if series != "" {
-		reminderY += 24
+	deadline := ""
+	if t.Deadline != "" {
+		deadline = string(t.Deadline)
+		if t.DeadlineClock != "" {
+			deadline += "  " + t.DeadlineClock
+		}
+		if t.Overdue(time.Now()) {
+			deadline += "（已逾期）"
+		}
 	}
-	notesY := reminderY + 34
+	alert := deadlineAlertText(t)
+	y := 216
+	if series != "" {
+		y += 24
+	}
+	deadlineY, reminderY, alertY := 0, y, 0
+	if deadline != "" {
+		deadlineY = y
+		y += 24
+	}
+	reminderY = y
+	y += 24
+	if alert != "" {
+		alertY = y
+		y += 24
+	}
+	notesY := y + 10
 	buttonY := notesY + 126
 	const width, valueX, right = 620, 112, 600
 	d := a.openDialog("任务详情", width, buttonY+52, false)
@@ -68,14 +90,13 @@ func (a *app) taskViewer(row tasks.Occurrence) {
 	if series != "" {
 		d.hint(series, valueX, 216, right-valueX, 22)
 	}
-	reminder := "未开启"
-	if t.Reminder.Enabled {
-		reminder = "到点提醒"
-		if t.Reminder.LeadMinutes > 0 {
-			reminder = fmt.Sprintf("提前 %d 分钟", t.Reminder.LeadMinutes)
-		}
+	if deadline != "" {
+		field("截止时间", deadline, deadlineY)
 	}
-	field("强制提醒", reminder, reminderY)
+	field("提醒时间", reminderLabel(row), reminderY)
+	if alert != "" {
+		field("截止提醒", alert, alertY)
+	}
 	label("备注", notesY+5)
 	// The native multiline edit displays Windows line breaks and permits
 	// selection and copy without allowing changes to the notes.

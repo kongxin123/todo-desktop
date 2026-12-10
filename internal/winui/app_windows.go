@@ -112,7 +112,7 @@ func Run(options LaunchOptions) error {
 	a := &app{store: store, state: store.Snapshot(), dpi: dpiForSystem(),
 		day: today, today: today, ctx: ctx, startup: startup, sendRobot: dingtalk.Send}
 	area := workArea(0)
-	x, y, w, h := center(0, min(area.width()-a.px(24), a.px(1180)), min(area.height()-a.px(50), a.px(760)))
+	x, y, w, h := center(0, min(area.width()-a.px(24), a.imguiPx(1180)), min(area.height()-a.px(50), a.imguiPx(760)))
 	a.h, err = createWindow(0, wsOverlapped, windowClass, "任务日程", x, y, w, h, 0, 0)
 	if err != nil {
 		return fmt.Errorf("无法打开应用窗口：%w", err)

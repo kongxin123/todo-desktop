@@ -3,6 +3,7 @@ module todo-desktop
 go 1.26.0
 
 require (
+	github.com/6tail/lunar-go v1.4.7
 	golang.org/x/sys v0.49.0
 	modernc.org/sqlite v1.64.0
 )

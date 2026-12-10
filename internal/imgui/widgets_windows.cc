@@ -7,22 +7,79 @@
 #include <cstring>
 #include <string>
 
-// Element Plus 2.11.8 Theme Chalk (light), not ImGui's default palette.
-constexpr uint32_t white = 0xffffff, primary = 0x409eff, primary3 = 0x79bbff,
-    primary7 = 0xc6e2ff, primary9 = 0xecf5ff, primaryDark = 0x337ecc,
-    ink = 0x303133, regular = 0x606266, muted = 0x909399,
-    border = 0xdcdfe6, divider = 0xebeef5, fill = 0xf5f7fa,
-    danger = 0xf56c6c, danger3 = 0xf89898, dangerDark = 0xc45656, none = 0x01000000;
+constexpr uint32_t white = 0xffffff;
+constexpr ImVec4 transparent(0, 0, 0, 0);
 
-static ImU32 color(uint32_t rgb) { return IM_COL32((rgb >> 16) & 255, (rgb >> 8) & 255, rgb & 255, 255); }
+struct tc_palette {
+    uint32_t paint[TC_PAINT_END - TC_PANEL];
+    uint32_t canvas, field, pressed;
+    uint32_t accent_hover, accent_pressed;
+    uint32_t danger_fill, danger_hover, danger_pressed;
+    uint32_t scrollbar, scrollbar_hover;
+};
+
+// The light values retain Element Plus 2.11.8 Theme Chalk. Paint entries
+// follow tc_paint: panel/text, borders/fill, accent, success, danger.
+static constexpr tc_palette light{
+    {0xffffff, 0x303133, 0x606266, 0x909399, 0xa8abb2,
+     0xdcdfe6, 0xe4e7ed, 0xebeef5, 0xf5f7fa,
+     0x409eff, 0x337ecc, 0xecf5ff, 0xd9ecff, 0x409eff,
+     0x67c23a, 0xf0f9eb, 0xe1f3d8, 0xf56c6c, 0xfef0f0, 0xfde2e2},
+    0xffffff, 0xffffff, 0xc6e2ff, 0x79bbff, 0x337ecc,
+    0xf56c6c, 0xf89898, 0xc45656, 0xd3d5d9, 0xb1b3b8
+};
+static constexpr tc_palette night{
+    {0x191c23, 0xedf0f6, 0xcbd2df, 0xa1acbe, 0x8d97aa,
+     0x454d5d, 0x353c49, 0x303641, 0x252a34,
+     0x80b2ff, 0xa1c6ff, 0x202d43, 0x3a5278, 0x2b60ae,
+     0x91d6a0, 0x22372d, 0x365744, 0xffa4af, 0x3e2a32, 0x613945},
+    0x101216, 0x14171d, 0x31496b, 0x2f67b4, 0x204d8e,
+    0xa0374b, 0xb14659, 0x782937, 0x4a5364, 0x667185
+};
+
+static const tc_palette& palette() { return *static_cast<const tc_palette*>(ImGui::GetIO().UserData); }
+static ImU32 color(uint32_t rgb) {
+    if (rgb >= TC_PANEL && rgb < TC_PAINT_END) rgb = palette().paint[rgb - TC_PANEL];
+    return IM_COL32((rgb >> 16) & 255, (rgb >> 8) & 255, rgb & 255, 255);
+}
 static ImVec4 rgba(uint32_t rgb) { return ImGui::ColorConvertU32ToFloat4(color(rgb)); }
 static float scale() { return ImGui::GetStyle().FontScaleDpi; }
 static ImVec2 vec(tc_vec p) { const float s = scale(); return {p.x*s, p.y*s}; }
 static tc_vec logical(ImVec2 p) { const float s = scale(); return {p.x/s, p.y/s}; }
 
-void tc_theme(float s) {
-    ImGui::StyleColorsLight();
+void tc_theme(bool dark) {
+    const auto& p = dark ? night : light;
+    auto& io = ImGui::GetIO();
+    if (io.UserData == &p) return;
+    // Each surface owns a context. The shared palettes are read-only.
+    io.UserData = const_cast<tc_palette*>(&p);
     auto& t = ImGui::GetStyle();
+    if (dark) ImGui::StyleColorsDark(&t);
+    else ImGui::StyleColorsLight(&t);
+    const auto set = [&](ImGuiCol idx, uint32_t rgb) { t.Colors[idx] = rgba(rgb); };
+    set(ImGuiCol_Text, TC_TEXT); set(ImGuiCol_TextDisabled, TC_MUTED);
+    set(ImGuiCol_WindowBg, p.canvas); set(ImGuiCol_PopupBg, TC_PANEL);
+    t.Colors[ImGuiCol_ChildBg] = transparent;
+    set(ImGuiCol_Border, TC_BORDER);
+    set(ImGuiCol_FrameBg, p.field); set(ImGuiCol_FrameBgHovered, p.field); set(ImGuiCol_FrameBgActive, p.field);
+    set(ImGuiCol_Button, TC_PANEL); set(ImGuiCol_ButtonHovered, TC_ACCENT_SOFT); set(ImGuiCol_ButtonActive, p.pressed);
+    set(ImGuiCol_Header, TC_ACCENT_SOFT); set(ImGuiCol_HeaderHovered, TC_FILL); set(ImGuiCol_HeaderActive, p.pressed);
+    set(ImGuiCol_Separator, TC_DIVIDER);
+    t.Colors[ImGuiCol_ScrollbarBg] = transparent;
+    set(ImGuiCol_ScrollbarGrab, p.scrollbar); set(ImGuiCol_ScrollbarGrabHovered, p.scrollbar_hover); set(ImGuiCol_ScrollbarGrabActive, TC_MUTED);
+    set(ImGuiCol_CheckMark, TC_ACCENT); set(ImGuiCol_TextSelectedBg, p.pressed); set(ImGuiCol_NavCursor, TC_ACCENT);
+    set(ImGuiCol_SliderGrab, TC_ACCENT); set(ImGuiCol_SliderGrabActive, TC_ACCENT_TEXT);
+    set(ImGuiCol_InputTextCursor, TC_INK);
+    t.Colors[ImGuiCol_ModalWindowDimBg] = ImVec4(0, 0, 0, dark ? .65f : .50f);
+}
+
+ImVec4 tc_canvas_color() { return ImGui::GetStyle().Colors[ImGuiCol_WindowBg]; }
+
+void tc_style(float s) {
+    auto& t = ImGui::GetStyle();
+    // Rebuild from logical dimensions so changing size never compounds scaling.
+    t = ImGuiStyle{};
+    ImGui::GetIO().UserData = nullptr; // Reapply the selected palette after the reset.
     t.FontSizeBase = 14;
     t.FontScaleDpi = s;
     t.WindowPadding = {16, 16};
@@ -36,20 +93,6 @@ void tc_theme(float s) {
     t.ScrollbarRounding = 4;
     t.GrabMinSize = 14;
     t.ScaleAllSizes(s);
-    const auto set = [&](ImGuiCol idx, uint32_t rgb) { t.Colors[idx] = rgba(rgb); };
-    set(ImGuiCol_Text, regular); set(ImGuiCol_TextDisabled, muted);
-    set(ImGuiCol_WindowBg, white); set(ImGuiCol_ChildBg, white); set(ImGuiCol_PopupBg, white);
-    set(ImGuiCol_Border, border);
-    set(ImGuiCol_FrameBg, white); set(ImGuiCol_FrameBgHovered, white); set(ImGuiCol_FrameBgActive, white);
-    set(ImGuiCol_Button, white); set(ImGuiCol_ButtonHovered, primary9); set(ImGuiCol_ButtonActive, primary7);
-    set(ImGuiCol_Header, primary9); set(ImGuiCol_HeaderHovered, fill); set(ImGuiCol_HeaderActive, primary7);
-    set(ImGuiCol_Separator, divider);
-    t.Colors[ImGuiCol_ScrollbarBg] = ImVec4(1, 1, 1, 0);
-    set(ImGuiCol_ScrollbarGrab, 0xd3d5d9); set(ImGuiCol_ScrollbarGrabHovered, 0xb1b3b8); set(ImGuiCol_ScrollbarGrabActive, muted);
-    set(ImGuiCol_CheckMark, primary); set(ImGuiCol_TextSelectedBg, primary7); set(ImGuiCol_NavCursor, primary);
-    set(ImGuiCol_SliderGrab, primary); set(ImGuiCol_SliderGrabActive, primaryDark);
-    set(ImGuiCol_InputTextCursor, ink);
-    t.Colors[ImGuiCol_ModalWindowDimBg] = ImVec4(0, 0, 0, .50f);
 }
 
 void tc_root() {
@@ -62,14 +105,26 @@ void tc_root() {
 }
 void tc_end_root() { ImGui::End(); }
 
+tc_vec tc_mouse_pos() {
+    const ImVec2 p = ImGui::GetIO().MousePos;
+    return {p.x, p.y};
+}
+// Distance within which a second click still counts as a double-click.
+float tc_mouse_click_slop() { return ImGui::GetIO().MouseDoubleClickMaxDist; }
+// Whether the left button is held, for drags that run outside any item.
+int tc_mouse_down() { return ImGui::IsMouseDown(ImGuiMouseButton_Left) ? 1 : 0; }
+
 int tc_modal(const char* id, tc_vec size) {
     if (!ImGui::IsPopupOpen(id)) ImGui::OpenPopup(id);
     const ImVec2 display = ImGui::GetIO().DisplaySize, requested = vec(size);
     ImGui::SetNextWindowPos({display.x*.5f, display.y*.5f}, ImGuiCond_Always, {.5f, .5f});
     ImGui::SetNextWindowSize({std::min(requested.x, display.x - 24*scale()),
                              std::min(requested.y, display.y - 24*scale())}, ImGuiCond_Always);
-    return ImGui::BeginPopupModal(id, nullptr, ImGuiWindowFlags_NoDecoration | ImGuiWindowFlags_NoMove |
+    ImGui::PushStyleVar(ImGuiStyleVar_WindowRounding, 8.0f * scale());
+    const bool shown = ImGui::BeginPopupModal(id, nullptr, ImGuiWindowFlags_NoDecoration | ImGuiWindowFlags_NoMove |
         ImGuiWindowFlags_NoSavedSettings);
+    ImGui::PopStyleVar();
+    return shown;
 }
 void tc_end_modal() { ImGui::EndPopup(); }
 void tc_close_popup() { ImGui::CloseCurrentPopup(); }
@@ -99,7 +154,7 @@ void tc_push_id(const char* id) { ImGui::PushID(id); }
 void tc_pop_id() { ImGui::PopID(); }
 
 void tc_text(const char* text, int kind, int wrap) {
-    constexpr uint32_t colors[] = {regular, muted, ink, muted, danger};
+    constexpr uint32_t colors[] = {TC_TEXT, TC_MUTED, TC_INK, TC_MUTED, TC_DANGER};
     ImGui::PushStyleColor(ImGuiCol_Text, rgba(colors[kind]));
     const bool sized = kind == 2 || kind == 3;
     if (sized) ImGui::PushFont(nullptr, kind == 2 ? 18.0f : 12.0f);
@@ -119,45 +174,82 @@ void tc_tip(const char* text) {
 }
 
 int tc_button(const char* label, float width, int kind) {
-    uint32_t face = white, over = primary9, down = primary7, text = regular, edge = border;
-    if (kind == 1) { face = edge = primary; over = primary3; down = primaryDark; text = white; }
-    if (kind == 2) { face = edge = danger; over = danger3; down = dangerDark; text = white; }
-    if (kind >= 3) { face = none; edge = none; text = kind == 4 ? regular : primary; }
-    ImGui::PushStyleColor(ImGuiCol_Button, face == none ? ImVec4(1, 1, 1, 0) : rgba(face));
+    const auto& p = palette();
+    uint32_t face = TC_PANEL, over = TC_ACCENT_SOFT, down = p.pressed, text = TC_TEXT, edge = TC_BORDER;
+    if (kind == 1) { face = edge = TC_ACCENT_FILL; over = p.accent_hover; down = p.accent_pressed; text = white; }
+    if (kind == 2) { face = edge = p.danger_fill; over = p.danger_hover; down = p.danger_pressed; text = white; }
+    if (kind >= 3) { face = edge = TC_NO_COLOR; text = kind == 4 ? TC_TEXT : TC_ACCENT_TEXT; }
+    ImGui::PushStyleColor(ImGuiCol_Button, face == TC_NO_COLOR ? transparent : rgba(face));
     ImGui::PushStyleColor(ImGuiCol_ButtonHovered, rgba(over));
     ImGui::PushStyleColor(ImGuiCol_ButtonActive, rgba(down));
     ImGui::PushStyleColor(ImGuiCol_Text, rgba(text));
-    ImGui::PushStyleColor(ImGuiCol_Border, edge == none ? ImVec4(1, 1, 1, 0) : rgba(edge));
+    ImGui::PushStyleColor(ImGuiCol_Border, edge == TC_NO_COLOR ? transparent : rgba(edge));
     const auto padding = ImGui::GetStyle().FramePadding;
     if (width > 0) ImGui::PushStyleVar(ImGuiStyleVar_FramePadding, ImVec2(6*scale(), padding.y));
     const bool pressed = ImGui::Button(label, {width*scale(), 32*scale()});
     if (width > 0) ImGui::PopStyleVar();
     if (kind == 5) {
         const auto lo = ImGui::GetItemRectMin(), hi = ImGui::GetItemRectMax();
-        ImGui::GetWindowDrawList()->AddRectFilled({lo.x, hi.y - 2 * scale()}, hi, color(primary));
+        ImGui::GetWindowDrawList()->AddRectFilled({lo.x, hi.y - 2 * scale()}, hi, color(TC_ACCENT));
     }
     ImGui::PopStyleColor(5);
     return pressed;
 }
+
+int tc_icon_button(const char* label, int icon) {
+    ImGui::PushID(label);
+    const bool pressed = tc_button("##icon", 32, 0);
+    ImGui::PopID();
+    if (!ImGui::IsItemVisible()) return pressed;
+
+    const auto lo = ImGui::GetItemRectMin(), hi = ImGui::GetItemRectMax();
+    const ImVec2 center((lo.x + hi.x) * .5f, (lo.y + hi.y) * .5f);
+    const float s = scale(), stroke = 1.5f * s;
+    const auto point = [&](float x, float y) { return ImVec2(center.x + x*s, center.y + y*s); };
+    const bool hot = ImGui::IsItemHovered();
+    const auto ink = ImGui::GetColorU32(rgba(icon == TC_ICON_ADD || hot ? TC_ACCENT_TEXT : TC_TEXT));
+    auto* draw = ImGui::GetWindowDrawList();
+    if (icon == TC_ICON_ADD) {
+        draw->AddLine(point(-6, 0), point(6, 0), ink, stroke);
+        draw->AddLine(point(0, -6), point(0, 6), ink, stroke);
+    } else {
+        // Six teeth and a round hub, drawn in logical pixels without a font glyph.
+        constexpr float pitch = 2*IM_PI / 6;
+        constexpr float angles[] = {-.5f, -.30f, -.20f, .20f, .30f};
+        constexpr float radii[] = {6.2f, 6.2f, 8.2f, 8.2f, 6.2f};
+        for (int tooth = 0; tooth < 6; ++tooth) {
+            for (int i = 0; i < 5; ++i) {
+                const float a = (tooth + angles[i])*pitch - IM_PI*.5f;
+                draw->PathLineTo(point(std::cos(a)*radii[i], std::sin(a)*radii[i]));
+            }
+        }
+        draw->PathStroke(ink, ImDrawFlags_Closed, stroke);
+        draw->AddCircle(center, 2.6f*s, ink, 0, stroke);
+    }
+    if (hot) ImGui::SetMouseCursor(ImGuiMouseCursor_Hand);
+    tc_tip(label);
+    return pressed;
+}
+
 void tc_disabled(int disabled) { ImGui::BeginDisabled(disabled != 0); }
 void tc_end_disabled() { ImGui::EndDisabled(); }
 
 int tc_combo(const char* id, const char* preview, float width) {
     ImGui::SetNextItemWidth(width > 0 ? width*scale() : -FLT_MIN);
-    ImGui::PushStyleColor(ImGuiCol_Text, rgba(regular));
-    ImGui::PushStyleColor(ImGuiCol_ButtonHovered, rgba(fill));
+    ImGui::PushStyleColor(ImGuiCol_ButtonHovered, rgba(TC_FILL));
     const bool open = ImGui::BeginCombo(id, preview);
-    ImGui::PopStyleColor(2);
+    ImGui::PopStyleColor();
     return open;
 }
 void tc_end_combo() { ImGui::EndCombo(); }
 int tc_option(const char* label, int selected) {
-    const auto sz = ImGui::CalcTextSize(label);
-    const bool picked = ImGui::Selectable("##option", selected != 0, 0, {sz.x+12*scale(), 26*scale()});
+    // Span the row so the selected/hover fill covers the whole popup or list
+    // width, like an Element Plus option, not just the text.
+    const bool picked = ImGui::Selectable("##option", selected != 0, 0, {0, 26*scale()});
     if (selected) ImGui::SetItemDefaultFocus();
     const auto lo = ImGui::GetItemRectMin(), hi = ImGui::GetItemRectMax();
     tc_text_at(logical({lo.x + 6*scale(), lo.y}), logical({hi.x - 4*scale(), hi.y}), label,
-               selected ? primary : regular, 14, 0, 0);
+               selected ? TC_ACCENT_TEXT : TC_TEXT, 14, 0, 0);
     return picked;
 }
 
@@ -169,12 +261,13 @@ int tc_check(const char* label, int* checked) {
     ImGui::PopID();
     if (hit & 1) *checked = !*checked;
     const auto end = tc_vec{at.x+14,at.y+19};
-    tc_box({at.x,at.y+5}, end, *checked ? primary : white, (*checked || (hit & 4)) ? primary : border, 2);
+    tc_box({at.x,at.y+5}, end, *checked ? TC_ACCENT_FILL : palette().field,
+           (*checked || (hit & 4)) ? TC_ACCENT : TC_BORDER, 2);
     if (*checked) {
         tc_rule({at.x+3.5f, at.y+12}, {at.x+6, at.y+15}, white);
         tc_rule({at.x+6, at.y+15}, {at.x+10.5f, at.y+9}, white);
     }
-    tc_text_at({at.x+22,at.y}, {at.x+23+text.x,at.y+24}, label, *checked ? primary : regular, 14, 0, 0);
+    tc_text_at({at.x+22,at.y}, {at.x+23+text.x,at.y+24}, label, *checked ? TC_ACCENT_TEXT : TC_TEXT, 14, 0, 0);
     return (hit & 1) != 0;
 }
 
@@ -192,7 +285,7 @@ char* tc_input(const char* id, const char* value, tc_vec size, int flags, int* s
     if (submitted) mode |= ImGuiInputTextFlags_EnterReturnsTrue;
     ImGui::SetNextItemWidth(size.x > 0 ? size.x*scale() : -FLT_MIN);
     const bool active = ImGui::GetActiveID() == ImGui::GetID(id);
-    if (active) ImGui::PushStyleColor(ImGuiCol_Border, rgba(primary));
+    if (active) ImGui::PushStyleColor(ImGuiCol_Border, rgba(TC_ACCENT));
     const bool activated = (flags & 2)
         ? ImGui::InputTextMultiline(id, draft.data(), draft.capacity()+1,
               {size.x > 0 ? size.x*scale() : -FLT_MIN, (size.y > 0 ? size.y : 88)*scale()}, mode, resize_input, &draft)
@@ -233,12 +326,16 @@ unsigned tc_hit(const char* id, tc_vec size) {
     if (size.x <= 0 || size.y <= 0) return 0;
     const bool pressed = ImGui::InvisibleButton(id, vec(size), ImGuiButtonFlags_EnableNav);
     const bool hover = ImGui::IsItemHovered();
+    // IsItemFocused() stays true after a mouse press, so callers must also
+    // check the separate NavVisible bit (256) before drawing a focus ring.
+    // Keyboard focus remains available for Enter/Delete shortcuts.
     return (pressed ? 1 : 0) | (hover && ImGui::IsMouseClicked(ImGuiMouseButton_Left) ? 2 : 0) |
         (hover ? 4 : 0) | (ImGui::IsItemActive() ? 8 : 0) |
         (hover && ImGui::IsMouseClicked(ImGuiMouseButton_Right) ? 16 : 0) |
         (hover && ImGui::IsMouseDoubleClicked(ImGuiMouseButton_Left) ? 32 : 0) |
         (ImGui::IsItemFocused() ? 64 : 0) |
-        (pressed && ImGui::IsMouseReleased(ImGuiMouseButton_Left) && !ImGui::GetIO().AppFocusLost ? 128 : 0);
+        (pressed && ImGui::IsMouseReleased(ImGuiMouseButton_Left) && !ImGui::GetIO().AppFocusLost ? 128 : 0) |
+        (ImGui::GetIO().NavVisible ? 256 : 0);
 }
 
 int tc_left_press_count() { return ImGui::GetMouseClickedCount(ImGuiMouseButton_Left); }
@@ -316,8 +413,8 @@ void tc_drag_scroll_x(float margin, float speed) {
 void tc_box(tc_vec min, tc_vec max, uint32_t inside, uint32_t edge, float rounding) {
     if (min.x >= max.x || min.y >= max.y) return;
     auto* dl = ImGui::GetWindowDrawList();
-    if (inside != none) dl->AddRectFilled(vec(min), vec(max), color(inside), rounding*scale());
-    if (edge != none) dl->AddRect(vec(min), vec(max), color(edge), rounding*scale());
+    if (inside != TC_NO_COLOR) dl->AddRectFilled(vec(min), vec(max), color(inside), rounding*scale());
+    if (edge != TC_NO_COLOR) dl->AddRect(vec(min), vec(max), color(edge), rounding*scale());
 }
 void tc_rule(tc_vec min, tc_vec max, uint32_t rgb) {
     ImGui::GetWindowDrawList()->AddLine(vec(min), vec(max), color(rgb), std::max(1.0f, scale()));

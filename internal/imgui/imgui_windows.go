@@ -17,11 +17,29 @@ import (
 	"unsafe"
 )
 
+type Font uint8
+
+const (
+	SystemFont    Font = C.TC_FONT_SYSTEM
+	YaHeiFont     Font = C.TC_FONT_YAHEI
+	YaHeiBoldFont Font = C.TC_FONT_YAHEI_BOLD
+	DengXianFont  Font = C.TC_FONT_DENGXIAN
+	SimSunFont    Font = C.TC_FONT_SIMSUN
+)
+
+func FontAvailable(font Font) bool { return C.tc_font_available(C.int(font)) != 0 }
+
+type Appearance struct {
+	Dark  bool
+	Font  Font
+	Scale float32 // DPI and the user's font size multiplier, applied to text and layout.
+}
+
 type Surface struct{ native *C.tc_surface }
 
-func New(window uintptr, dpi int) (*Surface, error) {
+func New(window uintptr) (*Surface, error) {
 	var status C.int32_t
-	p := C.tc_create(C.uintptr_t(window), C.int(dpi), &status)
+	p := C.tc_create(C.uintptr_t(window), &status)
 	if p == nil {
 		return nil, dxError("初始化", status)
 	}
@@ -40,8 +58,8 @@ func (s *Surface) Message(message uint32, w, l uintptr) (uintptr, bool) {
 	return r, r != 0
 }
 
-func (s *Surface) Render(draw func()) error {
-	status := C.tc_begin_frame(s.native)
+func (s *Surface) Render(appearance Appearance, draw func()) error {
+	status := C.tc_begin_frame(s.native, cbool(appearance.Dark), C.int(appearance.Font), C.float(appearance.Scale))
 	if status < 0 {
 		return dxError("开始绘制", status)
 	}
@@ -64,7 +82,31 @@ type Vec struct{ X, Y float32 }
 func (p Vec) native() C.tc_vec { return C.tc_vec{x: C.float(p.X), y: C.float(p.Y)} }
 func logical(p C.tc_vec) Vec   { return Vec{float32(p.x), float32(p.y)} }
 
-const NoColor uint32 = 0x01000000
+// Theme paint roles follow the current surface. Values from 0 to 0xFFFFFF
+// are literal RGB colors and are not changed by the theme.
+const (
+	NoColor     uint32 = C.TC_NO_COLOR
+	Panel       uint32 = C.TC_PANEL
+	Ink         uint32 = C.TC_INK
+	TextColor   uint32 = C.TC_TEXT
+	MutedInk    uint32 = C.TC_MUTED
+	FaintInk    uint32 = C.TC_FAINT
+	Border      uint32 = C.TC_BORDER
+	LightBorder uint32 = C.TC_LIGHT_BORDER
+	Divider     uint32 = C.TC_DIVIDER
+	HoverFill   uint32 = C.TC_FILL
+	Accent      uint32 = C.TC_ACCENT
+	AccentText  uint32 = C.TC_ACCENT_TEXT
+	AccentSoft  uint32 = C.TC_ACCENT_SOFT
+	AccentEdge  uint32 = C.TC_ACCENT_EDGE
+	AccentFill  uint32 = C.TC_ACCENT_FILL
+	SuccessInk  uint32 = C.TC_SUCCESS
+	SuccessSoft uint32 = C.TC_SUCCESS_SOFT
+	SuccessEdge uint32 = C.TC_SUCCESS_EDGE
+	DangerInk   uint32 = C.TC_DANGER
+	DangerSoft  uint32 = C.TC_DANGER_SOFT
+	DangerEdge  uint32 = C.TC_DANGER_EDGE
+)
 
 type ChildFlags uint8
 
@@ -131,6 +173,13 @@ func EndChild()                 { C.tc_end_child() }
 func SetScrollX(offset float32) { C.tc_set_scroll_x(C.float(offset)) }
 func Available() Vec            { return logical(C.tc_available()) }
 func Cursor() Vec               { return logical(C.tc_cursor()) }
+
+// MousePos is the cursor position in logical UI coordinates.
+func MousePos() Vec { return logical(C.tc_mouse_pos()) }
+
+// MouseClickSlop is how far the pointer may move and still double-click.
+func MouseClickSlop() float32   { return float32(C.tc_mouse_click_slop()) }
+func MouseDown() bool           { return C.tc_mouse_down() != 0 }
 func Place(p Vec)               { C.tc_place(p.native()) }
 func Space(h float32)           { C.tc_space(C.float(h)) }
 func SameLine()                 { C.tc_same_line() }
@@ -179,6 +228,20 @@ func Button(label string, width float32, kind ButtonKind) bool {
 	p := C.CString(label)
 	defer releaseString(p)
 	return C.tc_button(p, C.float(width), C.int(kind)) != 0
+}
+
+type Icon uint8
+
+const (
+	AddIcon      Icon = C.TC_ICON_ADD
+	SettingsIcon Icon = C.TC_ICON_SETTINGS
+)
+
+// IconButton draws a 32×32 button with a text tooltip and keyboard focus.
+func IconButton(label string, icon Icon) bool {
+	p := C.CString(label)
+	defer releaseString(p)
+	return C.tc_icon_button(p, C.int(icon)) != 0
 }
 
 func Combo(id, preview string, width float32) bool {
@@ -237,14 +300,23 @@ func ColorPicker(id string, rgb *uint32) bool {
 }
 
 // Left and Double describe presses; Click is a completed left mouse click.
-// Pressed also includes keyboard activation.
-type HitState struct{ Pressed, Left, Hovered, Active, Right, Double, Focused, Click bool }
+// Pressed also includes keyboard activation. Focused means the item holds
+// keyboard focus, which survives mouse clicks; NavVisible says whether the
+// keyboard/gamepad cursor is currently drawn. Draw focus rings only when both
+// are true, so a clicked row does not keep a stray outline.
+type HitState struct {
+	Pressed, Left, Hovered, Active, Right, Double, Focused, Click, NavVisible bool
+}
 
 func Hit(id string, size Vec) HitState {
 	p := C.CString(id)
 	defer releaseString(p)
 	hit := uint(C.tc_hit(p, size.native()))
-	return HitState{hit&1 != 0, hit&2 != 0, hit&4 != 0, hit&8 != 0, hit&16 != 0, hit&32 != 0, hit&64 != 0, hit&128 != 0}
+	return HitState{
+		Pressed: hit&1 != 0, Left: hit&2 != 0, Hovered: hit&4 != 0, Active: hit&8 != 0,
+		Right: hit&16 != 0, Double: hit&32 != 0, Focused: hit&64 != 0, Click: hit&128 != 0,
+		NavVisible: hit&256 != 0,
+	}
 }
 
 // LeftPressCount is the click count of a new left press, or zero this frame.

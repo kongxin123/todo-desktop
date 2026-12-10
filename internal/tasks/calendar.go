@@ -63,6 +63,37 @@ type Repeat struct {
 func (t Task) NextDate(from Day) Day { return t.dateFrom(from, 1) }
 func (t Task) PrevDate(from Day) Day { return t.dateFrom(from, -1) }
 
+// SeriesDate returns the date that represents a repeating series in the
+// series overview: the next occurrence on or after today that is not already
+// closed, or the last occurrence when the series has ended. Ended reports
+// whether the rule has no occurrence left on or after today.
+func (t Task) SeriesDate(today Day) (day Day, ended bool) {
+	if !t.Repeats() || today == "" {
+		return "", false
+	}
+	day = t.NextDate(today)
+	if day == "" {
+		if day = t.PrevDate(today); day == "" {
+			day = t.PrevDate(t.Repeat.Until)
+		}
+		if day == "" {
+			day = t.NextDate(t.Start)
+		}
+		return day, true
+	}
+	// Skip occurrences which were already completed or canceled, the same
+	// way the checklist picks the current item of a series. When every
+	// remaining occurrence is closed, the series has nothing left to do.
+	for t.statusOn(day).Closed() {
+		next := t.NextDate(day.Add(1))
+		if next == "" {
+			return day, true
+		}
+		day = next
+	}
+	return day, false
+}
+
 // dateFrom computes the nearest occurrence, inclusive, in the given direction.
 // Jump directly to an eligible day, week or month rather than scanning old dates.
 func (t Task) dateFrom(from Day, dir int) Day {

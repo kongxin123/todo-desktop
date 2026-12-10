@@ -7,6 +7,7 @@ import (
 	"path/filepath"
 	"reflect"
 	"testing"
+	"time"
 
 	"todo-desktop/internal/tasks"
 )
@@ -61,8 +62,8 @@ func TestSQLiteUpgradesV1AndRetainsExistingTaskData(t *testing.T) {
 	}
 	defer db.Close()
 	var version int
-	if err = db.QueryRow("PRAGMA user_version").Scan(&version); err != nil || version != 4 {
-		t.Fatalf("upgraded database schema version = %d, want 4 (error: %v)", version, err)
+	if err = db.QueryRow("PRAGMA user_version").Scan(&version); err != nil || version != 12 {
+		t.Fatalf("upgraded database schema version = %d, want 12 (error: %v)", version, err)
 	}
 }
 
@@ -107,7 +108,7 @@ func TestSQLiteUpgradesV2AndPersistsScheduleDaysWithoutChangingTasks(t *testing.
 //go:embed schema_schedule.sql
 var sqliteV3Migration string
 
-func TestSQLiteUpgradesV3AndPersistsBlankDoubleClickPreference(t *testing.T) {
+func TestSQLiteUpgradesV3AndPersistsBlankAreaActions(t *testing.T) {
 	path := filepath.Join(t.TempDir(), tasks.DatabaseName)
 	want := seedSQLiteV1(t, path)
 	execSQL(t, path, sqliteV2Migration+sqliteV3Migration+`
@@ -122,11 +123,14 @@ func TestSQLiteUpgradesV3AndPersistsBlankDoubleClickPreference(t *testing.T) {
 
 	store := openDB(t, path, "")
 	if got := store.Snapshot(); !reflect.DeepEqual(got, want) {
-		t.Fatal("v3 upgrade did not retain existing data with blank double-click enabled by default")
+		t.Fatal("v3 upgrade did not retain existing data with blank-area creation enabled by default")
 	}
-	for _, disabled := range []bool{true, false} {
+	for _, actions := range [][2]tasks.Action{
+		{tasks.ClearSelection, tasks.NoAction},
+		{tasks.BlankNewTask, tasks.ClearSelection},
+	} {
 		if err := store.Update(func(s *tasks.State) error {
-			s.Settings.DisableBlankDoubleClick = disabled
+			s.Settings.BlankClick, s.Settings.BlankDoubleClick = actions[0], actions[1]
 			return nil
 		}); err != nil {
 			t.Fatal(err)
@@ -135,10 +139,203 @@ func TestSQLiteUpgradesV3AndPersistsBlankDoubleClickPreference(t *testing.T) {
 			t.Fatal(err)
 		}
 		store = openDB(t, path, "")
-		want.Settings.DisableBlankDoubleClick = disabled
+		want.Settings.BlankClick, want.Settings.BlankDoubleClick = actions[0], actions[1]
 		if got := store.Snapshot(); !reflect.DeepEqual(got, want) {
-			t.Fatalf("reopening changed other task data or did not retain disableBlankDoubleClick=%t", disabled)
+			t.Fatalf("reopening changed other task data or did not retain blank actions %+v", actions)
 		}
+	}
+}
+
+//go:embed schema_blank_double_click.sql
+var sqliteV4Migration string
+
+func TestSQLiteUpgradesV4AndPersistsThemeWithoutChangingExistingData(t *testing.T) {
+	path := filepath.Join(t.TempDir(), tasks.DatabaseName)
+	want := seedSQLiteV1(t, path)
+	execSQL(t, path, sqliteV2Migration+sqliteV3Migration+sqliteV4Migration+`
+		UPDATE settings SET schedule_days = 12, disable_blank_double_click = 1;
+		INSERT INTO subtasks (task_id, id, position, title) VALUES ('weekly', 'prepare', 0, '准备材料');
+		INSERT INTO subtask_completion (task_id, subtask_id, day) VALUES ('weekly', 'prepare', '2026-12-07');
+	`)
+	want.Settings.ScheduleDays = 12
+	want.Settings.BlankClick, want.Settings.BlankDoubleClick = tasks.NoAction, tasks.NoAction
+	want.Tasks[0].Subtasks = []tasks.Subtask{{
+		ID: "prepare", Title: "准备材料", Completed: map[tasks.Day]struct{}{"2026-12-07": {}},
+	}}
+
+	store := openDB(t, path, "")
+	if got := store.Snapshot(); !reflect.DeepEqual(got, want) {
+		t.Fatal("v4 upgrade did not keep blank-area creation disabled or changed existing data")
+	}
+	for _, dark := range []bool{true, false} {
+		if err := store.Update(func(s *tasks.State) error {
+			s.Settings.DarkMode = dark
+			return nil
+		}); err != nil {
+			t.Fatal(err)
+		}
+		if err := store.Close(); err != nil {
+			t.Fatal(err)
+		}
+		store = openDB(t, path, "")
+		want.Settings.DarkMode = dark
+		if got := store.Snapshot(); !reflect.DeepEqual(got, want) {
+			t.Fatalf("reopening changed other data or did not retain darkMode=%t", dark)
+		}
+	}
+}
+
+//go:embed schema_theme.sql
+var sqliteV5Migration string
+
+func TestSQLiteUpgradesV5AndPersistsFixedReminderTime(t *testing.T) {
+	path := filepath.Join(t.TempDir(), tasks.DatabaseName)
+	want := seedSQLiteV1(t, path)
+	execSQL(t, path, sqliteV2Migration+sqliteV3Migration+sqliteV4Migration+sqliteV5Migration+`
+		UPDATE settings SET dark_mode = 1;
+	`)
+	want.Settings.DarkMode = true
+	store := openDB(t, path, "")
+	if got := store.Snapshot(); !reflect.DeepEqual(got, want) {
+		t.Fatal("v5 upgrade changed existing relative reminders, receipts, theme or tasks")
+	}
+	if err := store.Update(func(s *tasks.State) error {
+		return s.PutTask(tasks.Task{Title: "固定时间提醒", Start: "2026-12-09", ColorID: tasks.DefaultColorID,
+			Repeat:   tasks.Repeat{Unit: tasks.Daily, Every: 1},
+			Reminder: tasks.ReminderOptions{Enabled: true, Clock: "16:30"}})
+	}); err != nil {
+		t.Fatal(err)
+	}
+	added := store.Snapshot().Tasks[2]
+	want.Tasks = append(want.Tasks, added)
+	if err := store.Close(); err != nil {
+		t.Fatal(err)
+	}
+	if got := openDB(t, path, "").Snapshot(); !reflect.DeepEqual(got, want) {
+		t.Fatal("reopening changed existing data or lost the independently scheduled reminder")
+	}
+}
+
+//go:embed schema_reminder_clock.sql
+var sqliteV6Migration string
+
+func TestSQLiteUpgradesV6AndPersistsReminderDelivery(t *testing.T) {
+	path := filepath.Join(t.TempDir(), tasks.DatabaseName)
+	want := seedSQLiteV1(t, path)
+	execSQL(t, path, sqliteV2Migration+sqliteV3Migration+sqliteV4Migration+sqliteV5Migration+sqliteV6Migration)
+	store := openDB(t, path, "")
+	if got := store.Snapshot(); !reflect.DeepEqual(got, want) {
+		t.Fatal("v6 upgrade changed existing tasks, reminders, receipts or settings")
+	}
+	if err := store.Update(func(s *tasks.State) error {
+		draft := s.Tasks[0]
+		draft.Reminder.Delivery = tasks.ReminderDingTalk
+		return s.PutTask(draft)
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if err := store.Close(); err != nil {
+		t.Fatal(err)
+	}
+	want.Tasks[0].Reminder.Delivery = tasks.ReminderDingTalk
+	if got := openDB(t, path, "").Snapshot(); !reflect.DeepEqual(got, want) {
+		t.Fatal("reopening did not preserve the selected delivery and existing data")
+	}
+}
+
+//go:embed schema_reminder_delivery.sql
+var sqliteV7Migration string
+
+func TestSQLiteUpgradesV7AndPersistsFontSettings(t *testing.T) {
+	path := filepath.Join(t.TempDir(), tasks.DatabaseName)
+	want := seedSQLiteV1(t, path)
+	execSQL(t, path, sqliteV2Migration+sqliteV3Migration+sqliteV4Migration+sqliteV5Migration+sqliteV6Migration+sqliteV7Migration+`
+		UPDATE settings SET dark_mode = 1;
+		UPDATE tasks SET reminder_delivery = 'dingtalk' WHERE id = 'weekly';
+	`)
+	want.Settings.DarkMode = true
+	want.Tasks[0].Reminder.Delivery = tasks.ReminderDingTalk
+	store := openDB(t, path, "")
+	got := store.Snapshot()
+	if got.Settings.EffectiveFontSize() != 14 || got.Settings.FontStyle != tasks.FontSystem {
+		t.Fatal("existing databases should retain the original font appearance")
+	}
+	if !reflect.DeepEqual(got, want) {
+		t.Fatal("font migration changed existing data")
+	}
+	if err := store.Update(func(s *tasks.State) error {
+		s.Settings.FontSize = 18
+		s.Settings.FontStyle = tasks.FontYaHeiBold
+		return nil
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if err := store.Close(); err != nil {
+		t.Fatal(err)
+	}
+	want.Settings.FontSize = 18
+	want.Settings.FontStyle = tasks.FontYaHeiBold
+	if got := openDB(t, path, "").Snapshot(); !reflect.DeepEqual(got, want) {
+		t.Fatal("reopening did not preserve the chosen font size and style with existing data")
+	}
+}
+
+//go:embed schema_font_preferences.sql
+var sqliteV8Migration string
+
+func TestSQLiteUpgradesV8AndPersistsDeadlines(t *testing.T) {
+	path := filepath.Join(t.TempDir(), tasks.DatabaseName)
+	want := seedSQLiteV1(t, path)
+	execSQL(t, path, sqliteV2Migration+sqliteV3Migration+sqliteV4Migration+sqliteV5Migration+
+		sqliteV6Migration+sqliteV7Migration+sqliteV8Migration)
+	store := openDB(t, path, "")
+	if got := store.Snapshot(); !reflect.DeepEqual(got, want) {
+		t.Fatal("v9 upgrade changed existing tasks, reminders or settings")
+	}
+	zone := time.FixedZone("UTC+8", 8*60*60)
+	if err := store.Update(func(s *tasks.State) error {
+		if err := s.PutTask(tasks.Task{Title: "提交方案", Deadline: "2026-12-12", DeadlineClock: "18:00", ColorID: tasks.DefaultColorID,
+			Reminder: tasks.ReminderOptions{Enabled: true, Anchor: tasks.ReminderAnchorDeadline, LeadMinutes: 4320}}); err != nil {
+			return err
+		}
+		item := s.DeadlineAlerts(time.Date(2026, 12, 12, 18, 0, 0, 0, zone))[0]
+		return s.RecordReminder(item.Key, true, false, zone)
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if err := store.Close(); err != nil {
+		t.Fatal(err)
+	}
+	reopened := openDB(t, path, "")
+	got := reopened.Snapshot()
+	task := got.Tasks[len(got.Tasks)-1]
+	if task.Deadline != "2026-12-12" || task.DeadlineClock != "18:00" ||
+		task.Reminder.Anchor != tasks.ReminderAnchorDeadline || task.Reminder.LeadMinutes != 4320 {
+		t.Fatalf("reopened deadline task = %+v", task)
+	}
+	if task.DeadlineReceipt == nil || !task.DeadlineReceipt.StrongAck {
+		t.Fatal("reopening lost the deadline acknowledgement")
+	}
+	if due := got.DeadlineAlerts(time.Date(2026, 12, 12, 18, 1, 0, 0, zone)); len(due) != 0 {
+		t.Fatal("the acknowledged deadline alert reappeared after reopening")
+	}
+	db, err := sql.Open("sqlite", path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+	var version, receiptTables, taskColumns int
+	if err := db.QueryRow("PRAGMA user_version").Scan(&version); err != nil {
+		t.Fatal(err)
+	}
+	if err := db.QueryRow(`SELECT count(*) FROM sqlite_schema WHERE name = 'deadline_receipts'`).Scan(&receiptTables); err != nil {
+		t.Fatal(err)
+	}
+	if err := db.QueryRow(`SELECT count(*) FROM pragma_table_info('tasks') WHERE name IN ('deadline', 'deadline_clock', 'reminder_anchor')`).Scan(&taskColumns); err != nil {
+		t.Fatal(err)
+	}
+	if version != 12 || receiptTables != 1 || taskColumns != 3 {
+		t.Fatalf("v9 upgrade schema version = %d, receipt tables = %d, deadline columns = %d", version, receiptTables, taskColumns)
 	}
 }
 
@@ -155,17 +352,20 @@ func TestSQLiteRollsBackSchemaUpgradeOnInvalidV1Data(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer db.Close()
-	var version, added, settingsColumns int
+	var version, added, settingsColumns, taskColumns int
 	if err := db.QueryRow("PRAGMA user_version").Scan(&version); err != nil {
 		t.Fatal(err)
 	}
 	if err := db.QueryRow(`SELECT count(*) FROM sqlite_schema WHERE name IN ('subtasks', 'subtask_completion')`).Scan(&added); err != nil {
 		t.Fatal(err)
 	}
-	if err := db.QueryRow(`SELECT count(*) FROM pragma_table_info('settings') WHERE name IN ('schedule_days', 'disable_blank_double_click')`).Scan(&settingsColumns); err != nil {
+	if err := db.QueryRow(`SELECT count(*) FROM pragma_table_info('settings') WHERE name IN ('schedule_days', 'disable_blank_double_click', 'dark_mode', 'font_size', 'font_style')`).Scan(&settingsColumns); err != nil {
 		t.Fatal(err)
 	}
-	if version != 1 || added != 0 || settingsColumns != 0 {
-		t.Fatalf("failed upgrade left schema at version %d with %d new tables and %d new settings columns", version, added, settingsColumns)
+	if err := db.QueryRow(`SELECT count(*) FROM pragma_table_info('tasks') WHERE name IN ('reminder_clock', 'reminder_delivery', 'deadline', 'deadline_clock', 'reminder_anchor')`).Scan(&taskColumns); err != nil {
+		t.Fatal(err)
+	}
+	if version != 1 || added != 0 || settingsColumns != 0 || taskColumns != 0 {
+		t.Fatalf("failed upgrade left schema at version %d with %d new tables, %d settings columns and %d task columns", version, added, settingsColumns, taskColumns)
 	}
 }

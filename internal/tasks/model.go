@@ -3,6 +3,7 @@ package tasks
 import (
 	"crypto/rand"
 	"encoding/hex"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"maps"
@@ -51,9 +52,16 @@ const (
 	FinishTask Action = "finish"
 	ToggleDone Action = "toggle-done"
 	StartTask  Action = "start"
+
+	BlankNewTask   Action = "new-task"
+	ClearSelection Action = "clear-selection"
 )
 
 var Actions = [...]Action{NoAction, ViewTask, EditTask, FinishTask, ToggleDone, StartTask}
+
+// BlankActions apply to a click on the empty area of a task column, where no
+// task is under the pointer, so task-specific actions do not make sense.
+var BlankActions = [...]Action{BlankNewTask, ClearSelection, NoAction}
 
 func (a Action) Label() string {
 	switch a {
@@ -67,9 +75,22 @@ func (a Action) Label() string {
 		return "切换待办 / 完成"
 	case StartTask:
 		return "标记进行中"
+	case BlankNewTask:
+		return "新建任务"
+	case ClearSelection:
+		return "取消选择"
 	default:
 		return "仅选择（不执行动作）"
 	}
+}
+
+// BlankLabel is the option label for a blank-area gesture; "仅选择" only
+// describes task rows.
+func (a Action) BlankLabel() string {
+	if a == NoAction {
+		return "不执行动作"
+	}
+	return a.Label()
 }
 
 type Category struct {
@@ -80,20 +101,23 @@ type Category struct {
 const DefaultCategoryName = "未分类"
 
 type Task struct {
-	ID         string          `json:"id"`
-	Title      string          `json:"title"`
-	Notes      string          `json:"notes,omitempty"`
-	CategoryID string          `json:"categoryId,omitempty"`
-	Start      Day             `json:"start,omitempty"`
-	Clock      string          `json:"time,omitempty"`
-	ColorID    string          `json:"color"`
-	Repeat     Repeat          `json:"repeat"`
-	Reminder   ReminderOptions `json:"reminder"`
-	Subtasks   []Subtask       `json:"subtasks,omitempty"`
+	ID            string          `json:"id"`
+	Title         string          `json:"title"`
+	Notes         string          `json:"notes,omitempty"`
+	CategoryID    string          `json:"categoryId,omitempty"`
+	Start         Day             `json:"start,omitempty"`
+	Clock         string          `json:"time,omitempty"`
+	Deadline      Day             `json:"deadline,omitempty"`
+	DeadlineClock string          `json:"deadlineTime,omitempty"`
+	ColorID       string          `json:"color"`
+	Repeat        Repeat          `json:"repeat"`
+	Reminder      ReminderOptions `json:"reminder"`
+	Subtasks      []Subtask       `json:"subtasks,omitempty"`
 
-	Status   Status                  `json:"status"`
-	History  map[Day]Status          `json:"occurrenceStatus,omitempty"`
-	Receipts map[Day]ReminderReceipt `json:"reminderReceipts,omitempty"`
+	Status          Status                  `json:"status"`
+	History         map[Day]Status          `json:"occurrenceStatus,omitempty"`
+	Receipts        map[Day]ReminderReceipt `json:"reminderReceipts,omitempty"`
+	DeadlineReceipt *DeadlineReceipt        `json:"deadlineReceipt,omitempty"`
 }
 
 func (t Task) Repeats() bool { return t.Repeat.Unit != NoRepeat }
@@ -128,15 +152,73 @@ func (t Task) RepeatLabel() string {
 const (
 	DefaultScheduleDays = 7
 	MaxScheduleDays     = 31
+
+	// Checklist column widths are stored per category, in logical pixels at
+	// the default font size. The bounds keep a column wide enough for a
+	// readable title and narrow enough to leave room for a neighbor.
+	MinColumnWidth = 120
+	MaxColumnWidth = 720
 )
 
 type Settings struct {
-	SingleClick             Action          `json:"singleClick"`
-	RightClick              Action          `json:"rightClick"`
-	DoubleClick             Action          `json:"doubleClick"`
-	DisableBlankDoubleClick bool            `json:"disableBlankDoubleClick,omitempty"` // Legacy name; controls both blank-area gestures.
-	Robot                   dingtalk.Config `json:"dingtalk"`
-	ScheduleDays            int             `json:"scheduleDays"`
+	SingleClick      Action          `json:"singleClick"`
+	RightClick       Action          `json:"rightClick"`
+	DoubleClick      Action          `json:"doubleClick"`
+	BlankClick       Action          `json:"blankClick"`
+	BlankDoubleClick Action          `json:"blankDoubleClick"`
+	Robot            dingtalk.Config `json:"dingtalk"`
+	ScheduleDays     int             `json:"scheduleDays"`
+	DarkMode         bool            `json:"darkMode,omitempty"`
+	FontSize         int             `json:"fontSize,omitempty"`
+	FontStyle        FontStyle       `json:"fontStyle,omitempty"`
+	CalendarLunar    bool            `json:"calendarLunar"`
+	CalendarFestival bool            `json:"calendarFestival"`
+	CalendarWorkday  bool            `json:"calendarWorkday"`
+	ColumnWidths     map[string]int  `json:"columnWidths,omitempty"` // category ID to logical px
+}
+
+// UnmarshalJSON keeps old JSON data working. The former
+// disableBlankDoubleClick flag mapped both blank-area gestures to nothing,
+// and data without a blank choice defaults to creating a task.
+func (s *Settings) UnmarshalJSON(data []byte) error {
+	type plain Settings
+	current := plain(*s)
+	if err := json.Unmarshal(data, &current); err != nil {
+		return err
+	}
+	var legacy struct {
+		DisableBlankDoubleClick bool `json:"disableBlankDoubleClick"`
+	}
+	if err := json.Unmarshal(data, &legacy); err != nil {
+		return err
+	}
+	*s = Settings(current)
+	if legacy.DisableBlankDoubleClick {
+		s.BlankClick, s.BlankDoubleClick = NoAction, NoAction
+	}
+	if s.BlankClick == "" {
+		s.BlankClick = BlankNewTask
+	}
+	if s.BlankDoubleClick == "" {
+		s.BlankDoubleClick = BlankNewTask
+	}
+	// Old JSON has no calendar switches; keep the same defaults as the
+	// database migration: lunar dates and work/rest marks on, festivals off.
+	var calendar struct {
+		Lunar    *bool `json:"calendarLunar"`
+		Festival *bool `json:"calendarFestival"`
+		Workday  *bool `json:"calendarWorkday"`
+	}
+	if err := json.Unmarshal(data, &calendar); err != nil {
+		return err
+	}
+	if calendar.Lunar == nil {
+		s.CalendarLunar = true
+	}
+	if calendar.Workday == nil {
+		s.CalendarWorkday = true
+	}
+	return nil
 }
 
 type State struct {
@@ -149,7 +231,9 @@ type State struct {
 
 func DefaultState() State {
 	return State{Version: 1, Settings: Settings{
-		SingleClick: ViewTask, RightClick: EditTask, DoubleClick: FinishTask, ScheduleDays: DefaultScheduleDays,
+		SingleClick: ViewTask, RightClick: EditTask, DoubleClick: FinishTask,
+		BlankClick: BlankNewTask, BlankDoubleClick: BlankNewTask, ScheduleDays: DefaultScheduleDays,
+		CalendarLunar: true, CalendarWorkday: true,
 	}}
 }
 
@@ -157,10 +241,15 @@ func (s State) clone() State {
 	s.Categories = slices.Clone(s.Categories)
 	s.CustomColors = slices.Clone(s.CustomColors)
 	s.Tasks = slices.Clone(s.Tasks)
+	s.Settings.ColumnWidths = maps.Clone(s.Settings.ColumnWidths)
 	for i := range s.Tasks {
 		t := &s.Tasks[i]
 		t.History = maps.Clone(t.History)
 		t.Receipts = maps.Clone(t.Receipts)
+		if t.DeadlineReceipt != nil {
+			receipt := *t.DeadlineReceipt
+			t.DeadlineReceipt = &receipt
+		}
 		t.Subtasks = slices.Clone(t.Subtasks)
 		for i := range t.Subtasks {
 			t.Subtasks[i].Completed = maps.Clone(t.Subtasks[i].Completed)
@@ -241,6 +330,7 @@ func (s *State) DeleteCategory(id string) error {
 		return errors.New("分类不存在，或不可删除")
 	}
 	s.Categories = slices.Delete(s.Categories, i, i+1)
+	delete(s.Settings.ColumnWidths, id)
 	for i := range s.Tasks {
 		if s.Tasks[i].CategoryID == id {
 			s.Tasks[i].CategoryID = ""
@@ -253,7 +343,7 @@ func (s *State) DeleteCategory(id string) error {
 // history and subtask completion wherever the original occurrence still exists.
 func (s *State) PutTask(t Task) error {
 	t.Title = strings.TrimSpace(t.Title)
-	t.Status, t.History, t.Receipts = Pending, nil, nil
+	t.Status, t.History, t.Receipts, t.DeadlineReceipt = Pending, nil, nil, nil
 	items, err := subtaskDefinitions(t.Subtasks)
 	if err != nil {
 		return err
@@ -289,9 +379,28 @@ func (s *State) PutTask(t Task) error {
 	default:
 		t.Status = old.Status
 	}
-	if t.Clock == old.Clock && t.Reminder == old.Reminder {
+	// Changing delivery does not rearm a channel that already notified at this time.
+	r, previous := t.Reminder, old.Reminder
+	if r.Enabled == previous.Enabled && r.Clock == previous.Clock && r.LeadMinutes == previous.LeadMinutes &&
+		r.Anchor == previous.Anchor && (r.Clock != "" || t.Clock == old.Clock) {
 		t.Receipts = old.Receipts
 		maps.DeleteFunc(t.Receipts, func(day Day, _ ReminderReceipt) bool { return !t.occursOn(day) })
+	}
+	// Deadline receipts stay valid while the deadline itself is unchanged.
+	// Clearing the deadline also clears its delivery history. The pre-deadline
+	// schedule is compared by its resolved trigger, so changing the lead or
+	// re-enabling the reminder re-arms it while the strong alert is kept.
+	t.DeadlineReceipt = nil
+	if t.Deadline != "" && t.Deadline == old.Deadline && t.DeadlineClock == old.DeadlineClock && !t.Repeats() {
+		if receipt := old.DeadlineReceipt; receipt != nil {
+			kept := *receipt
+			trigger, previous := t.deadlineReminderOn(time.UTC).Trigger, old.deadlineReminderOn(time.UTC).Trigger
+			if trigger.IsZero() || !trigger.Equal(previous) {
+				kept.ReminderTriggerUnix = 0
+				kept.ReminderAck, kept.ReminderPushed = false, false
+			}
+			t.DeadlineReceipt = &kept
+		}
 	}
 	t.keepSubtaskCompletion(old)
 	s.Tasks[i] = t
@@ -438,6 +547,48 @@ func (s State) DayCounts(from, to Day, f Filter) map[Day]int {
 	return out
 }
 
+// Series is a repeating task shown in the series overview. It has no
+// single date: Day is the representative date for actions and Ended reports
+// whether the rule has no occurrences left on or after the reference date.
+type Series struct {
+	Task    Task
+	Day     Day
+	Status  Status
+	Ended   bool
+	History int
+	Done    int
+}
+
+// SeriesList returns every repeating task matching f, ordered by title.
+// A status filter applies to the representative occurrence only.
+func (s State) SeriesList(today Day, f Filter) []Series {
+	var out []Series
+	for _, t := range s.Tasks {
+		if !t.Repeats() || !f.matchesTask(t) {
+			continue
+		}
+		day, ended := t.SeriesDate(today)
+		item := Series{Task: t, Day: day, Ended: ended, History: len(t.History)}
+		item.Status = t.statusOn(day)
+		for _, status := range t.History {
+			if status == Done {
+				item.Done++
+			}
+		}
+		if !f.matchesStatus(item.Status) {
+			continue
+		}
+		out = append(out, item)
+	}
+	slices.SortFunc(out, func(a, b Series) int {
+		if n := strings.Compare(a.Task.Title, b.Task.Title); n != 0 {
+			return n
+		}
+		return strings.Compare(a.Task.ID, b.Task.ID)
+	})
+	return out
+}
+
 // OnDates expands occurrences in one pass for a calendar range, inclusive.
 // Each day's rows have the same order as OnDate's result.
 func (s State) OnDates(from, to Day, f Filter) map[Day][]Occurrence {
@@ -514,17 +665,30 @@ func (s State) validateTask(t Task) error {
 	if _, ok := ParseDay(string(t.Start)); t.Start != "" && !ok {
 		return errors.New("日期需填写有效的 YYYY-MM-DD（1900–9999 年）")
 	}
-	if t.Clock != "" {
-		clock, err := time.Parse("15:04", t.Clock)
-		if err != nil || clock.Format("15:04") != t.Clock || t.Start == "" {
-			return errors.New("填写时间时必须有日期，时间格式为 HH:MM（24 小时制）")
+	if t.Clock != "" && (t.Start == "" || !validClock(t.Clock)) {
+		return errors.New("填写任务时间时必须有日期，时间格式为 HH:MM（24 小时制）")
+	}
+	if err := t.Reminder.validate(t); err != nil {
+		return err
+	}
+	if _, ok := ParseDay(string(t.Deadline)); t.Deadline != "" && !ok {
+		return errors.New("截止日期需填写有效的 YYYY-MM-DD（1900–9999 年）")
+	}
+	if t.DeadlineClock != "" {
+		if t.Deadline == "" || !validClock(t.DeadlineClock) {
+			return errors.New("填写截止时间时必须有截止日期，时间格式为 HH:MM（24 小时制）")
 		}
 	}
-	if t.Reminder.Enabled && (t.Start == "" || t.Clock == "") {
-		return errors.New("开启强制提醒前，请填写日期和时间")
+	if t.Repeats() && t.Deadline != "" {
+		return errors.New("周期任务不能设置截止日期，请改为单次任务")
 	}
-	if t.Reminder.LeadMinutes < 0 || t.Reminder.LeadMinutes > MaxLeadMinutes {
-		return fmt.Errorf("提前时间须在 0–%d 分钟内", MaxLeadMinutes)
+	if r := t.DeadlineReceipt; r != nil {
+		// ReminderTriggerUnix may outlive a disabled reminder; it is then
+		// ignored and cleared on the next edit.
+		if t.Deadline == "" || t.Repeats() || r.AnchorUnix <= 0 ||
+			(r.ReminderTriggerUnix != 0 && r.ReminderTriggerUnix >= r.AnchorUnix) {
+			return errors.New("截止提醒记录无效")
+		}
 	}
 	r := t.Repeat
 	if t.Repeats() {
@@ -560,8 +724,30 @@ func (s State) validate() error {
 			return errors.New("鼠标动作设置无效")
 		}
 	}
+	for _, action := range [...]Action{s.Settings.BlankClick, s.Settings.BlankDoubleClick} {
+		if !slices.Contains(BlankActions[:], action) {
+			return errors.New("空白处鼠标动作设置无效")
+		}
+	}
 	if n := s.Settings.ScheduleDays; n < 1 || n > MaxScheduleDays {
 		return fmt.Errorf("周期日程显示天数应为 1–%d 天", MaxScheduleDays)
+	}
+	if n := s.Settings.EffectiveFontSize(); n < MinFontSize || n > MaxFontSize {
+		return fmt.Errorf("字号应为 %d–%d px", MinFontSize, MaxFontSize)
+	}
+	for id, width := range s.Settings.ColumnWidths {
+		if width < MinColumnWidth || width > MaxColumnWidth {
+			return fmt.Errorf("清单列宽应为 %d–%d px", MinColumnWidth, MaxColumnWidth)
+		}
+		// The empty ID is the 未分类 column; any other ID must exist.
+		if id != "" && s.categoryIndex(id) < 0 {
+			return errors.New("清单列宽指向了不存在的分类")
+		}
+	}
+	switch s.Settings.FontStyle {
+	case FontSystem, FontYaHei, FontYaHeiBold, FontDengXian, FontSimSun:
+	default:
+		return errors.New("请选择有效的字体样式")
 	}
 	if err := s.Settings.Robot.Validate(); err != nil {
 		return err

@@ -200,9 +200,18 @@ func Init() error {
 	return registerAppWindow(reminderWindowClass)
 }
 
+func loadAppIcon() uintptr {
+	const appIconResourceID = 1 // RT_GROUP_ICON in winres/winres.json
+	if icon, _, _ := pLoadIcon.Call(instance, appIconResourceID); icon != 0 {
+		return icon
+	}
+	icon, _, _ := pLoadIcon.Call(0, 32512) // fallback: system IDI_APPLICATION
+	return icon
+}
+
 func registerAppWindow(name string) error {
 	cursor, _, _ := pLoadCursor.Call(0, 32512)
-	icon, _, _ := pLoadIcon.Call(0, 32512)
+	icon := loadAppIcon()
 	type wndClassEx struct {
 		Size, Style                        uint32
 		Proc                               uintptr
