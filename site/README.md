@@ -1,16 +1,17 @@
 # 任务日程官网
 
-纯静态站点，无构建步骤：直接上传 `site/` 目录到任意静态托管即可（根路径使用，`index.html` 在目录顶层）。
+纯静态站点，无构建步骤：直接上传 `site/` 目录到任意静态托管即可（根路径使用，`index.html` 在目录顶层）。支持三种语言（简体、繁体、英文）与明暗两种站点配色。
 
 ## 目录
 
 ```text
 site/
-  index.html            单页官网
+  index.html            单页官网；文案元素带 data-i18n 标记
   release.sh            按 VERSION 同步页面上的版本号与下载地址
   assets/
-    css/style.css
-    js/site.js          视图切换、主题对比、滚动入场
+    css/style.css       含浅色与夜间两套 CSS 变量（html[data-theme="dark"]）
+    js/i18n.js          三语文案字典与语言切换
+    js/site.js          站点明暗主题、视图切换、外观对比、滚动入场
     app-icon.png        应用图标（来源 winres/app-icon.png）
     favicon.png         32×32
     favicon-64.png      64×64
@@ -35,7 +36,7 @@ site/
 | `detail.jpg` | 1100×1132 | 任务详情 |
 | `editor.jpg` | 1100×1116 | 编辑任务 |
 | `reminder.jpg` | 1100×1116 | 编辑任务中的提醒设置 |
-| `night.jpg` | 1349×869 | 夜间主题清单 |
+| `night.jpg` | 1349×869 | 应用夜间主题清单（站点配色之外的截图） |
 | `detail-checklist.png` | 1232×560 | 清单行放大细节 |
 | `detail-holiday.png` | 1188×312 | 农历 / 节气 / 班休放大细节 |
 
@@ -49,3 +50,18 @@ sh site/release.sh --check  # 只检查，不一致时以非零状态退出
 ```
 
 脚本只改这两处，不碰其他内容。发布新版时先确认 GitHub Releases 里已有对应的 ZIP，再更新页面。
+
+## 多语言
+
+语言由 [i18n.js](assets/js/i18n.js) 内置字典驱动，切换优先级：`?lang=` 参数 → localStorage → 浏览器语言 → 默认简体。用户选择写入 localStorage 并同步到 URL（`?lang=zh-TW` / `?lang=en`），可分享、可被搜索引擎按 `hreflang` 收录。新增语言时复制一份字典并补全键值即可；缺键自动回退到简体中文。
+
+注意：界面截图全部是简体中文版应用的实拍，繁体和英文页面在截图下方显示一行「截图为简体中文界面」的说明（`note.screenshots` 键，简体下为空）。
+
+## 站点明暗配色
+
+站点自身的明暗主题与应用截图里的外观预览相互独立：
+
+- 优先级：localStorage（`taskcalendar.site.theme`）→ 系统偏好（`prefers-color-scheme`）→ 浅色。选择在 `<head>` 内联脚本中完成，深色模式下不会闪白屏。
+- 顶栏月亮/太阳按钮手动切换并记忆；未手动选择时跟随系统变化。
+- 两套配色都满足 WCAG AA 对比度（正文 ≥ 7:1，辅助文字 ≥ 5:1）。
+
