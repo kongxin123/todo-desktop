@@ -389,9 +389,9 @@ func (a *app) settingsEditor() {
 		case registered && !currentPath:
 			setText(startupHint, "启动项指向其他位置。先取消，再勾选可更新为当前程序。")
 		case registered:
-			setText(startupHint, "已登记：登录后进入托盘。是否启动以 Windows「启动应用」设置为准。")
+			setText(startupHint, "已登记：登录后进入托盘；双击程序会显示窗口。是否启动以 Windows「启动应用」设置为准。")
 		default:
-			setText(startupHint, "未登记启动项。勾选后在登录 Windows 时启动并进入托盘。")
+			setText(startupHint, "未登记启动项。勾选后在登录 Windows 时启动并进入托盘；双击程序会显示窗口。")
 		}
 	}
 	refreshStartup()

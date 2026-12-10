@@ -184,9 +184,9 @@ func (v *imguiView) settingsEditor() {
 			case registered && !currentPath:
 				ui.Wrap("启动项指向其他位置。取消后重新勾选可更新为当前程序。", ui.TextSmall)
 			case registered:
-				ui.Wrap("已登记：登录后进入托盘。是否运行以 Windows「启动应用」设置为准。", ui.TextSmall)
+				ui.Wrap("已登记：登录后进入托盘；双击程序会显示窗口。是否运行以 Windows「启动应用」设置为准。", ui.TextSmall)
 			default:
-				ui.Wrap("未登记启动项。勾选后将在登录 Windows 时进入托盘。", ui.TextSmall)
+				ui.Wrap("未登记启动项。勾选后将在登录 Windows 时启动并进入托盘；双击程序会显示窗口。", ui.TextSmall)
 			}
 			ui.Line()
 			ui.Text("钉钉群机器人", ui.TextTitle)

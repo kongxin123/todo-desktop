@@ -110,6 +110,9 @@ func Run(options LaunchOptions) error {
 	if options.CustomDataDir {
 		startup.dataDir = options.DataDir
 	}
+	// Earlier releases registered sign-in without the tray argument. Add it
+	// so the next sign-in stays in the tray as it now does for new registrations.
+	_ = startup.upgrade()
 	today := tasks.DayOf(time.Now())
 	a := &app{store: store, state: store.Snapshot(), dpi: dpiForSystem(),
 		day: today, today: today, ctx: ctx, startup: startup, sendRobot: dingtalk.Send,
