@@ -230,6 +230,24 @@ func (v *imguiView) taskEditor(original tasks.Task) {
 		v.notice("任务已保存")
 	}
 	save := func() {
+		// Manual date and time entry is checked here so the message points at
+		// the exact field instead of a generic save failure.
+		for _, field := range [...]struct{ label, value string }{
+			{"起始日期", start},
+			{"任务时间", draft.Clock},
+			{"截止日期", deadline},
+			{"截止时间", deadlineClock},
+			{"结束日期", until},
+		} {
+			message := dateProblem(field.value)
+			if field.label == "任务时间" || field.label == "截止时间" {
+				message = clockProblem(field.value)
+			}
+			if message != "" {
+				v.warn(field.label + "：" + message)
+				return
+			}
+		}
 		next := draft
 		next.Start = tasks.Day(strings.TrimSpace(start))
 		next.Clock = strings.TrimSpace(next.Clock)
@@ -278,11 +296,11 @@ func (v *imguiView) taskEditor(original tasks.Task) {
 			// Deadline reminders need a one-off deadline, so keep the reminder
 			// on its fixed-clock mode instead of rejecting the whole save.
 			next.Reminder = tasks.ReminderOptions{Enabled: true, Delivery: next.Reminder.Delivery}
-			hour, minute := reminder.hour, reminder.minute
-			if hour < 0 || minute < 0 {
-				hour, minute = 9, 0
+			clock, ok := tasks.ParseClock(strings.TrimSpace(reminder.clock))
+			if !ok {
+				clock = "09:00"
 			}
-			next.Reminder.Clock = fmt.Sprintf("%02d:%02d", hour, minute)
+			next.Reminder.Clock = clock
 		}
 		if original.Repeats() && (original.Repeat != next.Repeat || original.Start != next.Start) {
 			hasChecks := slices.ContainsFunc(original.Subtasks, func(item tasks.Subtask) bool { return len(item.Completed) > 0 })
@@ -325,17 +343,14 @@ func (v *imguiView) taskEditor(original tasks.Task) {
 
 			ui.Text("起始日期", ui.TextRegular)
 			ui.SameLine()
-			ui.Input("start", &start, ui.Vec{X: 136}, 0)
-			ui.SameLine()
-			if ui.Button("选日期…###task-start-picker", 88, ui.Plain) {
-				v.chooseDate("选择起始日期", start, v.a.today, func(day tasks.Day) { start = string(day) })
-			}
+			v.imguiDateField("start", &start, 136, "task-start-picker", "选择起始日期", v.a.today, true)
 			if width >= 450 {
 				ui.SameLine()
 			}
 			ui.Text("任务时间", ui.TextRegular)
 			ui.SameLine()
-			ui.Input("clock", &draft.Clock, ui.Vec{X: 82}, 0)
+			hour, minute := clockOf(draft.Clock, 9, 0)
+			v.imguiClockField("clock", "task-clock-picker", &draft.Clock, 82, hour, minute)
 			dateHelp := "日期 YYYY-MM-DD，时间 HH:MM；无日期时只在清单显示。"
 			switch {
 			case v.mode == imguiSchedule:
@@ -365,7 +380,8 @@ func (v *imguiView) taskEditor(original tasks.Task) {
 			ui.SameLine()
 			ui.Text("截止时间", ui.TextRegular)
 			ui.SameLine()
-			ui.Input("deadline-clock", &deadlineClock, ui.Vec{X: 82}, 0)
+			deadlineHour, deadlineMinute := clockOf(deadlineClock, 18, 0)
+			v.imguiClockField("deadline-clock", "task-deadline-clock-picker", &deadlineClock, 82, deadlineHour, deadlineMinute)
 			ui.EndDisabled()
 			deadlineHelp := "截止时间可留空，表示截止当天结束；留空时提醒按当天 09:00 计算。"
 			if repeating {
@@ -454,15 +470,11 @@ func (v *imguiView) drawRepeatValidity(width float32, start string, until *strin
 	}
 	ui.Text("结束日期", ui.TextRegular)
 	ui.SameLine()
-	ui.Input("until", until, ui.Vec{X: 136}, 0)
-	ui.SameLine()
-	if ui.Button("选日期…###task-end-picker", 88, ui.Plain) {
-		initial, ok := tasks.ParseDay(strings.TrimSpace(start))
-		if !ok {
-			initial = v.a.today
-		}
-		v.chooseDate("选择结束日期", *until, initial, func(day tasks.Day) { *until = string(day) })
+	initial, ok := tasks.ParseDay(strings.TrimSpace(start))
+	if !ok {
+		initial = v.a.today
 	}
+	v.imguiDateField("until", until, 136, "task-end-picker", "选择结束日期", initial, true)
 	ui.Wrap("从起始日期到结束日期生效，包含首尾两天。", ui.TextMuted)
 }
 

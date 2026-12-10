@@ -74,6 +74,15 @@ func validClock(value string) bool {
 	return err == nil && clock.Format(clockLayout) == value
 }
 
+// ParseClock validates a 24-hour time typed or chosen in the UI. It returns the
+// canonical HH:MM form when the input is an exact, valid time.
+func ParseClock(value string) (string, bool) {
+	if !validClock(value) {
+		return "", false
+	}
+	return value, true
+}
+
 func (r ReminderOptions) validate(t Task) error {
 	switch r.Delivery {
 	case ReminderBoth, ReminderDesktop, ReminderDingTalk:

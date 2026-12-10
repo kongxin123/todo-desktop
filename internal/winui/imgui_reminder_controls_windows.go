@@ -7,7 +7,6 @@ import (
 	"fmt"
 	"strconv"
 	"strings"
-	"time"
 
 	ui "todo-desktop/internal/imgui"
 	"todo-desktop/internal/tasks"
@@ -18,8 +17,8 @@ import (
 // the reminder time itself independent from the task time.
 type taskReminderDraft struct {
 	enabled       bool
-	mode          int // 0 fixed clock, 1 relative to task time, 2 relative to deadline
-	hour, minute  int
+	mode          int    // 0 fixed clock, 1 relative to task time, 2 relative to deadline
+	clock         string // typed HH:MM kept while the picker is open
 	lead          string
 	delivery      tasks.ReminderDelivery
 	deadline      bool // the edited task has a deadline date
@@ -35,9 +34,9 @@ const (
 func newTaskReminderDraft(t tasks.Task) taskReminderDraft {
 	r := t.Reminder
 	draft := taskReminderDraft{
-		enabled: r.Enabled,
-		mode:    reminderModeFixed,
-		hour:    -1, minute: -1,
+		enabled:  r.Enabled,
+		mode:     reminderModeFixed,
+		clock:    r.Clock,
 		lead:     strconv.Itoa(r.LeadMinutes),
 		delivery: r.Delivery,
 	}
@@ -60,8 +59,8 @@ func newTaskReminderDraft(t tasks.Task) taskReminderDraft {
 	if clock == "" {
 		clock = t.Clock
 	}
-	if at, err := time.Parse("15:04", clock); err == nil {
-		draft.hour, draft.minute = at.Hour(), at.Minute()
+	if at, ok := tasks.ParseClock(clock); ok {
+		draft.clock = at
 	}
 	return draft
 }
@@ -97,10 +96,11 @@ func (d taskReminderDraft) options() (tasks.ReminderOptions, error) {
 		}
 		r.LeadMinutes = minutes
 	default:
-		if d.hour < 0 || d.minute < 0 {
-			return tasks.ReminderOptions{}, errors.New("请选择提醒的小时和分钟。")
+		clock, ok := tasks.ParseClock(strings.TrimSpace(d.clock))
+		if !ok {
+			return tasks.ReminderOptions{}, errors.New("提醒时间格式应为 HH:MM（24 小时制），例如 16:30。")
 		}
-		r.Clock = fmt.Sprintf("%02d:%02d", d.hour, d.minute)
+		r.Clock = clock
 	}
 	return r, nil
 }
@@ -161,13 +161,11 @@ func (v *imguiView) drawTaskReminder(d *taskReminderDraft, deadline tasks.Day) {
 	default:
 		ui.Text("提醒时间", ui.TextRegular)
 		ui.SameLine()
-		reminderTimeCombo("reminder-hour", 24, &d.hour)
-		ui.SameLine()
-		ui.Text("时", ui.TextRegular)
-		ui.SameLine()
-		reminderTimeCombo("reminder-minute", 60, &d.minute)
-		ui.SameLine()
-		ui.Text("分", ui.TextRegular)
+		hour, minute := clockOf(d.clock, 9, 0)
+		v.imguiClockField("reminder-clock", "reminder-clock-picker", &d.clock, 82, hour, minute)
+		if message := clockProblem(d.clock); message != "" {
+			ui.Wrap(message, ui.TextDanger)
+		}
 	}
 	if d.mode == reminderModeDeadline && !d.deadline {
 		ui.Wrap("请先在任务中填写截止日期，再使用按截止时间提醒。", ui.TextDanger)
