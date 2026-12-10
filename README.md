@@ -106,10 +106,10 @@ go vet ./...
 
 ## 发布流程
 
-1. 完成一组源码改动后，参照 [GitHub Releases](../../releases) 更新 [VERSION](VERSION)（例如 `v0.2.0` → `v0.3.0`）。程序与发布包使用同一个版本号。用 `go run . -version` 可查询当前源码的构建版本，不启动界面或读取任务数据；已构建的程序也支持 `-version`。
-2. 在 Windows 上把 Go 和 Zig 加入 `PATH`，运行 `powershell -NoProfile -ExecutionPolicy Bypass -File .\scripts\package-windows.ps1`。脚本依次执行测试、静态检查和 Windows x64 编译，成功后在 `bin` 生成带版本号的 ZIP。包内只包含本次编译的程序和 ImGui 许可，不包含本地数据；同名包不会被覆盖。
-3. 只提交本次改动及版本号，推送到已有的 GitHub 远程并合入 `main`。源码或构建配置改动会触发 [Windows release](.github/workflows/windows-release.yml) 从同一个提交重新测试、编译和打包。
-4. 成功后到 GitHub Releases 确认该版本的标签和 ZIP。检查或构建失败时不会发布；已用标签不能指向新提交。不要提交产物，不要上传裸 EXE 或用旧构建代替新版。
+1. 参照 [GitHub Releases](../../releases) 更新 [VERSION](VERSION)，并在 `docs/releases/<版本号>.md` 写明相对上一个发布版本的实际新增、改进和修复，逐条说明影响。该文件用作 GitHub Release 正文。程序与发布包使用同一个版本号；运行程序并传入 `-version` 可查询版本，不打开界面或读取任务数据。
+2. 在 Windows 上把 Go 和 Zig 加入 `PATH`，运行 `powershell -NoProfile -ExecutionPolicy Bypass -File .\scripts\package-windows.ps1`。脚本依次执行测试、静态检查和编译，Go 与原生代码都使用通用 x64 指令集，成功后在 `bin` 生成带版本号的 ZIP。包内只包含本次编译的程序和 ImGui 许可，不包含本地数据；同名包不会被覆盖。
+3. 只提交本次改动、版本号和发布说明，推送到已有的 GitHub 远程并合入 `main`。源码或构建配置改动会触发 [Windows release](.github/workflows/windows-release.yml) 从同一个提交重新测试、编译和打包。
+4. 到 GitHub Releases 确认该版本的标签、正文和 ZIP。解压实际发布的 ZIP，按项目验证规则核对版本并验证主窗口能打开。检查、构建失败或缺少发布说明时不会发布；已用标签不能指向新提交。不要提交产物，不要上传裸 EXE 或用旧构建代替新版。
 
 ## 应用图标
 

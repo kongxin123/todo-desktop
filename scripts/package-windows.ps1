@@ -27,9 +27,13 @@ try {
     $exe = Join-Path $staging 'TaskCalendar-ImGui.exe'
     $env:GOOS = 'windows'
     $env:GOARCH = 'amd64'
+    $env:GOAMD64 = 'v1'
     $env:CGO_ENABLED = '1'
-    $env:CC = 'zig cc'
-    $env:CXX = 'zig c++'
+    # GOAMD64 does not constrain Zig. Use baseline x64 for C/C++ and the external link,
+    # or Zig can emit instructions such as AVX-512 that are only supported on the build host.
+    $zigTarget = '-target x86_64-windows-gnu -march=x86_64'
+    $env:CC = "zig cc $zigTarget"
+    $env:CXX = "zig c++ $zigTarget"
 
     Push-Location -LiteralPath $repoRoot
     try {
