@@ -158,6 +158,13 @@ const (
 	// readable title and narrow enough to leave room for a neighbor.
 	MinColumnWidth = 120
 	MaxColumnWidth = 720
+
+	// ChecklistMinColumns is the number of category columns the checklist
+	// keeps on screen when all categories do not fit. Zero keeps the default,
+	// so data written before this setting existed keeps its old behavior.
+	DefaultChecklistMinColumns = 3
+	MinChecklistMinColumns     = 1
+	MaxChecklistMinColumns     = 6
 )
 
 type Settings struct {
@@ -176,7 +183,53 @@ type Settings struct {
 	CalendarWorkday      bool            `json:"calendarWorkday"`
 	CalendarHolidaySync  bool            `json:"calendarHolidaySync,omitempty"`
 	CalendarHolidayYears HolidayYears    `json:"calendarHolidayYears,omitzero"`
+	ChecklistMinColumns  int             `json:"checklistMinColumns,omitempty"`
 	ColumnWidths         map[string]int  `json:"columnWidths,omitempty"` // category ID to logical px
+}
+
+// EffectiveChecklistMinColumns resolves zero, which means the setting was
+// never saved, to the default. Values outside the supported range are invalid
+// and do not occur in saved data.
+func (s Settings) EffectiveChecklistMinColumns() int {
+	if s.ChecklistMinColumns < MinChecklistMinColumns || s.ChecklistMinColumns > MaxChecklistMinColumns {
+		return DefaultChecklistMinColumns
+	}
+	return s.ChecklistMinColumns
+}
+
+// ChecklistColumnWidths assigns logical widths to the visible checklist
+// columns. A saved width wins. Unsaved columns share the board evenly so every
+// category fits when possible; with too many categories they stay at the
+// minimum width and the board scrolls horizontally. If that would show fewer
+// than minVisible columns at once, the unsaved columns widen until at least
+// that many fit.
+func ChecklistColumnWidths(saved map[string]int, ids []string, boardWidth, gap float32, minVisible int) []float32 {
+	widths := make([]float32, len(ids))
+	fixed, unsaved := float32(0), 0
+	for i, id := range ids {
+		if width, ok := saved[id]; ok && width > 0 {
+			widths[i] = float32(width)
+			fixed += float32(width)
+		} else {
+			unsaved++
+		}
+	}
+	gaps := float32(max(0, len(ids)-1)) * gap
+	available := boardWidth - fixed - gaps
+	// Fit every unsaved column when the board is wide enough. Otherwise use the
+	// minimum width and let the board scroll, but never show fewer columns than
+	// requested; that many may slightly overhang the scrollbar gutter.
+	share := available / float32(max(1, unsaved))
+	if share < float32(MinColumnWidth) {
+		visible := float32(max(1, min(unsaved, minVisible)))
+		share = max(float32(MinColumnWidth), (boardWidth-(visible-1)*gap)/visible)
+	}
+	for i := range widths {
+		if widths[i] == 0 {
+			widths[i] = share
+		}
+	}
+	return widths
 }
 
 // UnmarshalJSON keeps old JSON data working. The former
@@ -739,6 +792,9 @@ func (s State) validate() error {
 	}
 	if n := s.Settings.EffectiveFontSize(); n < MinFontSize || n > MaxFontSize {
 		return fmt.Errorf("字号应为 %d–%d px", MinFontSize, MaxFontSize)
+	}
+	if n := s.Settings.ChecklistMinColumns; n != 0 && (n < MinChecklistMinColumns || n > MaxChecklistMinColumns) {
+		return fmt.Errorf("分类列最少显示数量应为 %d–%d 列", MinChecklistMinColumns, MaxChecklistMinColumns)
 	}
 	for id, width := range s.Settings.ColumnWidths {
 		if width < MinColumnWidth || width > MaxColumnWidth {

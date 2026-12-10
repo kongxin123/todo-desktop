@@ -30,6 +30,8 @@ func imguiFontIndex(style tasks.FontStyle) int {
 	return 0
 }
 
+func minColumnsLabel(n int) string { return strconv.Itoa(n) + " 列" }
+
 func fontSizeLabel(size int) string {
 	label := strconv.Itoa(size) + " px"
 	if size == tasks.DefaultFontSize {
@@ -121,7 +123,20 @@ func (v *imguiView) settingsEditor() {
 			if ui.Button("颜色管理", 112, ui.Plain) {
 				v.colorEditor()
 			}
-			ui.Text("分类和颜色的改动会即时保存。", ui.TextSmall)
+			ui.Space(4)
+			ui.Text("分类最少显示", ui.TextRegular)
+			ui.SameLine()
+			if ui.Combo("checklist-min-columns", minColumnsLabel(next.EffectiveChecklistMinColumns()), 112) {
+				for n := tasks.MinChecklistMinColumns; n <= tasks.MaxChecklistMinColumns; n++ {
+					if imguiBoardOption("min-columns/"+strconv.Itoa(n), minColumnsLabel(n), n == next.EffectiveChecklistMinColumns()) {
+						next.ChecklistMinColumns = n
+					}
+				}
+				ui.EndCombo()
+			}
+			ui.SameLine()
+			ui.Text("列（列多时横向滚动查看其余分类）", ui.TextSmall)
+			ui.Wrap("「全部分类」会把可用的列宽平均分给各分类。列太多时至少保留所选列数，并可拖动底部的横向滚动条查看其余分类；各列的拖动分隔线仍可单独调整宽度。分类和颜色的改动会即时保存。", ui.TextSmall)
 			ui.Line()
 			ui.Text("列表鼠标动作", ui.TextTitle)
 			width := max(1, (ui.Available().X-28)/3)

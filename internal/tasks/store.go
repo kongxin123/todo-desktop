@@ -18,8 +18,11 @@ const (
 	DatabaseName  = "tasks.sqlite3"
 	LegacyName    = "data.json"
 	applicationID = 0x54434c44
-	schemaVersion = 14
+	schemaVersion = 15
 )
+
+//go:embed schema_checklist_min_columns.sql
+var schemaChecklistMinColumns string
 
 //go:embed schema_calendar_holiday_years.sql
 var schemaCalendarHolidayYears string
@@ -207,6 +210,11 @@ func openSnapshot(db *sql.DB, seed *State, initial func() (State, error)) (*Stor
 				return nil, fmt.Errorf("无法升级班休缓存年份设置：%w", err)
 			}
 		}
+		if version < 15 {
+			if _, err = tx.Exec(schemaChecklistMinColumns); err != nil {
+				return nil, fmt.Errorf("无法升级分类列最少显示数量设置：%w", err)
+			}
+		}
 		s.state, s.revision, err = readSnapshot(tx)
 		if err != nil {
 			return nil, err
@@ -232,7 +240,8 @@ func openSnapshot(db *sql.DB, seed *State, initial func() (State, error)) (*Stor
 		s.state = *seed
 		schema := strings.Join([]string{schemaV1, schemaSubtasks, schemaSchedule, schemaBlankDoubleClick,
 			schemaTheme, schemaReminderClock, schemaReminderDelivery, schemaFontPreferences, schemaDeadline,
-			schemaBlankActions, schemaCalendarMarks, schemaColumnWidths, schemaCalendarHolidaySync, schemaCalendarHolidayYears}, "\n")
+			schemaBlankActions, schemaCalendarMarks, schemaColumnWidths, schemaCalendarHolidaySync, schemaCalendarHolidayYears,
+			schemaChecklistMinColumns}, "\n")
 		if _, err = tx.Exec(schema); err != nil {
 			return nil, err
 		}

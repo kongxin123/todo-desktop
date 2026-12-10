@@ -655,33 +655,22 @@ func (v *imguiView) drawBoardColumns(r imguiBoardRect, columns []imguiBoardColum
 }
 
 // columnWidths returns each visible column's width. A saved width wins; the
-// rest share what is left of the board evenly, so mixed saved and unsaved
-// columns still fill the row without overflowing it. An in-progress resize
+// rest share what is left of the board, keeping the configured minimum number
+// of columns in view and scrolling the others into view. An in-progress resize
 // overrides its own column so the width follows the pointer live.
 func (v *imguiView) columnWidths(columns []imguiBoardColumn, boardWidth, gap float32) []float32 {
-	saved := v.a.state.Settings.ColumnWidths
-	widths := make([]float32, len(columns))
-	fixed, count := float32(0), 0
+	saved := make(map[string]int, len(columns))
+	for id, width := range v.a.state.Settings.ColumnWidths {
+		saved[id] = width
+	}
+	if v.columnResize != nil {
+		saved[v.columnResize.category] = v.columnResize.current
+	}
+	ids := make([]string, len(columns))
 	for i, column := range columns {
-		width, ok := saved[column.id]
-		if v.columnResize != nil && v.columnResize.category == column.id {
-			width, ok = v.columnResize.current, true
-		}
-		if ok && width > 0 {
-			widths[i], fixed = float32(width), fixed+float32(width)
-		} else {
-			count++
-		}
+		ids[i] = column.id
 	}
-	if count > 0 {
-		share := max(float32(tasks.MinColumnWidth), (boardWidth-fixed-float32(len(columns)-1)*gap)/float32(count))
-		for i := range widths {
-			if widths[i] == 0 {
-				widths[i] = share
-			}
-		}
-	}
-	return widths
+	return tasks.ChecklistColumnWidths(saved, ids, boardWidth, gap, v.a.state.Settings.EffectiveChecklistMinColumns())
 }
 
 // drawColumnResizers puts a grab area in every gap between columns. While the
