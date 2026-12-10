@@ -1,0 +1,363 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>任务日程 · 一个安静的 Windows 待办与日历</title>
+  <meta name="description" content="任务日程是一款 Windows 10/11 x64 待办应用：分类清单、月历、周期日程与重复任务，数据保存在本机 SQLite。农历、节日、班休、子任务和桌面提醒都内置其中。">
+  <meta name="theme-color" content="#fbfbfa">
+  <link rel="icon" type="image/png" sizes="32x32" href="assets/favicon.png">
+  <link rel="icon" type="image/png" sizes="64x64" href="assets/favicon-64.png">
+  <link rel="apple-touch-icon" href="assets/app-icon.png">
+  <meta property="og:type" content="website">
+  <meta property="og:title" content="任务日程 · 一个安静的 Windows 待办与日历">
+  <meta property="og:description" content="分类清单、月历、周期日程与重复任务；本地 SQLite 存储，原生渲染，离线可用。">
+  <meta property="og:image" content="assets/og-image.png">
+  <meta property="og:image:width" content="1200">
+  <meta property="og:image:height" content="630">
+  <meta property="og:site_name" content="任务日程">
+  <meta property="og:locale" content="zh_CN">
+  <meta name="twitter:card" content="summary_large_image">
+  <meta name="twitter:title" content="任务日程 · 一个安静的 Windows 待办与日历">
+  <meta name="twitter:description" content="分类清单、月历、周期日程与重复任务；本地 SQLite 存储，原生渲染，离线可用。">
+  <meta name="twitter:image" content="assets/og-image.png">
+  <link rel="canonical" href="https://todo.52safe.top/">
+  <link rel="stylesheet" href="assets/css/style.css">
+</head>
+<body>
+  <a class="skip" href="#main">跳到正文</a>
+
+  <header class="site-header" id="top">
+    <div class="header-inner">
+      <a class="brand" href="#top" aria-label="任务日程首页">
+        <img src="assets/app-icon.png" alt="" width="30" height="30">
+        <span>任务日程</span>
+      </a>
+      <nav class="site-nav" aria-label="主导航">
+        <a href="#views">界面</a>
+        <a href="#details">细节</a>
+        <a href="#strengths">优势</a>
+        <a href="#reminders">提醒</a>
+        <a href="#appearance">外观</a>
+      </nav>
+      <a class="button button-small" href="#download">下载</a>
+    </div>
+  </header>
+
+  <main id="main">
+    <section class="hero">
+      <div class="wrap">
+        <div class="hero-copy">
+          <p class="eyebrow">Windows 10 / 11 · x64 · 离线可用</p>
+          <h1>把任务、日历与提醒<span>收进一张安静的书桌。</span></h1>
+          <p class="lede">
+            任务日程是一款原生 Windows 待办应用。按分类并列清单，用月历看全局，
+            用周期日程安排一周，用重复任务管好每一条长期习惯。数据只留在本机。
+          </p>
+          <div class="actions">
+            <a class="button button-primary" href="#download">下载 Windows 版</a>
+            <a class="button" href="https://github.com/kongxin123/todo-desktop" target="_blank" rel="noopener">查看源代码<span class="arrow" aria-hidden="true">↗</span></a>
+          </div>
+          <ul class="facts" aria-label="要点">
+            <li><strong>本地 SQLite</strong><span>任务不经过云端</span></li>
+            <li><strong>双击即用</strong><span>免安装、无依赖</span></li>
+            <li><strong>四种视图</strong><span>清单 · 日历 · 日程 · 系列</span></li>
+            <li><strong>离线可用</strong><span>提醒与日历照常</span></li>
+          </ul>
+        </div>
+
+        <figure class="hero-shot window-frame">
+          <img src="assets/screens/hero.jpg" width="1349" height="677"
+               alt="任务日程的任务清单视图：工作、生活、学习与未分类四列并行，任务带颜色标记、截止日期和子任务进度。">
+          <figcaption>任务清单 · 每个分类一列，拖动任务即可换列</figcaption>
+        </figure>
+      </div>
+    </section>
+
+    <section class="section" id="views">
+      <div class="wrap">
+        <header class="section-head reveal">
+          <p class="eyebrow">界面</p>
+          <h2>一套数据，四种看法</h2>
+          <p class="section-lede">同一批任务，可以从清单、月历、周期日程或系列汇总进入。筛选条件在视图之间保持一致，切换时不会丢失上下文。</p>
+        </header>
+
+        <div class="viewer reveal" data-viewer>
+          <div class="viewer-tabs" role="tablist" aria-label="界面视图">
+            <button role="tab" id="tab-list" aria-controls="panel-list" aria-selected="true" data-tab="list">任务清单</button>
+            <button role="tab" id="tab-calendar" aria-controls="panel-calendar" aria-selected="false" tabindex="-1" data-tab="calendar">任务日历</button>
+            <button role="tab" id="tab-schedule" aria-controls="panel-schedule" aria-selected="false" tabindex="-1" data-tab="schedule">周期日程</button>
+            <button role="tab" id="tab-series" aria-controls="panel-series" aria-selected="false" tabindex="-1" data-tab="series">重复任务</button>
+          </div>
+
+          <div class="viewer-stage">
+            <div class="viewer-panel" role="tabpanel" id="panel-list" aria-labelledby="tab-list">
+              <img src="assets/screens/list.jpg" width="1349" height="869" loading="lazy"
+                   alt="任务清单界面：四个分类列并排，显示任务颜色、截止日期与完成进度。">
+              <div class="viewer-note">
+                <h3>分类并列，一眼看清</h3>
+                <p>列宽随窗口自动计算，分类多时保留最小可见列数，其余横向滚动。拖动标题排序，拖动任务换分类。</p>
+              </div>
+            </div>
+            <div class="viewer-panel" role="tabpanel" id="panel-calendar" aria-labelledby="tab-calendar" hidden>
+              <img src="assets/screens/calendar.jpg" width="1349" height="869" loading="lazy"
+                   alt="任务日历界面：月历格内用彩色横条显示当天任务，右侧列出当天完整清单。">
+              <div class="viewer-note">
+                <h3>月历里直接读任务</h3>
+                <p>彩条沿用任务颜色，同一天多项依次排列；放不下时收成「+N」。每个日期下方还有农历、节日与班休标记。</p>
+              </div>
+            </div>
+            <div class="viewer-panel" role="tabpanel" id="panel-schedule" aria-labelledby="tab-schedule" hidden>
+              <img src="assets/screens/schedule.jpg" width="1349" height="869" loading="lazy"
+                   alt="周期日程界面：连续七天分列显示带时间的重复任务，按时间排序。">
+              <div class="viewer-note">
+                <h3>把一周摊开来看</h3>
+                <p>1–31 天自由设定，只收录入了时间或固定提醒时间的周期任务，每天按时间排序，可随时翻页。</p>
+              </div>
+            </div>
+            <div class="viewer-panel" role="tabpanel" id="panel-series" aria-labelledby="tab-series" hidden>
+              <img src="assets/screens/series.jpg" width="1349" height="869" loading="lazy"
+                   alt="重复任务界面：每个重复系列一行，列出重复规则、下次日期、完成情况与状态。">
+              <div class="viewer-note">
+                <h3>每条习惯，一行说清</h3>
+                <p>重复规则、下次日期、已完成次数一目了然。已结束的系列仍保留，随时可以编辑或重新安排。</p>
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <section class="section section-alt" id="details">
+      <div class="wrap">
+        <header class="section-head reveal">
+          <p class="eyebrow">细节</p>
+          <h2>该安静的地方安静，<br>该说清楚的地方说清楚</h2>
+          <p class="section-lede">颜色、截止、进度、农历和提醒都长在任务本身上，不需要额外记在别处。</p>
+        </header>
+
+        <div class="detail-row reveal">
+          <div class="detail-copy">
+            <p class="detail-index">01</p>
+            <h3>清单行里藏着全部上下文</h3>
+            <p>每行左侧的圆点是任务颜色，也是状态：空圈待办、实心进行中、对勾完成、横线取消。右侧直接显示截止日期、子任务进度和周期日期，逾期会转成红色。</p>
+            <ul class="ticks">
+              <li>已完成任务灰显并加删除线，不抢注意力</li>
+              <li>子任务进度<code>2/3</code>随手可见</li>
+              <li>右键编辑、双击完成，动作可自定义</li>
+            </ul>
+          </div>
+          <figure class="detail-shot window-frame">
+            <img src="assets/screens/detail-checklist.png" width="1232" height="560" loading="lazy"
+                 alt="清单放大细节：工作与生活两列，任务左侧为彩色状态圆点，右侧标出截止日期、0/3 子任务进度与删除线已完成样式。">
+          </figure>
+        </div>
+
+        <div class="detail-row detail-row-flip reveal">
+          <div class="detail-copy">
+            <p class="detail-index">02</p>
+            <h3>农历、节气与班休，写在格子里</h3>
+            <p>每个日期下方显示农历，节日或节气会取而代之。班休标记按公布的节假日与调休安排显示「休」「班」，普通周末不额外标注。</p>
+            <ul class="ticks">
+              <li>内置 2001–2027 年班休数据，离线也能看</li>
+              <li>可在设置里按年份联网更新，或导入离线 JSON</li>
+              <li>农历、节日、班休三项可分别开关</li>
+            </ul>
+          </div>
+          <figure class="detail-shot window-frame">
+            <img src="assets/screens/detail-holiday.png" width="1188" height="240" loading="lazy"
+                 alt="月历格放大细节：元旦字样旁标有「休」标记，格内是彩色任务横条。">
+          </figure>
+        </div>
+
+        <div class="detail-row reveal">
+          <div class="detail-copy">
+            <p class="detail-index">03</p>
+            <h3>任务详情，只读也完整</h3>
+            <p>状态、时间、分类、颜色、重复规则、截止、提醒方式、子任务勾选与备注集中在一页。点击遮罩即可关闭，不会误触后面的操作。</p>
+            <ul class="ticks">
+              <li>子任务可当场勾选，周期任务按发生日期分别记录</li>
+              <li>逾期任务标注「已逾期」</li>
+              <li>名称与备注可选中复制</li>
+            </ul>
+          </div>
+          <figure class="detail-shot window-frame">
+            <img src="assets/screens/detail.jpg" width="1100" height="1132" loading="lazy"
+                 alt="任务详情弹窗：任务名称、状态、时间、分类、颜色、截止时间、提醒与子任务列表、备注。">
+          </figure>
+        </div>
+
+        <div class="detail-row detail-row-flip reveal">
+          <div class="detail-copy">
+            <p class="detail-index">04</p>
+            <h3>一次编辑，安排整个系列</h3>
+            <p>按天、周、月或年重复；按周可多选星期。生效期限支持「无限期」或起止日期，结束日包含在范围内。短月自动取月末，不会跳月。</p>
+            <ul class="ticks">
+              <li>任意一次都可单独设置状态，不影响整个系列</li>
+              <li>切换重复规则时，仍存在的日期保留原有状态</li>
+              <li>子任务共用名称，每次勾选独立保存</li>
+            </ul>
+          </div>
+          <figure class="detail-shot window-frame">
+            <img src="assets/screens/editor.jpg" width="1100" height="1116" loading="lazy"
+                 alt="编辑任务窗口：任务名称、分类、颜色、起始日期、任务时间、截止日期与时间、提醒开关、重复规则、子任务和备注。">
+          </figure>
+        </div>
+      </div>
+    </section>
+
+    <section class="section" id="strengths">
+      <div class="wrap">
+        <header class="section-head reveal">
+          <p class="eyebrow">优势</p>
+          <h2>把省心做进底层</h2>
+          <p class="section-lede">没有账号、没有同步队列，也没有需要联网才能开始的启动页。</p>
+        </header>
+        <div class="cards reveal">
+          <article class="card">
+            <span class="card-icon"><svg viewBox="0 0 24 24" width="19" height="19" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3a9 9 0 1 0 9 9h-9z"/><path d="M12 3v9h9"/></svg></span>
+            <h3>数据留在本机</h3>
+            <p>任务保存在程序旁的 SQLite 文件，备份只需要复制 <code>data</code> 目录。钉钉推送和班休更新只有主动开启时才联网。</p>
+          </article>
+          <article class="card">
+            <span class="card-icon"><svg viewBox="0 0 24 24" width="19" height="19" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="4" width="18" height="16" rx="2.5"/><path d="M3 9h18M9 9v11"/></svg></span>
+            <h3>原生绘制，不套浏览器</h3>
+            <p>界面由 Dear ImGui 与 Direct3D 11 直接绘制，没有 WebView、HTML 或前端运行时，冷启动迅速，缩放跟随系统 DPI。</p>
+          </article>
+          <article class="card">
+            <span class="card-icon"><svg viewBox="0 0 24 24" width="19" height="19" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 9a6 6 0 1 1 0 6"/><path d="M3 12h3M4.5 9.5 6 12l-1.5 2.5"/></svg></span>
+            <h3>提醒不依赖窗口</h3>
+            <p>关闭到托盘后仍会提醒，到点同时发出置顶弹窗与 Windows 通知。截止当天还有一次强制提醒，确认后才消失。</p>
+          </article>
+          <article class="card">
+            <span class="card-icon"><svg viewBox="0 0 24 24" width="19" height="19" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 7h16M4 12h10M4 17h13"/><circle cx="19" cy="12" r="1.4" fill="currentColor" stroke="none"/></svg></span>
+            <h3>分类、状态、颜色各就其位</h3>
+            <p>分类可排序、可筛选；颜色分预设与自定义，改色会同步到引用它的任务，删除颜色只回退为灰色。</p>
+          </article>
+          <article class="card">
+            <span class="card-icon"><svg viewBox="0 0 24 24" width="19" height="19" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="8.5"/><path d="M12 3.5v17a8.5 8.5 0 0 0 0-17z" fill="currentColor" stroke="none"/></svg></span>
+            <h3>浅色与夜间，字号随心</h3>
+            <p>12–18 px 基础字号，五种字体可选，控件与文字一起缩放。夜间主题覆盖主窗口、对话框和提醒窗口。</p>
+          </article>
+          <article class="card">
+            <span class="card-icon"><svg viewBox="0 0 24 24" width="19" height="19" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 11a8 8 0 1 0-2.34 5.66"/><path d="M20 4v7h-7"/></svg></span>
+            <h3>单实例与开机自启</h3>
+            <p>同一登录会话只运行一个实例，重复双击会唤回已有窗口。登录自启时静默进入托盘，不打断开机。</p>
+          </article>
+        </div>
+      </div>
+    </section>
+
+    <section class="section section-alt" id="reminders">
+      <div class="wrap reminders-grid">
+        <div class="reminders-copy reveal">
+          <p class="eyebrow">提醒</p>
+          <h2>到点就出现，<br>不需要你守着</h2>
+          <p class="section-lede">固定时间、按任务时间提前，或按截止时间倒推——三种方式覆盖了大多数实际场景。</p>
+          <ul class="ticks">
+            <li>提前 0–10080 分钟，按截止时间最多提前一周</li>
+            <li>桌面弹窗、Windows 通知与钉钉群推送可组合</li>
+            <li>退出、关机或休眠期间不提醒，重新运行后补发未完成的一次性提醒</li>
+          </ul>
+          <p class="muted-note">钉钉推送为可选功能，Webhook 与加签密钥以明文保存在本机数据文件中。</p>
+        </div>
+        <figure class="reminders-shot window-frame reveal">
+          <img src="assets/screens/reminder.jpg" width="1100" height="1116" loading="lazy"
+               alt="编辑任务窗口中的提醒设置：按截止时间提前 60 分钟、通知方式为桌面弹窗并响铃，并提供提前 1 天、3 天、1 周的快捷按钮。">
+        </figure>
+      </div>
+    </section>
+
+    <section class="section" id="appearance">
+      <div class="wrap">
+        <header class="section-head reveal">
+          <p class="eyebrow">外观</p>
+          <h2>白天与夜里，都是同一种克制</h2>
+        </header>
+        <div class="theme-compare reveal" data-theme-compare>
+          <div class="theme-copy">
+            <p>主窗口使用 Element Plus 的 Theme Chalk 配色逻辑，圆角、细描边和克制的强调色。夜间主题把画布压暗，同时保持文字对比度。</p>
+            <div class="segmented" role="group" aria-label="切换浅色或夜间预览">
+              <button type="button" data-theme="light" aria-pressed="true">浅色</button>
+              <button type="button" data-theme="dark" aria-pressed="false">夜间</button>
+            </div>
+            <p class="theme-caption" data-theme-caption aria-live="polite">浅色主题 · Theme Chalk 默认配色</p>
+          </div>
+          <div class="theme-images">
+            <img class="theme-light" src="assets/screens/list.jpg" width="1349" height="869" loading="lazy"
+                 alt="浅色主题下的任务清单。">
+            <img class="theme-dark" src="assets/screens/night.jpg" width="1349" height="869" loading="lazy" hidden
+                 alt="夜间黑色主题下的任务清单。">
+          </div>
+        </div>
+
+        <div class="appearance-details reveal">
+          <figure class="window-frame">
+            <img src="assets/screens/settings.jpg" width="1100" height="1304" loading="lazy"
+                 alt="设置窗口：外观可选夜间主题、字号与字体；任务日历显示可开关农历、节日节气与班休标记，并设置班休更新年份。">
+            <figcaption>设置 → 外观与任务日历显示：改动保存后立即生效，重启后保留。</figcaption>
+          </figure>
+          <div class="appearance-notes">
+            <h3>把调节权交给你</h3>
+            <p>字号 12–18 px，紧随 Windows 显示缩放；字体可选微软雅黑、加粗雅黑、等线或宋体，未安装的字体不会出现在列表里。</p>
+            <ul class="ticks">
+              <li>浅色 / 夜间主题覆盖主窗口、对话框与提醒窗口</li>
+              <li>农历、节日与节气、班休标记各自独立开关</li>
+              <li>设置按页保存，改动立即作用到当前窗口</li>
+            </ul>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <section class="section download" id="download">
+      <div class="wrap">
+        <div class="download-card reveal">
+          <div class="download-copy">
+            <p class="eyebrow">下载</p>
+            <h2>任务日程 <span class="version">v0.6.3</span></h2>
+            <p>Windows 10 / 11 x64 可直接运行，无需安装 Go、Zig 或额外的渲染 DLL。解压后双击即可，首次运行会自动创建本地数据库。</p>
+            <div class="actions">
+              <a class="button button-primary button-large"
+                 href="https://github.com/kongxin123/todo-desktop/releases/download/v0.6.3/TaskCalendar-ImGui-v0.6.3-windows-x64.zip">
+                下载 ZIP<span class="size">约 9 MB</span>
+              </a>
+              <a class="button" href="https://github.com/kongxin123/todo-desktop/releases" target="_blank" rel="noopener">全部版本<span class="arrow" aria-hidden="true">↗</span></a>
+            </div>
+            <p class="download-note">
+              压缩包内只包含 <code>TaskCalendar-ImGui.exe</code> 与 Dear ImGui 许可，不含任何本地数据。
+            </p>
+          </div>
+          <div class="download-meta">
+            <dl>
+              <div><dt>系统</dt><dd>Windows 10 / 11，x64</dd></div>
+              <div><dt>存储</dt><dd>程序同级 <code>data</code> 目录</dd></div>
+              <div><dt>联网</dt><dd>可选（钉钉、班休更新）</dd></div>
+              <div><dt>来源</dt><dd>GitHub Releases 自动构建</dd></div>
+            </dl>
+            <p class="download-verify">每个版本都由 GitHub Actions 从对应提交重新测试、编译并打包。</p>
+          </div>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <footer class="site-footer">
+    <div class="wrap footer-inner">
+      <div class="footer-brand">
+        <img src="assets/app-icon.png" alt="" width="24" height="24">
+        <span>任务日程</span>
+        <p>一个把任务留在本机的 Windows 待办应用。</p>
+      </div>
+      <nav class="footer-links" aria-label="页脚链接">
+        <a href="https://github.com/kongxin123/todo-desktop" target="_blank" rel="noopener">源代码</a>
+        <a href="https://github.com/kongxin123/todo-desktop/releases" target="_blank" rel="noopener">发布记录</a>
+        <a href="https://github.com/kongxin123/todo-desktop#readme" target="_blank" rel="noopener">使用说明</a>
+      </nav>
+      <p class="footer-note">界面参照 Element Plus · 由 Dear ImGui 与 Direct3D 11 绘制</p>
+    </div>
+  </footer>
+
+  <script src="assets/js/site.js" defer></script>
+</body>
+</html>
