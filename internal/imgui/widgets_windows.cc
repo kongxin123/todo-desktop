@@ -126,6 +126,23 @@ int tc_modal(const char* id, tc_vec size) {
     ImGui::PopStyleVar();
     return shown;
 }
+static bool left_click_released() {
+    constexpr auto button = ImGuiMouseButton_Left;
+    const auto& io = ImGui::GetIO();
+    if (!ImGui::IsMouseReleased(button) || io.AppFocusLost || ImGui::IsMouseDragPastThreshold(button)) return false;
+    // A last move and mouse-up may be processed in the same frame.
+    const float dx = io.MousePos.x - io.MouseClickedPos[button].x, dy = io.MousePos.y - io.MouseClickedPos[button].y;
+    return dx*dx + dy*dy < io.MouseDragThreshold*io.MouseDragThreshold;
+}
+
+int tc_modal_backdrop_clicked() {
+    if (!left_click_released()) return 0;
+    const auto& io = ImGui::GetIO();
+    const ImRect backdrop({0, 0}, io.DisplaySize);
+    const ImRect modal = ImGui::GetCurrentWindowRead()->Rect();
+    const ImVec2 press = io.MouseClickedPos[ImGuiMouseButton_Left], release = io.MousePos;
+    return backdrop.Contains(press) && backdrop.Contains(release) && !modal.Contains(press) && !modal.Contains(release);
+}
 void tc_end_modal() { ImGui::EndPopup(); }
 void tc_close_popup() { ImGui::CloseCurrentPopup(); }
 void tc_clear_active() { ImGui::ClearActiveID(); }
@@ -346,12 +363,7 @@ int tc_click_area(const char* id, tc_vec min, tc_vec max) {
     // Own the mouse gesture without adding content or a keyboard tab stop.
     if (!ImGui::ItemAdd(rect, key, nullptr, ImGuiItemFlags_NoNav) ||
         !ImGui::ButtonBehavior(rect, key, nullptr, nullptr, ImGuiButtonFlags_NoNavFocus)) return 0;
-    constexpr auto button = ImGuiMouseButton_Left;
-    const auto& io = ImGui::GetIO();
-    if (!ImGui::IsMouseReleased(button) || io.AppFocusLost || ImGui::IsMouseDragPastThreshold(button)) return 0;
-    // A last move and mouse-up may be processed in the same frame.
-    const float dx = io.MousePos.x - io.MouseClickedPos[button].x, dy = io.MousePos.y - io.MouseClickedPos[button].y;
-    return dx*dx + dy*dy < io.MouseDragThreshold*io.MouseDragThreshold;
+    return left_click_released();
 }
 
 static const char* drag_type(int kind) { return kind == TC_DRAG_CATEGORY ? "TC_CATEGORY" : "TC_TASK_ROW"; }

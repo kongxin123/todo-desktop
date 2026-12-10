@@ -198,6 +198,10 @@ func Modal(id string, size Vec) bool {
 	return C.tc_modal(label, size.native()) != 0
 }
 
+// ModalBackdropClicked reports a completed left click on the dimmed area of
+// the current modal. Call it between Modal and EndModal.
+func ModalBackdropClicked() bool { return C.tc_modal_backdrop_clicked() != 0 }
+
 func Child(id string, size Vec, flags ChildFlags) bool {
 	label := C.CString(id)
 	defer releaseString(label)

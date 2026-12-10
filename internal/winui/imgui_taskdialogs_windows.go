@@ -497,7 +497,7 @@ func (v *imguiView) taskViewer(row tasks.Occurrence) {
 	if t.Deadline != "" {
 		height += 24
 	}
-	v.open("任务详情", ui.Vec{X: 600, Y: height}, func() {
+	v.openModal("任务详情", ui.Vec{X: 600, Y: height}, true, func() {
 		if ui.Child("task-details", imguiTaskDialogBodySize(), ui.ChildPadding) {
 			ui.Text("任务名称", ui.TextMuted)
 			ui.Input("title", &title, ui.Vec{}, ui.InputReadOnly)

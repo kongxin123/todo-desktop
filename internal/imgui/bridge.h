@@ -35,6 +35,7 @@ tc_vec tc_mouse_pos(void);
 float tc_mouse_click_slop(void);
 int tc_mouse_down(void);
 int tc_modal(const char* id, tc_vec size);
+int tc_modal_backdrop_clicked(void);
 void tc_end_modal(void);
 void tc_close_popup(void);
 void tc_clear_active(void);

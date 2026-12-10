@@ -65,10 +65,11 @@ type imguiColumnResize struct {
 }
 
 type imguiModal struct {
-	id    uint64
-	title string
-	size  ui.Vec
-	draw  func()
+	id                uint64
+	title             string
+	size              ui.Vec
+	draw              func()
+	dismissOnBackdrop bool
 }
 
 // Each visible surface has its own ImGui context. The reminder's HWND and
@@ -408,9 +409,13 @@ func drawCaptionIcon(at ui.Vec, icon int, maximized, hot bool) {
 }
 
 func (v *imguiView) open(title string, size ui.Vec, draw func()) {
+	v.openModal(title, size, false, draw)
+}
+
+func (v *imguiView) openModal(title string, size ui.Vec, dismissOnBackdrop bool, draw func()) {
 	v.cancelClick()
 	v.modalID++
-	v.modals = append(v.modals, imguiModal{v.modalID, title, size, draw})
+	v.modals = append(v.modals, imguiModal{id: v.modalID, title: title, size: size, draw: draw, dismissOnBackdrop: dismissOnBackdrop})
 	invalidatePaint(v.a.h)
 }
 
@@ -429,10 +434,13 @@ func (v *imguiView) drawModal() {
 	if !ui.Modal("##application-dialog", m.size) {
 		return
 	}
-	if v.modalSeen != m.id {
+	firstFrame := v.modalSeen != m.id
+	if firstFrame {
 		ui.ClearActive()
 		v.modalSeen = m.id
 	}
+	// Do not reuse the click that opened the detail as a backdrop dismissal.
+	dismiss := m.dismissOnBackdrop && !firstFrame && ui.ModalBackdropClicked()
 	ui.PushID(strconv.FormatUint(m.id, 10))
 	p, width := ui.Cursor(), ui.Available().X
 	ui.TextAt(p, ui.Vec{X: p.X + width - 34, Y: p.Y + 32}, m.title, ui.Ink, 18, 0)
@@ -440,7 +448,7 @@ func (v *imguiView) drawModal() {
 	close := ui.Hit("关闭对话框", ui.Vec{X: 28, Y: 28})
 	drawCaptionIcon(ui.Vec{X: p.X + width - 14, Y: p.Y + 14}, frameClose, false, close.Hovered || (close.Focused && close.NavVisible))
 	ui.Tip("关闭")
-	if close.Pressed || ui.KeyPressed(ui.Escape) {
+	if dismiss || close.Pressed || ui.KeyPressed(ui.Escape) {
 		v.close()
 	} else {
 		ui.Place(ui.Vec{X: p.X, Y: p.Y + 42})
