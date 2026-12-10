@@ -2,6 +2,7 @@ package winui
 
 import (
 	"syscall"
+	unicodeUTF16 "unicode/utf16"
 	"unsafe"
 )
 
@@ -10,17 +11,24 @@ const (
 	trayIconID = 1
 
 	nimAdd        = 0
+	nimModify     = 1
 	nimDelete     = 2
 	nimSetFocus   = 3
 	nimSetVersion = 4
 	nifMessage    = 0x01
 	nifIcon       = 0x02
 	nifTip        = 0x04
+	nifInfo       = 0x10
 	nifShowTip    = 0x80
+	niifWarning   = 0x02
+	niifNoSound   = 0x10 // The reminder alert already rings; don't ring twice.
 	ninSelect     = 0x0400
 	ninKeySelect  = 0x0401
-	wmContextMenu = 0x007b
-	wmRButtonUp   = 0x0205
+	// NIN_BALLOONUSERCLICK is WM_USER + 5. Windows shows these balloons as
+	// notifications in the notification center on Windows 10 and 11.
+	ninBalloonUserClick = 0x0405
+	wmContextMenu       = 0x007b
+	wmRButtonUp         = 0x0205
 
 	trayOpen        = 1
 	trayExit        = 2
@@ -107,6 +115,35 @@ func (a *app) addTray() bool {
 	return true
 }
 
+// toastText converts s to UTF-16 for a NOTIFYICONDATAW text field, keeping the
+// last slot for the terminator and not splitting a surrogate pair.
+func toastText(s string, size int) []uint16 {
+	wide := unicodeUTF16.Encode([]rune(s))
+	limit := size - 1
+	if len(wide) > limit {
+		wide = wide[:limit]
+		if unicodeUTF16.IsSurrogate(rune(wide[len(wide)-1])) && wide[len(wide)-1] >= 0xD800 && wide[len(wide)-1] <= 0xDBFF {
+			wide = wide[:len(wide)-1]
+		}
+	}
+	return wide
+}
+
+// showToast posts a Windows notification through the tray icon, so it appears
+// in the notification center. It returns false when the tray is unavailable;
+// the in-app alert is still shown in that case.
+func (a *app) showToast(title, body string) bool {
+	if a.h == 0 || !a.addTray() {
+		return false
+	}
+	data := a.trayData()
+	data.Flags, data.InfoFlags = nifInfo, niifWarning|niifNoSound
+	copy(data.InfoTitle[:], toastText(title, len(data.InfoTitle)))
+	copy(data.Info[:], toastText(body, len(data.Info)))
+	ok, _, _ := pNotifyIcon.Call(nimModify, uintptr(unsafe.Pointer(&data)))
+	return ok != 0
+}
+
 func (a *app) removeTray() {
 	if a.tray.added {
 		data := a.trayData()
@@ -124,7 +161,7 @@ func (a *app) trayCallback(w, l uintptr) {
 			return
 		}
 		switch uint16(l) {
-		case ninSelect, ninKeySelect, wmLButtonUp:
+		case ninSelect, ninKeySelect, wmLButtonUp, ninBalloonUserClick:
 			a.activate()
 		case wmContextMenu:
 			a.trayMenu(point{int32(int16(w)), int32(int16(w >> 16))})
@@ -135,7 +172,7 @@ func (a *app) trayCallback(w, l uintptr) {
 		return
 	}
 	switch l {
-	case wmLButtonUp:
+	case wmLButtonUp, ninBalloonUserClick:
 		a.activate()
 	case wmRButtonUp:
 		var cursor point

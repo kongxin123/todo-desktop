@@ -19,6 +19,9 @@ type reminderLoop struct {
 	testing                chan error
 	testDialog             *dialog
 	testButton, testStatus hwnd
+	// toasted remembers which reminders already produced a Windows
+	// notification, so the 1s tick does not repeat it while the alert waits.
+	toasted map[tasks.ReminderKey]bool
 }
 
 type pushResult struct {
@@ -41,6 +44,11 @@ func (a *app) tick(now time.Time) {
 	if item := a.reminders.nextPush(now, due); item != nil {
 		a.push(*item)
 	}
+	for _, item := range due {
+		if item.ShowLocal {
+			a.showWindowsNotification(item)
+		}
+	}
 	if a.imgui != nil && a.imgui.alert == nil && a.messageDepth == 0 {
 		for _, item := range due {
 			if item.ShowLocal {
@@ -48,6 +56,31 @@ func (a *app) tick(now time.Time) {
 				break
 			}
 		}
+	}
+}
+
+// showWindowsNotification posts each due reminder once to the Windows
+// notification area, in addition to the in-app alert. Keeping the record only
+// in memory means a restart can post it again, which is how the alert itself
+// recovers after the app was closed at the reminder time.
+func (a *app) showWindowsNotification(item tasks.Reminder) {
+	r := &a.reminders
+	if r.toasted[item.Key] {
+		return
+	}
+	if r.toasted == nil {
+		r.toasted = make(map[tasks.ReminderKey]bool)
+	}
+	// Bounded: drop entries that no longer correspond to any open reminder.
+	if len(r.toasted) > 64 {
+		clear(r.toasted)
+	}
+	toast := a.toast
+	if toast == nil {
+		toast = a.showToast
+	}
+	if toast(reminderTitle(item), item.Title+"\n"+reminderTimesText(item)) {
+		r.toasted[item.Key] = true
 	}
 }
 

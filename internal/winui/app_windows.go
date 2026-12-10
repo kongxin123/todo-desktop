@@ -68,6 +68,7 @@ type app struct {
 	holidaySync                                    holidaySyncLoop
 	// version is the build identifier from VERSION, shown in About.
 	version   string
+	toast     func(title, body string) bool // Windows notification; tests replace it.
 	sendRobot func(context.Context, dingtalk.Config, string) error
 	tray      trayIcon
 	startup   autoStart

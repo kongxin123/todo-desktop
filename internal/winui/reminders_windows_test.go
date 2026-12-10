@@ -12,6 +12,45 @@ import (
 	"todo-desktop/internal/tasks"
 )
 
+func TestWindowsNotificationIsPostedOncePerDueReminder(t *testing.T) {
+	now := time.Date(2026, 12, 8, 9, 0, 0, 0, time.UTC)
+	day := tasks.DayOf(now)
+	s := tasks.DefaultState()
+	s.Tasks = append(s.Tasks, tasks.Task{
+		ID: "notify", Title: "提交周报", Start: day, Clock: "09:00", Status: tasks.Pending,
+		ColorID: tasks.DefaultColorID, Reminder: tasks.ReminderOptions{Enabled: true, Delivery: tasks.ReminderDesktop},
+	})
+	store, err := tasks.Open(filepath.Join(t.TempDir(), tasks.DatabaseName), "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer store.Close()
+	if err := store.Update(func(st *tasks.State) error { *st = s; return nil }); err != nil {
+		t.Fatal(err)
+	}
+	a := &app{ctx: t.Context(), store: store, state: store.Snapshot(), today: day}
+	var posted []string
+	a.toast = func(title, body string) bool {
+		posted = append(posted, title+"\n"+body)
+		return len(posted) == 1 // Pretend the second notification fails.
+	}
+	due := a.state.DueNotifications(now)
+	if len(due) != 1 || !due[0].ShowLocal {
+		t.Fatalf("expected one local reminder, got %+v", due)
+	}
+	for range 3 {
+		for _, item := range due {
+			a.showWindowsNotification(item)
+		}
+	}
+	if len(posted) != 1 {
+		t.Fatalf("posted %d Windows notifications, want one: %v", len(posted), posted)
+	}
+	if want := "任务日程 · 强制提醒\n提交周报\n"; len(posted[0]) < len(want) || posted[0][:len(want)] != want {
+		t.Fatalf("notification = %q, want a title and the task name", posted[0])
+	}
+}
+
 func TestRejectedPushDoesNotBlockOtherReminders(t *testing.T) {
 	now := time.Date(2026, 12, 8, 11, 0, 0, 0, time.UTC)
 	day := tasks.DayOf(now)
