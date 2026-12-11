@@ -109,6 +109,12 @@ type Task struct {
 	Clock         string          `json:"time,omitempty"`
 	Deadline      Day             `json:"deadline,omitempty"`
 	DeadlineClock string          `json:"deadlineTime,omitempty"`
+	// LunarStart and LunarDeadline record that the user entered the date on
+	// the lunar calendar. The stored Start and Deadline are always Gregorian,
+	// so scheduling, reminders and sorting are unchanged; the flags only keep
+	// the form showing the lunar spelling the user typed.
+	LunarStart    bool            `json:"lunarStart,omitempty"`
+	LunarDeadline bool            `json:"lunarDeadline,omitempty"`
 	ColorID       string          `json:"color"`
 	Repeat        Repeat          `json:"repeat"`
 	Reminder      ReminderOptions `json:"reminder"`

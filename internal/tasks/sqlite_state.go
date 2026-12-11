@@ -8,7 +8,8 @@ import (
 )
 
 const taskColumns = `id, position, title, notes, category_id, start_day, clock, deadline, deadline_clock, color_id,
-repeat_unit, repeat_every, repeat_weekdays, repeat_until, reminder_enabled, reminder_anchor, reminder_lead, reminder_clock, reminder_delivery, status`
+repeat_unit, repeat_every, repeat_weekdays, repeat_until, reminder_enabled, reminder_anchor, reminder_lead, reminder_clock, reminder_delivery, status,
+lunar_start, lunar_deadline`
 
 func readSnapshot(tx *sql.Tx) (State, int64, error) {
 	s := DefaultState()
@@ -44,12 +45,13 @@ func readSnapshot(tx *sql.Tx) (State, int64, error) {
 		return State{}, 0, err
 	}
 	if err = eachRow(tx, `SELECT id, title, notes, COALESCE(category_id, ''), start_day, clock, deadline, deadline_clock, color_id,
-		repeat_unit, repeat_every, repeat_weekdays, repeat_until, reminder_enabled, reminder_anchor, reminder_lead, reminder_clock, reminder_delivery, status
+		repeat_unit, repeat_every, repeat_weekdays, repeat_until, reminder_enabled, reminder_anchor, reminder_lead, reminder_clock, reminder_delivery, status,
+		lunar_start, lunar_deadline
 		FROM tasks ORDER BY position, id`, func(r *sql.Rows) error {
 		var t Task
 		err := r.Scan(&t.ID, &t.Title, &t.Notes, &t.CategoryID, &t.Start, &t.Clock, &t.Deadline, &t.DeadlineClock, &t.ColorID, &t.Repeat.Unit,
 			&t.Repeat.Every, &t.Repeat.Weekdays, &t.Repeat.Until, &t.Reminder.Enabled, &t.Reminder.Anchor, &t.Reminder.LeadMinutes,
-			&t.Reminder.Clock, &t.Reminder.Delivery, &t.Status)
+			&t.Reminder.Clock, &t.Reminder.Delivery, &t.Status, &t.LunarStart, &t.LunarDeadline)
 		s.Tasks = append(s.Tasks, t)
 		return err
 	}); err != nil {
@@ -171,17 +173,18 @@ func writeSnapshot(tx *sql.Tx, before, after State, revision int64) error {
 	if err := syncOrdered(before.Tasks, after.Tasks, func(t Task) string { return t.ID },
 		func(id string) error { return exec(`DELETE FROM tasks WHERE id = ?`, id) },
 		func(pos int, old, t Task) error {
-			if err := exec(`INSERT INTO tasks (`+taskColumns+`) VALUES (?, ?, ?, ?, NULLIF(?, ''), ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+			if err := exec(`INSERT INTO tasks (`+taskColumns+`) VALUES (?, ?, ?, ?, NULLIF(?, ''), ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
 				ON CONFLICT(id) DO UPDATE SET position = excluded.position, title = excluded.title, notes = excluded.notes,
 				category_id = excluded.category_id, start_day = excluded.start_day, clock = excluded.clock,
 				deadline = excluded.deadline, deadline_clock = excluded.deadline_clock, color_id = excluded.color_id,
 				repeat_unit = excluded.repeat_unit, repeat_every = excluded.repeat_every, repeat_weekdays = excluded.repeat_weekdays,
 				repeat_until = excluded.repeat_until, reminder_enabled = excluded.reminder_enabled, reminder_anchor = excluded.reminder_anchor,
 				reminder_lead = excluded.reminder_lead, reminder_clock = excluded.reminder_clock,
-				reminder_delivery = excluded.reminder_delivery, status = excluded.status`,
+				reminder_delivery = excluded.reminder_delivery, status = excluded.status,
+				lunar_start = excluded.lunar_start, lunar_deadline = excluded.lunar_deadline`,
 				t.ID, pos, t.Title, t.Notes, t.CategoryID, t.Start, t.Clock, t.Deadline, t.DeadlineClock, t.ColorID, t.Repeat.Unit,
 				t.Repeat.Every, t.Repeat.Weekdays, t.Repeat.Until, t.Reminder.Enabled, t.Reminder.Anchor, t.Reminder.LeadMinutes,
-				t.Reminder.Clock, t.Reminder.Delivery, t.Status); err != nil {
+				t.Reminder.Clock, t.Reminder.Delivery, t.Status, t.LunarStart, t.LunarDeadline); err != nil {
 				return err
 			}
 			if err := syncDays(old.History, t.History,

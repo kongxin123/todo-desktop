@@ -65,8 +65,8 @@ func TestSQLiteUpgradesV1AndRetainsExistingTaskData(t *testing.T) {
 	}
 	defer db.Close()
 	var version int
-	if err = db.QueryRow("PRAGMA user_version").Scan(&version); err != nil || version != 18 {
-		t.Fatalf("upgraded database schema version = %d, want 18 (error: %v)", version, err)
+	if err = db.QueryRow("PRAGMA user_version").Scan(&version); err != nil || version != 19 {
+		t.Fatalf("upgraded database schema version = %d, want 19 (error: %v)", version, err)
 	}
 }
 
@@ -337,8 +337,8 @@ func TestSQLiteUpgradesV8AndPersistsDeadlines(t *testing.T) {
 	if err := db.QueryRow(`SELECT count(*) FROM pragma_table_info('tasks') WHERE name IN ('deadline', 'deadline_clock', 'reminder_anchor')`).Scan(&taskColumns); err != nil {
 		t.Fatal(err)
 	}
-	if version != 18 || receiptTables != 1 || taskColumns != 3 {
-		t.Fatalf("v8 upgrade schema version = %d (want 18), receipt tables = %d, deadline columns = %d", version, receiptTables, taskColumns)
+	if version != 19 || receiptTables != 1 || taskColumns != 3 {
+		t.Fatalf("v8 upgrade schema version = %d (want 19), receipt tables = %d, deadline columns = %d", version, receiptTables, taskColumns)
 	}
 }
 
@@ -365,6 +365,12 @@ var sqliteV15Migration string
 
 //go:embed schema_language.sql
 var sqliteV16Migration string
+
+//go:embed schema_auto_check_updates.sql
+var sqliteV17Migration string
+
+//go:embed schema_accent.sql
+var sqliteV18Migration string
 
 func TestSQLiteUpgradesV16AndRemembersUpdatePreference(t *testing.T) {
 	path := filepath.Join(t.TempDir(), tasks.DatabaseName)
@@ -539,5 +545,38 @@ func TestSQLiteRollsBackSchemaUpgradeOnInvalidV1Data(t *testing.T) {
 	}
 	if version != 1 || added != 0 || settingsColumns != 0 || taskColumns != 0 {
 		t.Fatalf("failed upgrade left schema at version %d with %d new tables, %d settings columns and %d task columns", version, added, settingsColumns, taskColumns)
+	}
+}
+
+func TestSQLiteUpgradesV18AndPersistsLunarDateFlags(t *testing.T) {
+	path := filepath.Join(t.TempDir(), tasks.DatabaseName)
+	want := seedSQLiteV1(t, path)
+	// A v18 database has everything except the lunar flags on tasks.
+	execSQL(t, path, sqliteV2Migration+sqliteV3Migration+sqliteV4Migration+sqliteV5Migration+
+		sqliteV6Migration+sqliteV7Migration+sqliteV8Migration+sqliteV9Migration+sqliteV10Migration+
+		sqliteV11Migration+sqliteV12Migration+sqliteV13Migration+sqliteV14Migration+
+		sqliteV15Migration+sqliteV16Migration+sqliteV17Migration+sqliteV18Migration)
+	store := openDB(t, path, "") // Applies the v19 lunar flags.
+	got := store.Snapshot()
+	if len(got.Tasks) != 2 || got.Tasks[0].LunarStart || got.Tasks[0].LunarDeadline {
+		t.Fatal("existing tasks should start with the solar date spelling")
+	}
+	// The fixtures above gained their settings through the same migrations.
+	got.Settings = want.Settings
+	if !reflect.DeepEqual(got.Tasks, want.Tasks) {
+		t.Fatal("the lunar migration changed existing tasks")
+	}
+	if err := store.Update(func(s *tasks.State) error {
+		s.Tasks[0].LunarStart, s.Tasks[1].LunarDeadline = true, true
+		return nil
+	}); err != nil {
+		t.Fatal(err)
+	}
+	want.Tasks[0].LunarStart, want.Tasks[1].LunarDeadline = true, true
+	if err := store.Close(); err != nil {
+		t.Fatal(err)
+	}
+	if got := openDB(t, path, "").Snapshot(); !reflect.DeepEqual(got.Tasks, want.Tasks) {
+		t.Fatal("reopening did not retain the lunar date flags")
 	}
 }
