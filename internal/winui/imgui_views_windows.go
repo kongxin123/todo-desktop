@@ -240,20 +240,28 @@ func (v *imguiView) setBoardMode(mode imguiBoardMode) {
 }
 
 func (v *imguiView) drawBoardTabs(r imguiBoardRect) {
+	keys := [...]string{"board.tab.checklist", "board.tab.calendar", "board.tab.schedule", "board.tab.series"}
+	v.setBoardMode(imguiBoardMode(drawImguiTabs(r, "tab/", keys[:], int(v.mode))))
+}
+
+// drawImguiTabs shares the main window's underlined tab style with dialogs.
+func drawImguiTabs(r imguiBoardRect, id string, keys []string, active int) int {
 	r.bottomRule(ui.LightBorder)
-	gap := min(20, r.w/10)
-	width := min(126, (r.w-3*gap)/4)
-	for i, label := range [...]string{tr("board.tab.checklist"), tr("board.tab.calendar"), tr("board.tab.schedule"), tr("board.tab.series")} {
-		mode := imguiBoardMode(i)
+	n := float32(len(keys))
+	gap := min(20, r.w/(2*n+2))
+	width := min(126, (r.w-(n-1)*gap)/n)
+	selected := active
+	for i, key := range keys {
 		kind := ui.Tab
-		if mode == v.mode {
+		if i == active {
 			kind = ui.SelectedTab
 		}
 		ui.Place(imguiBoardPoint(r.x+float32(i)*(width+gap), r.y+r.h-epControlHeight))
-		if ui.Button(label+"###tab/"+strconv.Itoa(i), width, kind) {
-			v.setBoardMode(mode)
+		if ui.Button(tr(key)+"###"+id+strconv.Itoa(i), width, kind) {
+			selected = i
 		}
 	}
+	return selected
 }
 
 func (v *imguiView) boardCategoryPreview() string {

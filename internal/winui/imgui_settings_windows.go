@@ -5,6 +5,7 @@ import (
 	"strings"
 	"time"
 
+	"todo-desktop/internal/dingtalk"
 	ui "todo-desktop/internal/imgui"
 	"todo-desktop/internal/tasks"
 )
@@ -182,6 +183,24 @@ func drawSettingsActions(idPrefix string, fields []settingsActionField, actions 
 	}
 }
 
+type settingsTab int
+
+const (
+	settingsGeneral settingsTab = iota
+	settingsAppearance
+	settingsCalendar
+	settingsTasks
+	settingsDingTalk
+)
+
+var settingsTabKeys = [...]string{
+	settingsGeneral:    "settings.tab.general",
+	settingsAppearance: "settings.appearance.title",
+	settingsCalendar:   "settings.tab.calendar",
+	settingsTasks:      "settings.tab.tasks",
+	settingsDingTalk:   "settings.tab.dingtalk",
+}
+
 func (v *imguiView) settingsEditor() {
 	a := v.a
 	next := a.state.Settings
@@ -191,204 +210,250 @@ func (v *imguiView) settingsEditor() {
 	for i, choice := range imguiFontChoices {
 		fontAvailable[i] = ui.FontAvailable(choice.font)
 	}
-	var registered, currentPath bool
-	var startupErr error
-	readStartup := func() { registered, currentPath, startupErr = a.startup.status() }
-	readStartup()
+	drawStartup := v.startupSetting()
 	modalID := v.modalID + 1
 	v.testResult = ""
-	showSecrets := false
-	v.open(tr("settings.title"), ui.Vec{X: 704, Y: 742}, func() {
-		if ui.Child("settings-fields", ui.Vec{Y: max(1, ui.Available().Y-56)}, 0) {
-			v.drawUpdateSettings(&next.AutoCheckUpdates)
-			ui.Line()
-			v.drawLanguageSettings(&next)
-			ui.Text(tr("settings.appearance.title"), ui.TextTitle)
-			imguiSettingsCheck("settings.appearance.dark_mode", &next.DarkMode, ui.Available().X)
-			drawAccentSetting(&next)
-			drawFontSettings(&next, fontAvailable)
-			ui.Line()
-			ui.Text(tr("settings.calendar.title"), ui.TextTitle)
-			markWidth := ui.Available().X
-			oneRow := markWidth >= 552
-			if oneRow {
-				markWidth = (markWidth - 16) / 3
-			}
-			for i, mark := range [...]struct {
-				key     string
-				checked *bool
-			}{
-				{"settings.calendar.lunar", &next.CalendarLunar},
-				{"settings.calendar.festivals", &next.CalendarFestival},
-				{"settings.calendar.workdays", &next.CalendarWorkday},
-			} {
-				if i > 0 && oneRow {
-					ui.SameLine()
-				}
-				imguiSettingsCheck(mark.key, mark.checked, markWidth)
-			}
-			ui.Wrap(tr("settings.calendar.marks_hint"), ui.TextSmall)
-			imguiSettingsCheck("settings.calendar.wheel", &next.CalendarWheel, ui.Available().X)
-			ui.Wrap(tr("settings.calendar.wheel_hint"), ui.TextSmall)
-			v.drawHolidaySettings(&next, &holidayYears)
-			ui.Line()
-			ui.Text(tr("settings.tasks.title"), ui.TextTitle)
-			if ui.Button(tr("settings.tasks.categories")+"###settings-categories", 0, ui.Plain) {
-				v.categoryEditor()
-			}
-			ui.SameLine()
-			if ui.Button(tr("settings.tasks.colors")+"###settings-colors", 0, ui.Plain) {
-				v.colorEditor()
-			}
-			ui.Space(4)
-			ui.Text(tr("settings.tasks.min_columns"), ui.TextRegular)
-			ui.SameLine()
-			if ui.Combo("checklist-min-columns", minColumnsLabel(next.EffectiveChecklistMinColumns()), 136) {
-				for n := tasks.MinChecklistMinColumns; n <= tasks.MaxChecklistMinColumns; n++ {
-					if imguiBoardOption("min-columns/"+strconv.Itoa(n), minColumnsLabel(n), n == next.EffectiveChecklistMinColumns()) {
-						next.ChecklistMinColumns = n
-					}
-				}
-				ui.EndCombo()
-			}
-			ui.Wrap(tr("settings.tasks.columns_hint"), ui.TextSmall)
-			ui.Wrap(tr("settings.tasks.layout_hint"), ui.TextSmall)
-			ui.Line()
-			ui.Text(tr("settings.gestures.title"), ui.TextTitle)
-			drawSettingsActions("gesture/", []settingsActionField{
-				{"settings.gestures.left_click", &next.SingleClick},
-				{"settings.gestures.right_click", &next.RightClick},
-				{"settings.gestures.double_click", &next.DoubleClick},
-			}, tasks.Actions[:], actionText)
-			ui.Wrap(tr("settings.gestures.task_hint"), ui.TextSmall)
-			drawSettingsActions("blank/", []settingsActionField{
-				{"settings.gestures.blank_click", &next.BlankClick},
-				{"settings.gestures.blank_double_click", &next.BlankDoubleClick},
-			}, tasks.BlankActions[:], blankActionText)
-			ui.Wrap(tr("settings.gestures.blank_hint"), ui.TextSmall)
-			want := registered
-			ui.Disabled(startupErr != nil)
-			toggled := imguiSettingsCheck("settings.startup.toggle", &want, ui.Available().X)
-			ui.EndDisabled()
-			if toggled {
-				err := a.startup.set(want)
-				readStartup()
-				if err != nil {
-					v.warn(trError(err))
-				}
-			}
-			switch {
-			case startupErr != nil:
-				ui.Wrap(tr("settings.startup.unavailable"), ui.TextDanger)
-			case registered && !currentPath:
-				ui.Wrap(tr("settings.startup.other_location"), ui.TextSmall)
-			case registered:
-				ui.Wrap(tr("settings.startup.registered"), ui.TextSmall)
-			default:
-				ui.Wrap(tr("settings.startup.not_registered"), ui.TextSmall)
-			}
-			ui.Line()
-			ui.Text(tr("settings.robot.title"), ui.TextTitle)
-			imguiSettingsCheck("settings.robot.enabled", &next.Robot.Enabled, ui.Available().X)
-			// The webhook and signing secret are credentials, so they stay masked
-			// unless the user explicitly asks to see them. The switch is a view
-			// option only and is never saved.
-			imguiSettingsCheck("settings.robot.show_secrets", &showSecrets, ui.Available().X)
-			flags := ui.InputPassword
-			if showSecrets {
-				flags = 0
-			}
-			for i, field := range [...]struct {
-				labelKey string
-				val      *string
-				flags    ui.InputFlags
-			}{
-				{"settings.robot.webhook", &next.Robot.Webhook, flags},
-				{"settings.robot.secret", &next.Robot.Secret, flags},
-				{"settings.robot.keyword", &next.Robot.Keyword, 0},
-			} {
-				const labelWidth = 188
-				p := ui.Cursor()
-				ui.TextAt(p, ui.Vec{X: p.X + labelWidth, Y: p.Y + 32}, tr(field.labelKey), ui.TextColor, 14, 0)
-				ui.Place(ui.Vec{X: p.X + labelWidth + 8, Y: p.Y})
-				ui.Input("##robot/"+strconv.Itoa(i), field.val, ui.Vec{}, field.flags)
-			}
-			if ui.Button(tr("settings.robot.open_guide")+"###settings-robot-guide", 0, ui.Link) {
-				if !openURL(dingTalkSecurityDocURL) {
-					v.warn(tr("settings.robot.open_guide_failed", dingTalkSecurityDocURL))
-				}
-			}
-			ui.Tip(dingTalkSecurityDocURL)
-			ui.Wrap(tr("settings.robot.privacy_hint"), ui.TextSmall)
-			if a.reminders.testing != nil {
-				ui.Text(tr("settings.robot.testing"), ui.TextSmall)
-			} else if v.testModal == modalID && v.testResult != "" {
-				ui.Wrap(v.testResult, ui.TextRegular)
+	tab, showSecrets := settingsGeneral, false
+	v.open(tr("settings.title"), ui.Vec{X: 704, Y: 622}, func() {
+		p := ui.Cursor()
+		strip := imguiBoardRect{p.X, p.Y, ui.Available().X, epControlHeight}
+		selected := settingsTab(drawImguiTabs(strip, "settings-tab/", settingsTabKeys[:], int(tab)))
+		if selected != tab {
+			tab, showSecrets = selected, false
+		}
+		ui.Place(ui.Vec{X: p.X, Y: p.Y + epControlHeight + 12})
+		if ui.Child("settings/"+settingsTabKeys[tab], imguiTaskDialogBodySize(), 0) {
+			switch tab {
+			case settingsGeneral:
+				v.drawLanguageSettings(&next)
+				drawStartup()
+				ui.Line()
+				v.drawUpdateSettings(&next.AutoCheckUpdates)
+			case settingsAppearance:
+				imguiSettingsCheck("settings.appearance.dark_mode", &next.DarkMode, ui.Available().X)
+				drawAccentSetting(&next)
+				drawFontSettings(&next, fontAvailable)
+			case settingsCalendar:
+				v.drawCalendarSettings(&next, &holidayYears)
+			case settingsTasks:
+				v.drawTaskSettings(&next)
+			case settingsDingTalk:
+				v.drawRobotSettings(&next.Robot, &showSecrets, modalID)
 			}
 		}
 		ui.EndChild()
-		ui.Line()
-		ui.Space(4)
-		const testWidth, cancelWidth, saveWidth, gap = 112, 88, 124, 8
-		p, available := ui.Cursor(), ui.Available()
-		ui.Disabled(a.reminders.testing != nil)
-		test := ui.Button(tr("settings.robot.send_test")+"###settings-test", testWidth, ui.Plain)
+		if !v.taskDialogFooter(tr("common.cancel"), tr("settings.save")) {
+			return
+		}
+		values, fixTab, err := prepareSettings(next, holidayYears)
+		if err != nil {
+			tab, showSecrets = fixTab, false
+			v.warn(trError(err))
+			return
+		}
+		v.saveSettings(values)
+	})
+}
+
+func (v *imguiView) startupSetting() func() {
+	a := v.a
+	registered, currentPath, startupErr := a.startup.status()
+	return func() {
+		want := registered
+		ui.Disabled(startupErr != nil)
+		toggled := imguiSettingsCheck("settings.startup.toggle", &want, ui.Available().X)
 		ui.EndDisabled()
-		ui.Place(ui.Vec{X: p.X + max(testWidth+gap, available.X-(cancelWidth+gap+saveWidth)), Y: p.Y})
-		cancel := ui.Button(tr("common.cancel")+"###settings-cancel", cancelWidth, ui.Plain)
-		ui.SameLine()
-		save := ui.Button(tr("settings.save")+"###settings-save", saveWidth, ui.Primary)
-		if cancel {
-			v.close()
-			return
-		}
-		cfg := next.Robot
-		cfg.Webhook, cfg.Secret, cfg.Keyword = strings.TrimSpace(cfg.Webhook), strings.TrimSpace(cfg.Secret), strings.TrimSpace(cfg.Keyword)
-		if test {
-			cfg.Enabled = true
-			if err := cfg.Validate(); err != nil {
-				v.warn(trError(err))
-				return
-			}
-			v.confirm(tr("settings.robot.test_title"), tr("settings.robot.test_confirm"), func() {
-				ch := make(chan error, 1)
-				a.reminders.testing = ch
-				v.testModal = modalID
-				v.testResult = ""
-				go func() { ch <- a.sendRobot(a.ctx, cfg, "任务日程：这是一条钉钉机器人测试消息。") }()
-			})
-			return
-		}
-		if save {
-			years, err := holidayYears.years()
+		if toggled {
+			err := a.startup.set(want)
+			registered, currentPath, startupErr = a.startup.status()
 			if err != nil {
 				v.warn(trError(err))
-				return
 			}
-			previous := a.state.Settings
-			next.CalendarHolidayYears = years
-			next.Robot = cfg
-			if err := v.update(func(s *tasks.State) error { s.Settings = next; return nil }); err != nil {
-				v.warn(trError(err))
-				return
+		}
+		switch {
+		case startupErr != nil:
+			ui.Wrap(tr("settings.startup.unavailable"), ui.TextDanger)
+		case registered && !currentPath:
+			ui.Wrap(tr("settings.startup.other_location"), ui.TextSmall)
+		case registered:
+			ui.Wrap(tr("settings.startup.registered"), ui.TextSmall)
+		default:
+			ui.Wrap(tr("settings.startup.not_registered"), ui.TextSmall)
+		}
+	}
+}
+
+func (v *imguiView) drawCalendarSettings(next *tasks.Settings, years *holidayYearInputs) {
+	ui.Text(tr("settings.calendar.title"), ui.TextTitle)
+	markWidth := ui.Available().X
+	oneRow := markWidth >= 552
+	if oneRow {
+		markWidth = (markWidth - 16) / 3
+	}
+	for i, mark := range [...]struct {
+		key     string
+		checked *bool
+	}{
+		{"settings.calendar.lunar", &next.CalendarLunar},
+		{"settings.calendar.festivals", &next.CalendarFestival},
+		{"settings.calendar.workdays", &next.CalendarWorkday},
+	} {
+		if i > 0 && oneRow {
+			ui.SameLine()
+		}
+		imguiSettingsCheck(mark.key, mark.checked, markWidth)
+	}
+	ui.Wrap(tr("settings.calendar.marks_hint"), ui.TextSmall)
+	imguiSettingsCheck("settings.calendar.wheel", &next.CalendarWheel, ui.Available().X)
+	ui.Wrap(tr("settings.calendar.wheel_hint"), ui.TextSmall)
+	ui.Line()
+	v.drawHolidaySettings(next, years)
+}
+
+func (v *imguiView) drawTaskSettings(next *tasks.Settings) {
+	ui.Text(tr("settings.tasks.title"), ui.TextTitle)
+	if ui.Button(tr("settings.tasks.categories")+"###settings-categories", 0, ui.Plain) {
+		v.categoryEditor()
+	}
+	ui.SameLine()
+	if ui.Button(tr("settings.tasks.colors")+"###settings-colors", 0, ui.Plain) {
+		v.colorEditor()
+	}
+	ui.Space(4)
+	ui.Text(tr("settings.tasks.min_columns"), ui.TextRegular)
+	ui.SameLine()
+	if ui.Combo("checklist-min-columns", minColumnsLabel(next.EffectiveChecklistMinColumns()), 136) {
+		for n := tasks.MinChecklistMinColumns; n <= tasks.MaxChecklistMinColumns; n++ {
+			if imguiBoardOption("min-columns/"+strconv.Itoa(n), minColumnsLabel(n), n == next.EffectiveChecklistMinColumns()) {
+				next.ChecklistMinColumns = n
 			}
-			if previous.Robot != cfg {
-				a.robotChanged()
-			}
-			if previous.CalendarHolidaySync != next.CalendarHolidaySync || previous.CalendarHolidayYears != next.CalendarHolidayYears {
-				a.tickHolidays(time.Now())
-			}
-			v.close()
-			v.onFrame(func() {
-				if language() != a.languages.Resolve(a.state.Settings.Language) {
-					a.applyLanguage()
-				}
-				if cfg.Enabled {
-					v.notice(tr("settings.saved_robot_enabled"))
-				} else {
-					v.notice(tr("settings.saved_robot_disabled"))
-				}
-			})
+		}
+		ui.EndCombo()
+	}
+	ui.Wrap(tr("settings.tasks.columns_hint"), ui.TextSmall)
+	ui.Wrap(tr("settings.tasks.layout_hint"), ui.TextSmall)
+	ui.Line()
+	ui.Text(tr("settings.gestures.title"), ui.TextTitle)
+	drawSettingsActions("gesture/", []settingsActionField{
+		{"settings.gestures.left_click", &next.SingleClick},
+		{"settings.gestures.right_click", &next.RightClick},
+		{"settings.gestures.double_click", &next.DoubleClick},
+	}, tasks.Actions[:], actionText)
+	ui.Wrap(tr("settings.gestures.task_hint"), ui.TextSmall)
+	drawSettingsActions("blank/", []settingsActionField{
+		{"settings.gestures.blank_click", &next.BlankClick},
+		{"settings.gestures.blank_double_click", &next.BlankDoubleClick},
+	}, tasks.BlankActions[:], blankActionText)
+	ui.Wrap(tr("settings.gestures.blank_hint"), ui.TextSmall)
+}
+
+func (v *imguiView) drawRobotSettings(next *dingtalk.Config, showSecrets *bool, modalID uint64) {
+	a := v.a
+	ui.Text(tr("settings.robot.title"), ui.TextTitle)
+	imguiSettingsCheck("settings.robot.enabled", &next.Enabled, ui.Available().X)
+	// Visibility is a page-local option and is never saved.
+	imguiSettingsCheck("settings.robot.show_secrets", showSecrets, ui.Available().X)
+	flags := ui.InputPassword
+	if *showSecrets {
+		flags = 0
+	}
+	for i, field := range [...]struct {
+		labelKey string
+		val      *string
+		flags    ui.InputFlags
+	}{
+		{"settings.robot.webhook", &next.Webhook, flags},
+		{"settings.robot.secret", &next.Secret, flags},
+		{"settings.robot.keyword", &next.Keyword, 0},
+	} {
+		const labelWidth = 188
+		p := ui.Cursor()
+		ui.TextAt(p, ui.Vec{X: p.X + labelWidth, Y: p.Y + 32}, tr(field.labelKey), ui.TextColor, 14, 0)
+		ui.Place(ui.Vec{X: p.X + labelWidth + 8, Y: p.Y})
+		ui.Input("##robot/"+strconv.Itoa(i), field.val, ui.Vec{}, field.flags)
+	}
+	if ui.Button(tr("settings.robot.open_guide")+"###settings-robot-guide", 0, ui.Link) {
+		if !openURL(dingTalkSecurityDocURL) {
+			v.warn(tr("settings.robot.open_guide_failed", dingTalkSecurityDocURL))
+		}
+	}
+	ui.Tip(dingTalkSecurityDocURL)
+	ui.Wrap(tr("settings.robot.privacy_hint"), ui.TextSmall)
+	ui.Space(4)
+	ui.Disabled(a.reminders.testing != nil)
+	test := ui.Button(tr("settings.robot.send_test")+"###settings-test", 112, ui.Plain)
+	ui.EndDisabled()
+	if a.reminders.testing != nil {
+		ui.Text(tr("settings.robot.testing"), ui.TextSmall)
+	} else if v.testModal == modalID && v.testResult != "" {
+		ui.Wrap(v.testResult, ui.TextRegular)
+	}
+	if test {
+		cfg := trimRobotSettings(*next)
+		cfg.Enabled = true
+		if err := cfg.Validate(); err != nil {
+			v.warn(trError(err))
+			return
+		}
+		v.confirm(tr("settings.robot.test_title"), tr("settings.robot.test_confirm"), func() {
+			ch := make(chan error, 1)
+			a.reminders.testing = ch
+			v.testModal = modalID
+			v.testResult = ""
+			go func() { ch <- a.sendRobot(a.ctx, cfg, "任务日程：这是一条钉钉机器人测试消息。") }()
+		})
+	}
+}
+
+func trimRobotSettings(cfg dingtalk.Config) dingtalk.Config {
+	cfg.Webhook = strings.TrimSpace(cfg.Webhook)
+	cfg.Secret = strings.TrimSpace(cfg.Secret)
+	cfg.Keyword = strings.TrimSpace(cfg.Keyword)
+	return cfg
+}
+
+// prepareSettings validates all pages before saving, even if another tab is open.
+func prepareSettings(draft tasks.Settings, years holidayYearInputs) (tasks.Settings, settingsTab, error) {
+	yearRange, err := years.years()
+	if err != nil {
+		return tasks.Settings{}, settingsCalendar, err
+	}
+	draft.CalendarHolidayYears = yearRange
+	draft.Robot = trimRobotSettings(draft.Robot)
+	if err := draft.Robot.Validate(); err != nil {
+		return tasks.Settings{}, settingsDingTalk, err
+	}
+	return draft, settingsGeneral, nil
+}
+
+func (v *imguiView) saveSettings(next tasks.Settings) {
+	a := v.a
+	previous := a.state.Settings
+	if err := v.update(func(s *tasks.State) error {
+		// Category management can remove column widths while Settings is open.
+		// Preserve fields that are edited outside the draft.
+		next.ColumnWidths, next.ScheduleDays = s.Settings.ColumnWidths, s.Settings.ScheduleDays
+		s.Settings = next
+		return nil
+	}); err != nil {
+		v.warn(trError(err))
+		return
+	}
+	if previous.Robot != next.Robot {
+		a.robotChanged()
+	}
+	if previous.CalendarHolidaySync != next.CalendarHolidaySync || previous.CalendarHolidayYears != next.CalendarHolidayYears {
+		a.tickHolidays(time.Now())
+	}
+	v.close()
+	v.onFrame(func() {
+		if language() != a.languages.Resolve(a.state.Settings.Language) {
+			a.applyLanguage()
+		}
+		if next.Robot.Enabled {
+			v.notice(tr("settings.saved_robot_enabled"))
+		} else {
+			v.notice(tr("settings.saved_robot_disabled"))
 		}
 	})
 }
