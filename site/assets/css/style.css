@@ -457,10 +457,19 @@ h1 span + span { color: var(--muted); font-weight: 500; letter-spacing: -.025em;
 .segmented button[aria-pressed="true"] {
   background: var(--switch-on-bg); color: var(--switch-on-ink);
 }
+.theme-hint { margin-top: 10px; font-size: 12.5px; color: var(--faint); line-height: 1.7; }
 .theme-caption { margin-top: 18px; font-size: 13px; color: var(--faint); font-family: var(--mono); letter-spacing: .01em; }
 .theme-images { border-radius: 14px; overflow: hidden; box-shadow: var(--shadow); border: 1px solid var(--shot-edge); }
 .theme-images img { width: 100%; aspect-ratio: 1349 / 869; object-fit: cover; }
 .theme-dark { background: #111216; }
+
+/* 站点为夜间时，界面截图也换成夜间主题的同一画面（首屏、视图、细节、设置）。 */
+html[data-theme="dark"] .shot-light { display: none; }
+html[data-theme="light"] .shot-dark,
+html:not([data-theme="dark"]) .shot-dark { display: none; }
+
+/* 外观预览的镜像图：站点为夜间、预览仍选「浅色」时显示暗色截图。 */
+html:not([data-theme="dark"]) .theme-dark-alt { display: none; }
 
 .appearance-details {
   margin-top: 72px;
@@ -509,6 +518,37 @@ h1 span + span { color: var(--muted); font-weight: 500; letter-spacing: -.025em;
 .download-meta dt { color: var(--faint); }
 .download-meta dd { margin: 0; color: var(--ink-2); text-align: right; }
 .download-verify { margin-top: 18px; font-size: 12.5px; color: var(--faint); line-height: 1.7; }
+
+/* ---------- 更新日志 ---------- */
+
+.changelog { display: grid; gap: 14px; }
+.changelog-entry {
+  background: var(--panel);
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  padding: 26px 30px 28px;
+}
+.changelog-head { display: flex; align-items: baseline; gap: 14px; flex-wrap: wrap; margin-bottom: 18px; }
+.changelog-date { font-family: var(--mono); font-size: 12.5px; color: var(--faint); letter-spacing: .01em; }
+.changelog-body { display: grid; gap: 16px; }
+.changelog-group h3 {
+  font-size: 13px; font-weight: 650; letter-spacing: .06em;
+  color: var(--ink-2); margin-bottom: 8px;
+}
+.changelog-kind-added { color: var(--accent); }
+.changelog-kind-improved { color: var(--success); }
+.changelog-kind-fixed { color: var(--danger); }
+.changelog-group ul { display: grid; gap: 6px; }
+.changelog-group li {
+  position: relative; padding-left: 18px;
+  font-size: 14.5px; color: var(--muted); line-height: 1.8;
+}
+.changelog-group li::before {
+  content: ""; position: absolute; left: 2px; top: .72em;
+  width: 6px; height: 6px; border-radius: 50%;
+  background: var(--line-strong);
+}
+.changelog-fallback { font-size: 14.5px; color: var(--faint); }
 
 /* ---------- 页脚 ---------- */
 

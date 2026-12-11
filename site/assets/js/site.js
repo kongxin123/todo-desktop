@@ -42,6 +42,8 @@
     if (persist) {
       try { localStorage.setItem(themeStorageKey, dark ? 'dark' : 'light'); } catch (e) {}
     }
+
+    document.dispatchEvent(new CustomEvent('site:themechange', { detail: { theme: dark ? 'dark' : 'light' } }));
   }
 
   applyTheme(document.documentElement.dataset.theme === 'dark' ? 'dark' : 'light', false);
@@ -119,6 +121,7 @@
     var buttons = Array.prototype.slice.call(compare.querySelectorAll('[data-theme]'));
     var light = compare.querySelector('.theme-light');
     var dark = compare.querySelector('.theme-dark');
+    var darkAlt = compare.querySelector('.theme-dark-alt');
     var caption = compare.querySelector('[data-theme-caption]');
     var preview = 'light';
 
@@ -127,20 +130,113 @@
       caption.textContent = t(preview === 'dark' ? 'appearance.captionDark' : 'appearance.captionLight');
     };
 
+    // 站点为夜间时，浅色预览改用页面上的暗色截图，避免在暗色页面里出现刺眼的白色预览。
+    var syncPreview = function () {
+      var siteDark = document.documentElement.dataset.theme === 'dark';
+      var showLight = preview === 'light';
+      if (light) light.hidden = !showLight || siteDark;
+      if (dark) dark.hidden = showLight;
+      if (darkAlt) darkAlt.hidden = !showLight || !siteDark;
+      syncCaption();
+    };
+
     buttons.forEach(function (button) {
       button.addEventListener('click', function () {
         preview = button.dataset.theme === 'dark' ? 'dark' : 'light';
         buttons.forEach(function (other) {
           other.setAttribute('aria-pressed', other === button ? 'true' : 'false');
         });
-        if (light) light.hidden = preview === 'dark';
-        if (dark) dark.hidden = preview !== 'dark';
-        syncCaption();
+        syncPreview();
       });
     });
 
     document.addEventListener('site:langchange', syncCaption);
-    syncCaption();
+    document.addEventListener('site:themechange', syncPreview);
+    syncPreview();
+  }
+
+    /* ---------- 更新日志 ---------- */
+
+  var changelogRoot = document.querySelector('[data-changelog]');
+  if (changelogRoot) {
+    var changelogFallback = document.querySelector('.changelog-fallback');
+    var changelogEntries = null;
+
+    function renderChangelog(entries) {
+      changelogRoot.innerHTML = '';
+      if (!entries || !entries.length) {
+        if (changelogFallback) changelogFallback.hidden = false;
+        return;
+      }
+      if (changelogFallback) changelogFallback.hidden = true;
+
+      entries.forEach(function (entry) {
+        var item = document.createElement('article');
+        item.className = 'changelog-entry';
+
+        var head = document.createElement('header');
+        head.className = 'changelog-head';
+
+        var versionEl = document.createElement('span');
+        versionEl.className = 'version';
+        versionEl.textContent = entry.version || '';
+        head.appendChild(versionEl);
+
+        if (entry.date) {
+          var dateEl = document.createElement('time');
+          dateEl.className = 'changelog-date';
+          dateEl.setAttribute('datetime', entry.date);
+          dateEl.textContent = entry.date;
+          head.appendChild(dateEl);
+        }
+        item.appendChild(head);
+
+        var body = document.createElement('div');
+        body.className = 'changelog-body';
+
+        (entry.sections || []).forEach(function (section) {
+          var items = section.items || [];
+          if (!items.length) return;
+
+          var group = document.createElement('div');
+          group.className = 'changelog-group';
+
+          var title = document.createElement('h3');
+          title.className = 'changelog-kind changelog-kind-' + (section.kind || 'added');
+          title.textContent = t('changelog.' + (section.kind || 'added')) || section.title || '';
+          group.appendChild(title);
+
+          var list = document.createElement('ul');
+          items.forEach(function (text) {
+            var li = document.createElement('li');
+            li.textContent = text;
+            list.appendChild(li);
+          });
+          group.appendChild(list);
+          body.appendChild(group);
+        });
+
+        item.appendChild(body);
+        changelogRoot.appendChild(item);
+      });
+    }
+
+    fetch('changelog.json')
+      .then(function (response) {
+        if (!response.ok) throw new Error('changelog.json ' + response.status);
+        return response.json();
+      })
+      .then(function (entries) {
+        changelogEntries = entries;
+        renderChangelog(entries);
+      })
+      .catch(function () {
+        if (changelogFallback) changelogFallback.hidden = false;
+      });
+
+    document.addEventListener('site:langchange', function () {
+      if (changelogEntries) renderChangelog(changelogEntries);
+    });
   }
 
   /* ---------- 滚动入场 ---------- */

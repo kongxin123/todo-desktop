@@ -62,6 +62,7 @@
         <a href="#strengths" data-i18n="nav.strengths">优势</a>
         <a href="#reminders" data-i18n="nav.reminders">提醒</a>
         <a href="#appearance" data-i18n="nav.appearance">外观</a>
+        <a href="#changelog" data-i18n="nav.changelog">更新日志</a>
       </nav>
       <div class="header-tools">
         <div class="lang-switch" role="group" aria-label="语言" data-i18n-aria-label="ui.langLabel">
@@ -101,9 +102,11 @@
         </div>
 
         <figure class="hero-shot window-frame">
-          <img src="assets/screens/hero.jpg" width="1349" height="677"
+          <img class="shot-light" src="assets/screens/hero.jpg" width="1349" height="677"
                alt="任务日程的任务清单视图：工作、生活、学习与未分类四列并行，任务带颜色标记、截止日期和子任务进度。"
                data-i18n-alt="hero.alt">
+          <img class="shot-dark" src="assets/screens/d_hero.jpg" width="1349" height="677"
+               alt="夜间主题下的任务清单视图。" data-i18n-alt="hero.altDark">
           <figcaption data-i18n="hero.caption">任务清单 · 每个分类一列，拖动任务即可换列</figcaption>
         </figure>
         <p class="shot-note" data-i18n="note.screenshots" hidden></p>
@@ -128,36 +131,40 @@
 
           <div class="viewer-stage">
             <div class="viewer-panel" role="tabpanel" id="panel-list" aria-labelledby="tab-list">
-              <img src="assets/screens/list.jpg" width="1349" height="869" loading="lazy"
+              <img class="shot-light" src="assets/screens/list.jpg" width="1349" height="869" loading="lazy"
                    alt="任务清单界面：四个分类列并排，显示任务颜色、截止日期与完成进度。"
                    data-i18n-alt="views.listAlt">
+              <img class="shot-dark" src="assets/screens/d_list.jpg" width="1349" height="869" loading="lazy" alt="" aria-hidden="true">
               <div class="viewer-note">
                 <h3 data-i18n="views.listTitle">分类并列，一眼看清</h3>
                 <p data-i18n="views.listBody">列宽随窗口自动计算，分类多时保留最小可见列数，其余横向滚动。拖动标题排序，拖动任务换分类。</p>
               </div>
             </div>
             <div class="viewer-panel" role="tabpanel" id="panel-calendar" aria-labelledby="tab-calendar" hidden>
-              <img src="assets/screens/calendar.jpg" width="1349" height="869" loading="lazy"
+              <img class="shot-light" src="assets/screens/calendar.jpg" width="1349" height="869" loading="lazy"
                    alt="任务日历界面：月历格内用彩色横条显示当天任务，右侧列出当天完整清单。"
                    data-i18n-alt="views.calendarAlt">
+              <img class="shot-dark" src="assets/screens/d_calendar.jpg" width="1349" height="869" loading="lazy" alt="" aria-hidden="true">
               <div class="viewer-note">
                 <h3 data-i18n="views.calendarTitle">月历里直接读任务</h3>
                 <p data-i18n="views.calendarBody">彩条沿用任务颜色，同一天多项依次排列；放不下时收成「+N」。每个日期下方还有农历、节日与班休标记。</p>
               </div>
             </div>
             <div class="viewer-panel" role="tabpanel" id="panel-schedule" aria-labelledby="tab-schedule" hidden>
-              <img src="assets/screens/schedule.jpg" width="1349" height="869" loading="lazy"
+              <img class="shot-light" src="assets/screens/schedule.jpg" width="1349" height="869" loading="lazy"
                    alt="周期日程界面：连续七天分列显示带时间的重复任务，按时间排序。"
                    data-i18n-alt="views.scheduleAlt">
+              <img class="shot-dark" src="assets/screens/d_schedule.jpg" width="1349" height="869" loading="lazy" alt="" aria-hidden="true">
               <div class="viewer-note">
                 <h3 data-i18n="views.scheduleTitle">把一周摊开来看</h3>
                 <p data-i18n="views.scheduleBody">1–31 天自由设定，只收录入了时间或固定提醒时间的周期任务，每天按时间排序，可随时翻页。</p>
               </div>
             </div>
             <div class="viewer-panel" role="tabpanel" id="panel-series" aria-labelledby="tab-series" hidden>
-              <img src="assets/screens/series.jpg" width="1349" height="869" loading="lazy"
+              <img class="shot-light" src="assets/screens/series.jpg" width="1349" height="869" loading="lazy"
                    alt="重复任务界面：每个重复系列一行，列出重复规则、下次日期、完成情况与状态。"
                    data-i18n-alt="views.seriesAlt">
+              <img class="shot-dark" src="assets/screens/d_series.jpg" width="1349" height="869" loading="lazy" alt="" aria-hidden="true">
               <div class="viewer-note">
                 <h3 data-i18n="views.seriesTitle">每条习惯，一行说清</h3>
                 <p data-i18n="views.seriesBody">重复规则、下次日期、已完成次数一目了然。已结束的系列仍保留，随时可以编辑或重新安排。</p>
@@ -188,9 +195,10 @@
             </ul>
           </div>
           <figure class="detail-shot window-frame">
-            <img src="assets/screens/detail-checklist.png" width="1232" height="560" loading="lazy"
+            <img class="shot-light" src="assets/screens/detail-checklist.png" width="1232" height="560" loading="lazy"
                  alt="清单放大细节：工作与生活两列，任务左侧为彩色状态圆点，右侧标出截止日期、0/3 子任务进度与删除线已完成样式。"
                  data-i18n-alt="detail1.alt">
+              <img class="shot-dark" src="assets/screens/d_detail_checklist.png" width="1232" height="560" loading="lazy" alt="" aria-hidden="true">
           </figure>
         </div>
 
@@ -206,9 +214,10 @@
             </ul>
           </div>
           <figure class="detail-shot window-frame">
-            <img src="assets/screens/detail-holiday.png" width="1188" height="240" loading="lazy"
+            <img class="shot-light" src="assets/screens/detail-holiday.png" width="1188" height="240" loading="lazy"
                  alt="月历格放大细节：元旦字样旁标有「休」标记，格内是彩色任务横条。"
                  data-i18n-alt="detail2.alt">
+              <img class="shot-dark" src="assets/screens/d_detail_holiday.png" width="1188" height="240" loading="lazy" alt="" aria-hidden="true">
           </figure>
         </div>
 
@@ -224,9 +233,10 @@
             </ul>
           </div>
           <figure class="detail-shot window-frame">
-            <img src="assets/screens/detail.jpg" width="1100" height="1132" loading="lazy"
+            <img class="shot-light" src="assets/screens/detail.jpg" width="1100" height="1132" loading="lazy"
                  alt="任务详情弹窗：任务名称、状态、时间、分类、颜色、截止时间、提醒与子任务列表、备注。"
                  data-i18n-alt="detail3.alt">
+              <img class="shot-dark" src="assets/screens/d_detail.jpg" width="1100" height="1132" loading="lazy" alt="" aria-hidden="true">
           </figure>
         </div>
 
@@ -242,9 +252,10 @@
             </ul>
           </div>
           <figure class="detail-shot window-frame">
-            <img src="assets/screens/editor.jpg" width="1100" height="1116" loading="lazy"
+            <img class="shot-light" src="assets/screens/editor.jpg" width="1100" height="1116" loading="lazy"
                  alt="编辑任务窗口：任务名称、分类、颜色、起始日期、任务时间、截止日期与时间、提醒开关、重复规则、子任务和备注。"
                  data-i18n-alt="detail4.alt">
+              <img class="shot-dark" src="assets/screens/d_editor.jpg" width="1100" height="1116" loading="lazy" alt="" aria-hidden="true">
           </figure>
         </div>
       </div>
@@ -306,9 +317,10 @@
           <p class="muted-note" data-i18n="reminders.note">钉钉推送为可选功能，Webhook 与加签密钥以明文保存在本机数据文件中。</p>
         </div>
         <figure class="reminders-shot window-frame reveal">
-          <img src="assets/screens/reminder.jpg" width="1100" height="1116" loading="lazy"
+          <img class="shot-light" src="assets/screens/reminder.jpg" width="1100" height="1116" loading="lazy"
                alt="编辑任务窗口中的提醒设置：按截止时间提前 60 分钟、通知方式为桌面弹窗并响铃，并提供提前 1 天、3 天、1 周的快捷按钮。"
                data-i18n-alt="reminders.alt">
+              <img class="shot-dark" src="assets/screens/d_reminder.jpg" width="1100" height="1116" loading="lazy" alt="" aria-hidden="true">
         </figure>
       </div>
     </section>
@@ -327,20 +339,24 @@
               <button type="button" data-theme="dark" aria-pressed="false" data-i18n="appearance.previewDark">夜间</button>
             </div>
             <p class="theme-caption" data-theme-caption aria-live="polite">浅色主题 · Theme Chalk 默认配色</p>
+            <p class="theme-hint" data-i18n="appearance.siteThemeHint">切换站点配色时，页面上的界面截图也会换成对应的应用主题。</p>
           </div>
           <div class="theme-images">
             <img class="theme-light" src="assets/screens/list.jpg" width="1349" height="869" loading="lazy"
                  alt="浅色主题下的任务清单。" data-i18n-alt="appearance.lightAlt">
-            <img class="theme-dark" src="assets/screens/night.jpg" width="1349" height="869" loading="lazy" hidden
+            <img class="theme-dark" src="assets/screens/d_list.jpg" width="1349" height="869" loading="lazy" hidden
+                 alt="夜间黑色主题下的任务清单。" data-i18n-alt="appearance.darkAlt">
+            <img class="theme-dark-alt" src="assets/screens/d_list.jpg" width="1349" height="869" loading="lazy" hidden
                  alt="夜间黑色主题下的任务清单。" data-i18n-alt="appearance.darkAlt">
           </div>
         </div>
 
         <div class="appearance-details reveal">
           <figure class="window-frame">
-            <img src="assets/screens/settings.jpg" width="1100" height="1304" loading="lazy"
+            <img class="shot-light" src="assets/screens/settings.jpg" width="1100" height="1304" loading="lazy"
                  alt="设置窗口：外观可选夜间主题、字号与字体；任务日历显示可开关农历、节日节气与班休标记，并设置班休更新年份。"
                  data-i18n-alt="appearance.settingsAlt">
+            <img class="shot-dark" src="assets/screens/d_settings.jpg" width="1100" height="1304" loading="lazy" alt="" aria-hidden="true">
             <figcaption data-i18n="appearance.settingsCaption">设置 → 外观与任务日历显示：改动保存后立即生效，重启后保留。</figcaption>
           </figure>
           <div class="appearance-notes">
@@ -384,6 +400,17 @@
             <p class="download-verify" data-i18n="download.verify">每个版本都由 GitHub Actions 从对应提交重新测试、编译并打包。</p>
           </div>
         </div>
+      </div>
+    </section>
+    <section class="section section-alt" id="changelog">
+      <div class="wrap">
+        <header class="section-head reveal">
+          <p class="eyebrow" data-i18n="changelog.eyebrow">更新日志</p>
+          <h2 data-i18n="changelog.title">每个版本，改了什么</h2>
+          <p class="section-lede" data-i18n="changelog.lede">按版本记录新增、改进与修复。每个版本都由 GitHub Actions 从对应提交重新测试、编译并打包。</p>
+        </header>
+        <div class="changelog" data-changelog></div>
+        <p class="changelog-fallback" data-i18n="changelog.empty" hidden>暂无更新记录。</p>
       </div>
     </section>
   </main>

@@ -16,7 +16,7 @@ site/
     favicon.png         32×32
     favicon-64.png      64×64
     og-image.png        1200×630 分享图
-    screens/            界面截图，均为本机实际运行截取
+    screens/            界面截图，均为本机实际运行截取；d_*.jpg / d_*.png 是同画面的夜间主题版本
 ```
 
 ## 截图来源
@@ -36,7 +36,10 @@ site/
 | `detail.jpg` | 1100×1132 | 任务详情 |
 | `editor.jpg` | 1100×1116 | 编辑任务 |
 | `reminder.jpg` | 1100×1116 | 编辑任务中的提醒设置 |
-| `night.jpg` | 1349×869 | 应用夜间主题清单（站点配色之外的截图） |
+| `d_hero.jpg` | 1349×677 | 首屏的夜间版本 |
+| `d_list.jpg` / `d_calendar.jpg` / `d_schedule.jpg` / `d_series.jpg` | 1349×869 | 四种视图的夜间版本 |
+| `d_detail.jpg` / `d_editor.jpg` / `d_reminder.jpg` / `d_settings.jpg` | 1100×1132 / 1116 / 1116 / 1304 | 对话框的夜间版本 |
+| `d_detail_checklist.png` / `d_detail_holiday.png` | 1232×560 / 1188×240 | 细节放大的夜间版本 |
 | `detail-checklist.png` | 1232×560 | 清单行放大细节 |
 | `detail-holiday.png` | 1188×312 | 农历 / 节气 / 班休放大细节 |
 
@@ -59,7 +62,7 @@ sh site/release.sh --check  # 只检查，不一致时以非零状态退出
 
 ## 站点明暗配色
 
-站点自身的明暗主题与应用截图里的外观预览相互独立：
+站点为夜间时，页面上的界面截图也会换成同一画面的夜间主题版本（`shot-light` / `shot-dark` 成对出现，由 CSS 按 `html[data-theme]` 切换）。「外观」区块的应用外观预览仍独立，可用浅色 / 夜间按钮单独对比。
 
 - 优先级：localStorage（`taskcalendar.site.theme`）→ 系统偏好（`prefers-color-scheme`）→ 浅色。选择在 `<head>` 内联脚本中完成，深色模式下不会闪白屏。
 - 顶栏月亮/太阳按钮手动切换并记忆；未手动选择时跟随系统变化。
