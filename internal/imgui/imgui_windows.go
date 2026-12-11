@@ -263,6 +263,13 @@ func drawText(s string, kind TextKind, wrap bool) {
 	C.tc_text(p, C.int(kind), cbool(wrap))
 }
 
+// TextWidth measures regular text in logical UI units with the active font.
+func TextWidth(s string) float32 {
+	p := C.CString(s)
+	defer releaseString(p)
+	return float32(C.tc_text_width(p))
+}
+
 func Tip(s string) {
 	p := C.CString(s)
 	defer releaseString(p)

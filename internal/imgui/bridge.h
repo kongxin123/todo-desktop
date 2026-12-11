@@ -60,6 +60,7 @@ void tc_separator(void);
 void tc_push_id(const char* id);
 void tc_pop_id(void);
 void tc_text(const char* text, int kind, int wrap);
+float tc_text_width(const char* text);
 void tc_tip(const char* text);
 int tc_button(const char* label, float width, int kind);
 enum tc_icon { TC_ICON_ADD, TC_ICON_SETTINGS, TC_ICON_INFO };

@@ -34,19 +34,51 @@ func (input holidayYearInputs) years() (tasks.HolidayYears, error) {
 	return years, years.Validate()
 }
 
+const holidayYearFieldGap = 12
+
+// Keep room for a readable number field without clipping either translated label.
+func holidayYearFieldWidth(available, widestLabel float32) (width float32, sideBySide bool) {
+	const minWidth, maxWidth = 100, 144
+	width = min(maxWidth, (available-holidayYearFieldGap)/2)
+	if width >= max(minWidth, widestLabel) {
+		return width, true
+	}
+	return min(maxWidth, max(1, available)), false
+}
+
+func (input *holidayYearInputs) draw() {
+	ui.Wrap(tr("holiday.settings.cache_years"), ui.TextTitle)
+	from, to := tr("holiday.settings.from_year"), tr("holiday.settings.to_year")
+	width, sideBySide := holidayYearFieldWidth(ui.Available().X, max(ui.TextWidth(from), ui.TextWidth(to)))
+	size := ui.Vec{X: width}
+	if !sideBySide {
+		ui.Wrap(from, ui.TextRegular)
+		ui.Input("##holiday-year-from", &input.from, size, 0)
+		ui.Wrap(to, ui.TextRegular)
+		ui.Input("##holiday-year-to", &input.to, size, 0)
+		return
+	}
+
+	left := ui.Cursor()
+	right := ui.Vec{X: left.X + width + holidayYearFieldGap, Y: left.Y}
+	ui.Text(from, ui.TextRegular)
+	left.Y = ui.Cursor().Y
+	ui.Place(right)
+	ui.Text(to, ui.TextRegular)
+	// A translated label can have multiple lines. Start both fields below it.
+	left.Y = max(left.Y, ui.Cursor().Y)
+	right.Y = left.Y
+	ui.Place(left)
+	ui.Input("##holiday-year-from", &input.from, size, 0)
+	ui.Place(right)
+	ui.Input("##holiday-year-to", &input.to, size, 0)
+}
+
 func (v *imguiView) drawHolidaySettings(next *tasks.Settings, input *holidayYearInputs) {
 	a := v.a
 	sync := &a.holidaySync
 	imguiSettingsCheck("holiday.settings.auto_update", &next.CalendarHolidaySync, ui.Available().X)
-	ui.Text(tr("holiday.settings.cache_years"), ui.TextRegular)
-	ui.SameLine()
-	ui.Text(tr("holiday.settings.from_year"), ui.TextRegular)
-	ui.SameLine()
-	ui.Input("##holiday-year-from", &input.from, ui.Vec{X: 84}, 0)
-	ui.SameLine()
-	ui.Text(tr("holiday.settings.to_year"), ui.TextRegular)
-	ui.SameLine()
-	ui.Input("##holiday-year-to", &input.to, ui.Vec{X: 84}, 0)
+	input.draw()
 	ui.Wrap(tr("holiday.settings.years_hint", tasks.MaxHolidayYears), ui.TextSmall)
 	if sync.cacheLabel == "" {
 		sync.cacheLabel = holidayCacheLabel(a.holidays.CachedYears())

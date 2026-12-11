@@ -152,6 +152,7 @@ void tc_text(const char* text, int kind, int wrap) {
     if (sized) ImGui::PopFont();
     ImGui::PopStyleColor();
 }
+float tc_text_width(const char* text) { return logical(ImGui::CalcTextSize(text)).x; }
 void tc_tip(const char* text) {
     if (ImGui::IsItemHovered(ImGuiHoveredFlags_DelayNormal) && ImGui::BeginTooltip()) {
         ImGui::PushTextWrapPos(ImGui::GetCursorPosX() + 360 * scale());
