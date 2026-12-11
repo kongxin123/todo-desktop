@@ -1,10 +1,26 @@
 package i18n
 
 import (
+	"bytes"
 	"errors"
 	"os"
 	"path/filepath"
 )
+
+var builtInTemplates = map[string][]byte{
+	"en.json":    embeddedEnglish,
+	"zh-cn.json": embeddedChinese,
+	"zh-tw.json": embeddedTaiwanese,
+}
+
+// BuiltInTemplates returns independent copies of the complete built-in JSON packs.
+func BuiltInTemplates() map[string][]byte {
+	files := make(map[string][]byte, len(builtInTemplates))
+	for name, data := range builtInTemplates {
+		files[name] = bytes.Clone(data)
+	}
+	return files
+}
 
 // ExportTemplates writes missing copies of the built-in packs without replacing
 // existing files. Load ignores the templates subdirectory.
@@ -13,15 +29,8 @@ func ExportTemplates(languageDir string) error {
 	if err := os.MkdirAll(dir, 0700); err != nil {
 		return err
 	}
-	for _, pack := range []struct {
-		name string
-		data []byte
-	}{
-		{"en.json", embeddedEnglish},
-		{"zh-cn.json", embeddedChinese},
-		{"zh-tw.json", embeddedTaiwanese},
-	} {
-		if err := writeTemplate(filepath.Join(dir, pack.name), pack.data); err != nil {
+	for name, data := range builtInTemplates {
+		if err := writeTemplate(filepath.Join(dir, name), data); err != nil {
 			return err
 		}
 	}

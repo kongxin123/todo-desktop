@@ -123,10 +123,20 @@ go vet ./...
 
 ## 发布流程
 
-1. 参照 [GitHub Releases](../../releases) 更新 [VERSION](VERSION)，并在 `docs/releases/<版本号>.md` 写明相对上一个发布版本的实际新增、改进和修复，逐条说明影响。该文件用作 GitHub Release 正文。程序与发布包使用同一个版本号；运行程序并传入 `-version` 可查询版本，不打开界面或读取任务数据。
-2. 在 Windows 上把 Go 和 Zig 加入 `PATH`，运行 `powershell -NoProfile -ExecutionPolicy Bypass -File .\scripts\package-windows.ps1`。脚本依次执行测试、静态检查和编译，Go 与原生代码都使用通用 x64 指令集，成功后在 `bin` 生成带版本号的 ZIP。包内只包含本次编译的程序和 ImGui 许可，不包含本地数据；同名包不会被覆盖。
-3. 按[官网同步流程](site/README.md#同步新版本)补写更新日志并同步版本与下载链接，运行 `sh site/release.sh --check`。只提交本次改动，推送到已有的 GitHub 远程并合入 `main`。[Windows release](.github/workflows/windows-release.yml) 从同一个提交重新测试、编译和打包；官网数据校验通过才发布。
-4. 到 GitHub Releases 确认该版本的标签、正文和 ZIP。解压实际发布的 ZIP，按项目验证规则核对版本并验证主窗口能打开。检查、构建失败或缺少发布说明时不会发布；已用标签不能指向新提交。不要提交产物，不要上传裸 EXE 或用旧构建代替新版。
+**正式 Windows x64 ZIP 只能由 [Windows release](.github/workflows/windows-release.yml) 在 GitHub Actions 上构建、验证并发布。** 本地构建只用于预检，不得手工创建 Release、上传本地 ZIP 或替换已发布的附件。
+
+1. 参照 [GitHub Releases](../../releases) 递增 [VERSION](VERSION)，在 `docs/releases/<版本号>.md` 写明相对上一个发布版本的实际新增、改进和修复。按[官网同步流程](site/README.md#同步新版本)同步更新日志、版本与下载链接，运行 `sh site/release.sh --check`。
+2. 在 Windows 上把 Go 和 Zig 加入 `PATH`，运行 `powershell -NoProfile -ExecutionPolicy Bypass -File .\scripts\package-windows.ps1`。脚本测试、静态检查、编译通用 x64 程序，再打包并逐项比对 ZIP 内容。任何文件缺失、重复、内容不同或出现未列出的文件，都不会生成可交付的 ZIP。同名包不会被覆盖。
+3. 只提交本次改动，按仓库规则合入 `main`。PR 上的工作流只构建和验证；版本变更进入 `main` 后才会正式发布，也可在 `main` 上手动运行该工作流重试。从当前工作流的 Windows 构建下载 ZIP 后，发布步骤验证 SHA-256、版本和官网数据，再将唯一 ZIP 附件发布到该提交对应的标签。旧版本和已发布版本不能被替换。
+4. 到 GitHub Releases 确认标签、正文和 ZIP，下载实际附件并核对 SHA-256 与文件清单。解压后用 `-version` 验证程序版本（不会打开界面或读取任务数据），再确认主窗口能打开。不要提交构建产物或用本地包代替正式版。
+
+### Windows ZIP 内容
+
+- 根目录：`TaskCalendar-ImGui.exe` 和 `Dear-ImGui-LICENSE.txt`。
+- `languages/`：完整的 `zh-cn.json`、`zh-tw.json`、`en.json` 内置语言包。它们与程序内置文案一致，可作为[制作新语言包](docs/language-packs.md)的模板，程序无需这些文件也能切换内置语言。
+- `themes/`：`light.json` 和 `dark.json`，分别从程序实际使用的浅色、夜间主题导出完整配色。颜色以 RGB 整数保存。这些文件用于离线查阅，不会导入或覆盖自定义主题。
+
+ZIP 不包含任务数据库、设置、个人语言包、自定义主题或凭据。
 
 ## 应用图标
 

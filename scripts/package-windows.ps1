@@ -35,6 +35,7 @@ try {
     $env:CC = "zig cc $zigTarget"
     $env:CXX = "zig c++ $zigTarget"
 
+    $zip = Join-Path $staging $zipName
     Push-Location -LiteralPath $repoRoot
     try {
         go test -mod=readonly ./...
@@ -43,14 +44,12 @@ try {
         if ($LASTEXITCODE -ne 0) { throw "go vet failed ($LASTEXITCODE)." }
         go build -mod=readonly -trimpath -ldflags '-H=windowsgui' -o $exe .
         if ($LASTEXITCODE -ne 0) { throw "go build failed ($LASTEXITCODE)." }
+        go run -mod=readonly ./scripts/releasezip $exe $zip
+        if ($LASTEXITCODE -ne 0) { throw "ZIP packaging or verification failed ($LASTEXITCODE)." }
     } finally {
         Pop-Location
     }
 
-    $license = Join-Path $staging 'Dear-ImGui-LICENSE.txt'
-    Copy-Item -LiteralPath (Join-Path $repoRoot 'internal/imgui/upstream/LICENSE.txt') -Destination $license
-    $zip = Join-Path $staging $zipName
-    Compress-Archive -LiteralPath @($exe, $license) -DestinationPath $zip -CompressionLevel Optimal
     $null = New-Item -ItemType Directory -Path $output -Force
     [IO.File]::Move($zip, $destination)
     Write-Output $destination
