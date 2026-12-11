@@ -2,6 +2,7 @@
 #include <windows.h>
 #include <d3d11.h>
 #include <climits>
+#include <cstring>
 #include <string>
 #include "imgui.h"
 #include "imgui_internal.h"
@@ -10,8 +11,7 @@
 
 extern IMGUI_IMPL_API LRESULT ImGui_ImplWin32_WndProcHandler(HWND, UINT, WPARAM, LPARAM);
 void tc_style(float scale);
-void tc_theme(bool dark, uint32_t accent);
-void tc_theme_release();
+void tc_theme(bool dark);
 ImVec4 tc_canvas_color();
 
 enum { font_segoe_ui = TC_FONT_COUNT, font_segoe_symbol, font_source_count };
@@ -33,6 +33,8 @@ struct tc_surface {
     font_view font_sources[font_source_count]{};
     int font = -1;
     float scale = 0;
+    tc_palette palette{};
+    bool styled = false, dark = false;
     bool platform = false, renderer = false;
 };
 
@@ -201,7 +203,6 @@ static void close_surface(tc_surface* s) {
     context_guard guard(s->context);
     close_device(s);
     if (s->platform) ImGui_ImplWin32_Shutdown();
-    tc_theme_release();
     ImGui::DestroyContext(s->context);
     if (guard.previous == s->context) guard.previous = nullptr;
     // The font atlas and its glyph loaders must stop using the views first.
@@ -218,6 +219,7 @@ tc_surface* tc_create(uintptr_t window, int eager_renderer, int32_t* error) {
     s->context = ImGui::CreateContext();
     ImGui::SetCurrentContext(s->context);
     auto& io = ImGui::GetIO();
+    io.UserData = &s->palette;
     io.IniFilename = nullptr;
     io.LogFilename = nullptr;
     io.ConfigFlags |= ImGuiConfigFlags_NavEnableKeyboard;
@@ -245,8 +247,9 @@ intptr_t tc_message(tc_surface* s, uint32_t message, uintptr_t w, uintptr_t l) {
     return ImGui_ImplWin32_WndProcHandler(s->window, message, w, l);
 }
 
-static void apply_appearance(tc_surface* s, bool dark, int font, float scale, uint32_t accent) {
-    if (s->scale != scale) {
+static void apply_appearance(tc_surface* s, bool dark, int font, float scale, const tc_palette& colors) {
+    const bool resized = s->scale != scale;
+    if (resized) {
         tc_style(scale);
         s->scale = scale;
     }
@@ -254,10 +257,15 @@ static void apply_appearance(tc_surface* s, bool dark, int font, float scale, ui
         ImGui::GetIO().FontDefault = surface_font(s, font);
         s->font = font;
     }
-    tc_theme(dark, accent);
+    if (resized || !s->styled || s->dark != dark || std::memcmp(&s->palette, &colors, sizeof(colors)) != 0) {
+        s->palette = colors;
+        s->dark = dark;
+        s->styled = true;
+        tc_theme(dark);
+    }
 }
 
-int32_t tc_begin_frame(tc_surface* s, int dark, int font, float scale, uint32_t accent) {
+int32_t tc_begin_frame(tc_surface* s, int dark, int font, float scale, const tc_palette* colors) {
     if (!IsWindowVisible(s->window) || IsIconic(s->window)) return 0;
     RECT client{};
     if (!GetClientRect(s->window, &client) || client.right <= 0 || client.bottom <= 0) return 0;
@@ -270,7 +278,7 @@ int32_t tc_begin_frame(tc_surface* s, int dark, int font, float scale, uint32_t 
         if (SUCCEEDED(hr)) hr = fit_device(s, client.right, client.bottom);
     }
     if (FAILED(hr)) return hr;
-    apply_appearance(s, dark != 0, font, scale, accent);
+    apply_appearance(s, dark != 0, font, scale, *colors);
     ImGui_ImplDX11_NewFrame();
     ImGui_ImplWin32_NewFrame();
     ImGui::NewFrame();

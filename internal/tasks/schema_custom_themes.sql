@@ -1,0 +1,13 @@
+CREATE TABLE custom_themes (
+    id TEXT PRIMARY KEY,
+    position INTEGER NOT NULL,
+    name TEXT NOT NULL,
+    background INTEGER NOT NULL CHECK (background BETWEEN 0 AND 16777215),
+    panel INTEGER NOT NULL CHECK (panel BETWEEN 0 AND 16777215),
+    text_color INTEGER NOT NULL CHECK (text_color BETWEEN 0 AND 16777215),
+    accent INTEGER NOT NULL CHECK (accent BETWEEN 0 AND 16777215)
+) STRICT;
+
+ALTER TABLE settings ADD COLUMN theme_id TEXT REFERENCES custom_themes(id) DEFERRABLE INITIALLY DEFERRED;
+ALTER TABLE settings DROP COLUMN accent;
+PRAGMA user_version = 20;

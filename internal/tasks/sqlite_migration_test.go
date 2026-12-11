@@ -6,10 +6,12 @@ import (
 	"encoding/json"
 	"path/filepath"
 	"reflect"
+	"strconv"
 	"testing"
 	"time"
 
 	"todo-desktop/internal/tasks"
+	"todo-desktop/internal/theme"
 )
 
 //go:embed schema.sql
@@ -37,9 +39,6 @@ func seedSQLiteV1(t *testing.T, path string) tasks.State {
 	}
 	want.Settings.RightClick = tasks.EditTask
 	want.Settings.ScheduleDays = 7
-	// The v17 migration gives old rows the explicit "built-in accent" value;
-	// the JSON fixture simply has no accent.
-	want.Settings.Accent = tasks.DefaultAccent
 	return want
 }
 
@@ -65,8 +64,8 @@ func TestSQLiteUpgradesV1AndRetainsExistingTaskData(t *testing.T) {
 	}
 	defer db.Close()
 	var version int
-	if err = db.QueryRow("PRAGMA user_version").Scan(&version); err != nil || version != 19 {
-		t.Fatalf("upgraded database schema version = %d, want 19 (error: %v)", version, err)
+	if err = db.QueryRow("PRAGMA user_version").Scan(&version); err != nil || version != 20 {
+		t.Fatalf("upgraded database schema version = %d, want 20 (error: %v)", version, err)
 	}
 }
 
@@ -337,8 +336,8 @@ func TestSQLiteUpgradesV8AndPersistsDeadlines(t *testing.T) {
 	if err := db.QueryRow(`SELECT count(*) FROM pragma_table_info('tasks') WHERE name IN ('deadline', 'deadline_clock', 'reminder_anchor')`).Scan(&taskColumns); err != nil {
 		t.Fatal(err)
 	}
-	if version != 19 || receiptTables != 1 || taskColumns != 3 {
-		t.Fatalf("v8 upgrade schema version = %d (want 19), receipt tables = %d, deadline columns = %d", version, receiptTables, taskColumns)
+	if version != 20 || receiptTables != 1 || taskColumns != 3 {
+		t.Fatalf("v8 upgrade schema version = %d (want 20), receipt tables = %d, deadline columns = %d", version, receiptTables, taskColumns)
 	}
 }
 
@@ -428,68 +427,72 @@ func TestSQLiteUpgradesV14AndRemembersMinimumColumns(t *testing.T) {
 	}
 }
 
-func TestSQLiteUpgradesV16AndPersistsThemeAccent(t *testing.T) {
-	path := filepath.Join(t.TempDir(), tasks.DatabaseName)
+//go:embed schema_auto_check_updates.sql
+var sqliteV17Migration string
+
+//go:embed schema_accent.sql
+var sqliteV18Migration string
+
+//go:embed schema_calendar_wheel.sql
+var sqliteV19Migration string
+
+func seedSQLiteV18(t *testing.T, path string) tasks.State {
+	t.Helper()
 	want := seedSQLiteV1(t, path)
 	execSQL(t, path, sqliteV2Migration+sqliteV3Migration+sqliteV4Migration+sqliteV5Migration+
 		sqliteV6Migration+sqliteV7Migration+sqliteV8Migration+sqliteV9Migration+sqliteV10Migration+
-		sqliteV11Migration+sqliteV12Migration+sqliteV13Migration+sqliteV14Migration)
-	store := openDB(t, path, "") // Applies v15-v17, including the accent column.
-	got := store.Snapshot()
-	if got.Settings.Accent != tasks.DefaultAccent || got.Settings.EffectiveAccent() != 0 {
-		t.Fatalf("existing databases should keep the built-in accent, got %d", got.Settings.Accent)
-	}
-	// The migration writes the explicit "built-in accent" sentinel; the JSON
-	// fixture has no accent at all.
-	want.Settings.Accent = tasks.DefaultAccent
-	if !reflect.DeepEqual(got, want) {
-		t.Fatal("accent migration changed existing data")
-	}
-	for _, invalid := range []int{tasks.DefaultAccent - 1, 0x1000000} {
-		if err := store.Update(func(s *tasks.State) error { s.Settings.Accent = invalid; return nil }); err == nil {
-			t.Fatalf("accepted an out-of-range accent %d", invalid)
-		}
-	}
-	if !reflect.DeepEqual(store.Snapshot(), want) {
-		t.Fatal("an invalid accent changed saved settings")
-	}
-	// Black is a real accent, not the "keep the default" sentinel.
-	for _, accent := range []int{0, 0x16805a} {
-		want.Settings.Accent = accent
-		if err := store.Update(func(s *tasks.State) error { s.Settings.Accent = accent; return nil }); err != nil {
-			t.Fatal(err)
-		}
-		if got := store.Snapshot().Settings.EffectiveAccent(); got != uint32(accent) {
-			t.Fatalf("accent %d resolved to %d", accent, got)
-		}
-		if err := store.Close(); err != nil {
-			t.Fatal(err)
-		}
-		store = openDB(t, path, "")
-		if got := store.Snapshot(); !reflect.DeepEqual(got, want) {
-			t.Fatalf("reopening did not retain accent %d with existing data", accent)
-		}
-	}
-	if err := store.Close(); err != nil {
-		t.Fatal(err)
+		sqliteV11Migration+sqliteV12Migration+sqliteV13Migration+sqliteV14Migration+sqliteV15Migration+sqliteV16Migration+
+		sqliteV17Migration+sqliteV18Migration)
+	return want
+}
+
+func TestSQLiteUpgradesV19WithoutLosingAccentOrOtherData(t *testing.T) {
+	for _, tc := range []struct {
+		name   string
+		accent int
+	}{
+		{"built-in accent", -1},
+		{"legacy zero uses built-in", 0},
+		{"saved accent", 0x16805a},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			path := filepath.Join(t.TempDir(), tasks.DatabaseName)
+			want := seedSQLiteV18(t, path)
+			execSQL(t, path, sqliteV19Migration+`UPDATE settings SET dark_mode = 1, calendar_wheel = 0, accent = `+strconv.Itoa(tc.accent))
+			want.Settings.DarkMode, want.Settings.CalendarWheel = true, false
+			store := openDB(t, path, "")
+			got := store.Snapshot()
+			if tc.accent > 0 {
+				selected, ok := got.Settings.SelectedTheme()
+				wantColors := theme.Colors{Background: 0x101216, Panel: 0x191c23, Text: 0xedf0f6, Accent: 0x16805a}
+				if !ok || selected.Name == "" || selected.Colors != wantColors || got.Settings.EffectiveTheme().Palette().AccentFill != 0x16805a {
+					t.Fatalf("migration did not select a theme with the previously visible colors: %+v", selected)
+				}
+				want.Settings.ThemeID, want.Settings.CustomThemes = selected.ID, []tasks.Theme{selected}
+			} else if got.Settings.EffectiveTheme() != theme.BuiltIn(true) {
+				t.Fatal("default accent should keep the built-in dark theme")
+			}
+			if !reflect.DeepEqual(got, want) {
+				t.Fatal("theme library migration changed existing data")
+			}
+			if err := store.Close(); err != nil {
+				t.Fatal(err)
+			}
+			if got = openDB(t, path, "").Snapshot(); !reflect.DeepEqual(got, want) {
+				t.Fatal("reopening changed or duplicated the migrated theme")
+			}
+		})
 	}
 }
 
 func TestSQLiteUpgradesV18AndRemembersCalendarWheel(t *testing.T) {
 	path := filepath.Join(t.TempDir(), tasks.DatabaseName)
-	want := seedSQLiteV1(t, path)
-	execSQL(t, path, sqliteV2Migration+sqliteV3Migration+sqliteV4Migration+sqliteV5Migration+
-		sqliteV6Migration+sqliteV7Migration+sqliteV8Migration+sqliteV9Migration+sqliteV10Migration+
-		sqliteV11Migration+sqliteV12Migration+sqliteV13Migration+sqliteV14Migration)
-	store := openDB(t, path, "") // Applies v15-v19, including the wheel column.
+	want := seedSQLiteV18(t, path)
+	store := openDB(t, path, "")
 	got := store.Snapshot()
 	if !got.Settings.CalendarWheel {
 		t.Fatal("existing databases should keep the calendar wheel enabled")
 	}
-	// The JSON fixture has no calendar switches; the migration stores the
-	// same defaults the rest of the calendar settings use.
-	want.Settings.Accent = tasks.DefaultAccent
-	want.Settings.CalendarWheel = true
 	if !reflect.DeepEqual(got, want) {
 		t.Fatal("wheel migration changed existing data")
 	}

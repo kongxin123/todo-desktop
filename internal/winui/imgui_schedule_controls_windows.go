@@ -185,7 +185,7 @@ func drawMonthPicker(month *time.Time, chosen, today tasks.Day) tasks.Day {
 		switch {
 		case day == chosen:
 			cell.inset(2, 2).box(ui.AccentFill, ui.NoColor, epRadius)
-			ink = 0xffffff
+			ink = ui.OnAccent
 		case hit.Hovered:
 			cell.inset(2, 2).box(ui.AccentSoft, ui.NoColor, epRadius)
 			ink = ui.AccentText

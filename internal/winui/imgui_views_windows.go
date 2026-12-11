@@ -1193,8 +1193,8 @@ func (v *imguiView) paintBoardRow(r imguiBoardRect, row tasks.Occurrence, ref ta
 		imguiBoardStatusTag(imguiBoardRect{r.x + titleWidth + epInputPadding, r.y, r.w - titleWidth - epInputPadding, r.h}, row.Status)
 	} else {
 		edge := rgb
-		// A white outline needs a visible edge only in the light theme.
-		if rgb == 0xffffff && !v.a.state.Settings.DarkMode {
+		// A white outline needs a visible edge on a light panel.
+		if rgb == 0xffffff && !v.a.state.Settings.EffectiveTheme().Dark {
 			edge = ui.Border
 		}
 		if v.mode == imguiSchedule {

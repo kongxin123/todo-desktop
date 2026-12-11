@@ -72,8 +72,8 @@ func imguiTaskDialogCheck(id, label string, checked *bool, width float32) {
 	}
 	ui.Box(point(0, 5), point(14, 19), fill, edge, 2)
 	if *checked {
-		ui.Rule(point(3.5, 12), point(6, 15), 0xffffff)
-		ui.Rule(point(6, 15), point(10.5, 9), 0xffffff)
+		ui.Rule(point(3.5, 12), point(6, 15), ui.OnAccent)
+		ui.Rule(point(6, 15), point(10.5, 9), ui.OnAccent)
 	}
 	ui.TextAt(point(22, 0), point(width, 24), label, ink, epFontSize, 0)
 }

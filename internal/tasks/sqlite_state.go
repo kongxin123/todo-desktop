@@ -17,14 +17,24 @@ func readSnapshot(tx *sql.Tx) (State, int64, error) {
 	err := tx.QueryRow(`SELECT revision, single_click, right_click, double_click, blank_click, blank_double_click,
 		robot_enabled, webhook, secret, keyword, schedule_days, dark_mode, font_size, font_style,
 		calendar_lunar, calendar_festival, calendar_workday, calendar_holiday_sync, calendar_holiday_from, calendar_holiday_to,
-		checklist_min_columns, language, auto_check_updates, accent, calendar_wheel
+		checklist_min_columns, language, auto_check_updates, calendar_wheel, COALESCE(theme_id, '')
 		FROM settings WHERE id = 1`).Scan(
 		&revision, &cfg.SingleClick, &cfg.RightClick, &cfg.DoubleClick, &cfg.BlankClick, &cfg.BlankDoubleClick,
 		&cfg.Robot.Enabled, &cfg.Robot.Webhook, &cfg.Robot.Secret, &cfg.Robot.Keyword, &cfg.ScheduleDays, &cfg.DarkMode,
 		&cfg.FontSize, &cfg.FontStyle, &cfg.CalendarLunar, &cfg.CalendarFestival, &cfg.CalendarWorkday, &cfg.CalendarHolidaySync,
 		&cfg.CalendarHolidayYears.From, &cfg.CalendarHolidayYears.To, &cfg.ChecklistMinColumns, &cfg.Language,
-		&cfg.AutoCheckUpdates, &cfg.Accent, &cfg.CalendarWheel)
+		&cfg.AutoCheckUpdates, &cfg.CalendarWheel, &cfg.ThemeID)
 	if err != nil {
+		return State{}, 0, err
+	}
+	if err = eachRow(tx, `SELECT id, name, background, panel, text_color, accent FROM custom_themes ORDER BY position, id`, func(r *sql.Rows) error {
+		var item Theme
+		if err := r.Scan(&item.ID, &item.Name, &item.Colors.Background, &item.Colors.Panel, &item.Colors.Text, &item.Colors.Accent); err != nil {
+			return err
+		}
+		cfg.CustomThemes = append(cfg.CustomThemes, item)
+		return nil
+	}); err != nil {
 		return State{}, 0, err
 	}
 	if err = eachRow(tx, `SELECT id, name FROM categories ORDER BY position, id`, func(r *sql.Rows) error {
@@ -147,9 +157,45 @@ func eachRow(tx *sql.Tx, query string, visit func(*sql.Rows) error) error {
 	return rows.Err()
 }
 
+func upgradeThemeLibrary(tx *sql.Tx) error {
+	var cfg Settings
+	var accent int
+	if err := tx.QueryRow(`SELECT dark_mode, accent FROM settings WHERE id = 1`).Scan(&cfg.DarkMode, &accent); err != nil {
+		return err
+	}
+	if err := cfg.importThemeAccent(accent); err != nil {
+		return err
+	}
+	if _, err := tx.Exec(schemaCustomThemes); err != nil {
+		return err
+	}
+	if t, ok := cfg.SelectedTheme(); ok {
+		if err := writeTheme(tx, 0, t); err != nil {
+			return err
+		}
+		_, err := tx.Exec(`UPDATE settings SET theme_id = ? WHERE id = 1`, t.ID)
+		return err
+	}
+	return nil
+}
+
+func writeTheme(tx *sql.Tx, position int, t Theme) error {
+	_, err := tx.Exec(`INSERT INTO custom_themes (id, position, name, background, panel, text_color, accent)
+		VALUES (?, ?, ?, ?, ?, ?, ?) ON CONFLICT(id) DO UPDATE SET position = excluded.position,
+		name = excluded.name, background = excluded.background, panel = excluded.panel,
+		text_color = excluded.text_color, accent = excluded.accent`, t.ID, position, t.Name,
+		t.Colors.Background, t.Colors.Panel, t.Colors.Text, t.Colors.Accent)
+	return err
+}
+
 func writeSnapshot(tx *sql.Tx, before, after State, revision int64) error {
 	exec := func(query string, args ...any) error {
 		_, err := tx.Exec(query, args...)
+		return err
+	}
+	if err := syncOrdered(before.Settings.CustomThemes, after.Settings.CustomThemes, func(t Theme) string { return t.ID },
+		func(id string) error { return exec(`DELETE FROM custom_themes WHERE id = ?`, id) },
+		func(pos int, _, t Theme) error { return writeTheme(tx, pos, t) }); err != nil {
 		return err
 	}
 	if err := syncOrdered(before.Categories, after.Categories, func(c Category) string { return c.ID },
@@ -215,8 +261,8 @@ func writeSnapshot(tx *sql.Tx, before, after State, revision int64) error {
 	return exec(`INSERT INTO settings (id, revision, single_click, right_click, double_click, blank_click, blank_double_click,
 		robot_enabled, webhook, secret, keyword, schedule_days, dark_mode, font_size, font_style,
 		calendar_lunar, calendar_festival, calendar_workday, calendar_holiday_sync, calendar_holiday_from, calendar_holiday_to,
-		checklist_min_columns, language, auto_check_updates, accent, calendar_wheel)
-		VALUES (1, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+		checklist_min_columns, language, auto_check_updates, calendar_wheel, theme_id)
+		VALUES (1, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, NULLIF(?, ''))
 		ON CONFLICT(id) DO UPDATE SET revision = excluded.revision, single_click = excluded.single_click,
 		right_click = excluded.right_click, double_click = excluded.double_click, blank_click = excluded.blank_click,
 		blank_double_click = excluded.blank_double_click, robot_enabled = excluded.robot_enabled,
@@ -226,13 +272,13 @@ func writeSnapshot(tx *sql.Tx, before, after State, revision int64) error {
 		calendar_workday = excluded.calendar_workday, calendar_holiday_sync = excluded.calendar_holiday_sync,
 		calendar_holiday_from = excluded.calendar_holiday_from, calendar_holiday_to = excluded.calendar_holiday_to,
 		checklist_min_columns = excluded.checklist_min_columns, language = excluded.language,
-		auto_check_updates = excluded.auto_check_updates, accent = excluded.accent,
-		calendar_wheel = excluded.calendar_wheel`,
+		auto_check_updates = excluded.auto_check_updates, calendar_wheel = excluded.calendar_wheel,
+		theme_id = excluded.theme_id`,
 		revision, cfg.SingleClick, cfg.RightClick, cfg.DoubleClick, cfg.BlankClick, cfg.BlankDoubleClick, cfg.Robot.Enabled,
 		cfg.Robot.Webhook, cfg.Robot.Secret, cfg.Robot.Keyword, cfg.ScheduleDays, cfg.DarkMode, cfg.FontSize, cfg.FontStyle,
 		cfg.CalendarLunar, cfg.CalendarFestival, cfg.CalendarWorkday, cfg.CalendarHolidaySync,
 		cfg.CalendarHolidayYears.From, cfg.CalendarHolidayYears.To, cfg.ChecklistMinColumns, cfg.Language,
-		cfg.AutoCheckUpdates, cfg.Accent, cfg.CalendarWheel)
+		cfg.AutoCheckUpdates, cfg.CalendarWheel, cfg.ThemeID)
 }
 
 // Persist only changed records, while retaining user-defined order on disk.

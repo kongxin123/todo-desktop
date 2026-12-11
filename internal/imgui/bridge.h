@@ -13,10 +13,18 @@ enum tc_paint {
     TC_NO_COLOR = 0x01000000,
     TC_PANEL, TC_INK, TC_TEXT, TC_MUTED, TC_FAINT,
     TC_BORDER, TC_LIGHT_BORDER, TC_DIVIDER, TC_FILL,
-    TC_ACCENT, TC_ACCENT_TEXT, TC_ACCENT_SOFT, TC_ACCENT_EDGE, TC_ACCENT_FILL,
+    TC_ACCENT, TC_ACCENT_TEXT, TC_ACCENT_SOFT, TC_ACCENT_EDGE, TC_ACCENT_FILL, TC_ON_ACCENT,
     TC_SUCCESS, TC_SUCCESS_SOFT, TC_SUCCESS_EDGE, TC_DANGER, TC_DANGER_SOFT, TC_DANGER_EDGE,
     TC_PAINT_END
 };
+
+typedef struct {
+    uint32_t paint[TC_PAINT_END - TC_PANEL];
+    uint32_t canvas, field, pressed;
+    uint32_t accent_hover, accent_pressed;
+    uint32_t danger_fill, danger_hover, danger_pressed;
+    uint32_t scrollbar, scrollbar_hover;
+} tc_palette;
 
 enum tc_font_style {
     TC_FONT_SYSTEM, TC_FONT_YAHEI, TC_FONT_YAHEI_BOLD, TC_FONT_DENGXIAN, TC_FONT_SIMSUN, TC_FONT_COUNT
@@ -27,7 +35,7 @@ void tc_destroy(tc_surface*);
 void tc_release_renderer(tc_surface*);
 intptr_t tc_message(tc_surface*, uint32_t message, uintptr_t w, uintptr_t l);
 // 1 for a new frame, 0 for a hidden/empty window, negative HRESULT on failure.
-int32_t tc_begin_frame(tc_surface*, int dark, int font, float scale, uint32_t accent);
+int32_t tc_begin_frame(tc_surface*, int dark, int font, float scale, const tc_palette* colors);
 int32_t tc_end_frame(tc_surface*);
 
 void tc_root(void);

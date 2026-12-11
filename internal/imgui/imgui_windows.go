@@ -15,6 +15,8 @@ import "C"
 import (
 	"fmt"
 	"unsafe"
+
+	"todo-desktop/internal/theme"
 )
 
 type Font uint8
@@ -30,13 +32,17 @@ const (
 func FontAvailable(font Font) bool { return C.tc_font_available(C.int(font)) != 0 }
 
 type Appearance struct {
-	Dark   bool
-	Font   Font
-	Scale  float32 // DPI and the user's font size multiplier, applied to text and layout.
-	Accent uint32  // 0xRRGGBB custom accent; 0 keeps the built-in theme accent.
+	Theme theme.Scheme
+	Font  Font
+	Scale float32 // DPI and the user's font size multiplier, applied to text and layout.
 }
 
-type Surface struct{ native *C.tc_surface }
+type Surface struct {
+	native *C.tc_surface
+	scheme theme.Scheme
+	colors C.tc_palette
+	styled bool
+}
 
 func New(window uintptr, eagerRenderer bool) (*Surface, error) {
 	var status C.int32_t
@@ -44,7 +50,7 @@ func New(window uintptr, eagerRenderer bool) (*Surface, error) {
 	if p == nil {
 		return nil, dxError("初始化", status)
 	}
-	return &Surface{p}, nil
+	return &Surface{native: p}, nil
 }
 
 func (s *Surface) Close() {
@@ -68,7 +74,12 @@ func (s *Surface) Message(message uint32, w, l uintptr) (uintptr, bool) {
 }
 
 func (s *Surface) Render(appearance Appearance, draw func()) error {
-	status := C.tc_begin_frame(s.native, cbool(appearance.Dark), C.int(appearance.Font), C.float(appearance.Scale), C.uint32_t(appearance.Accent))
+	if !s.styled || s.scheme != appearance.Theme {
+		s.scheme, s.styled = appearance.Theme, true
+		s.colors = nativePalette(s.scheme.Palette())
+	}
+	// The native surface copies the paint values; it never retains a Go pointer.
+	status := C.tc_begin_frame(s.native, cbool(s.scheme.Dark), C.int(appearance.Font), C.float(appearance.Scale), &s.colors)
 	if status < 0 {
 		return dxError("开始绘制", status)
 	}
@@ -80,6 +91,26 @@ func (s *Surface) Render(appearance Appearance, draw func()) error {
 		return dxError("显示界面", status)
 	}
 	return nil
+}
+
+func nativePalette(p theme.Palette) C.tc_palette {
+	return C.tc_palette{
+		paint: [C.TC_PAINT_END - C.TC_PANEL]C.uint32_t{
+			Panel - Panel: C.uint32_t(p.Panel), Ink - Panel: C.uint32_t(p.Ink), TextColor - Panel: C.uint32_t(p.Text),
+			MutedInk - Panel: C.uint32_t(p.Muted), FaintInk - Panel: C.uint32_t(p.Faint),
+			Border - Panel: C.uint32_t(p.Border), LightBorder - Panel: C.uint32_t(p.LightBorder),
+			Divider - Panel: C.uint32_t(p.Divider), HoverFill - Panel: C.uint32_t(p.Hover),
+			Accent - Panel: C.uint32_t(p.Accent), AccentText - Panel: C.uint32_t(p.AccentText),
+			AccentSoft - Panel: C.uint32_t(p.AccentSoft), AccentEdge - Panel: C.uint32_t(p.AccentEdge),
+			AccentFill - Panel: C.uint32_t(p.AccentFill), OnAccent - Panel: C.uint32_t(p.OnAccent),
+			SuccessInk - Panel: C.uint32_t(p.Success), SuccessSoft - Panel: C.uint32_t(p.SuccessSoft), SuccessEdge - Panel: C.uint32_t(p.SuccessEdge),
+			DangerInk - Panel: C.uint32_t(p.Danger), DangerSoft - Panel: C.uint32_t(p.DangerSoft), DangerEdge - Panel: C.uint32_t(p.DangerEdge),
+		},
+		canvas: C.uint32_t(p.Background), field: C.uint32_t(p.Field), pressed: C.uint32_t(p.Pressed),
+		accent_hover: C.uint32_t(p.AccentHover), accent_pressed: C.uint32_t(p.AccentPressed),
+		danger_fill: C.uint32_t(p.DangerFill), danger_hover: C.uint32_t(p.DangerHover), danger_pressed: C.uint32_t(p.DangerPressed),
+		scrollbar: C.uint32_t(p.Scrollbar), scrollbar_hover: C.uint32_t(p.ScrollbarHover),
+	}
 }
 
 func dxError(action string, hr C.int32_t) error {
@@ -109,6 +140,7 @@ const (
 	AccentSoft  uint32 = C.TC_ACCENT_SOFT
 	AccentEdge  uint32 = C.TC_ACCENT_EDGE
 	AccentFill  uint32 = C.TC_ACCENT_FILL
+	OnAccent    uint32 = C.TC_ON_ACCENT
 	SuccessInk  uint32 = C.TC_SUCCESS
 	SuccessSoft uint32 = C.TC_SUCCESS_SOFT
 	SuccessEdge uint32 = C.TC_SUCCESS_EDGE

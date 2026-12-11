@@ -1,0 +1,131 @@
+package tasks
+
+import (
+	"slices"
+	"strings"
+	"unicode"
+	"unicode/utf8"
+
+	"todo-desktop/internal/i18n"
+	"todo-desktop/internal/theme"
+)
+
+type Theme struct {
+	ID     string       `json:"id"`
+	Name   string       `json:"name"`
+	Colors theme.Colors `json:"colors"`
+}
+
+func (s Settings) themeIndex(id string) int {
+	return slices.IndexFunc(s.CustomThemes, func(t Theme) bool { return t.ID == id })
+}
+
+func (s Settings) SelectedTheme() (Theme, bool) {
+	if s.ThemeID != "" {
+		if i := s.themeIndex(s.ThemeID); i >= 0 {
+			return s.CustomThemes[i], true
+		}
+	}
+	return Theme{}, false
+}
+
+func (s Settings) EffectiveTheme() theme.Scheme {
+	if t, ok := s.SelectedTheme(); ok {
+		return theme.Custom(t.Colors)
+	}
+	return theme.BuiltIn(s.DarkMode)
+}
+
+func (s *Settings) UseBuiltInTheme(dark bool) {
+	s.ThemeID, s.DarkMode = "", dark
+}
+
+// PutTheme creates a theme when ID is empty, or edits the named record in
+// place. Copy-on-write keeps Settings drafts separate from the live snapshot.
+func (s *Settings) PutTheme(t Theme) (string, error) {
+	t.Name = strings.TrimSpace(t.Name)
+	if err := s.validateTheme(t); err != nil {
+		return "", err
+	}
+	if t.ID == "" {
+		id, err := newID()
+		if err != nil {
+			return "", err
+		}
+		t.ID = id
+		s.CustomThemes = append(slices.Clone(s.CustomThemes), t)
+	} else {
+		i := s.themeIndex(t.ID)
+		if i < 0 {
+			return "", i18n.Error("validation.theme.notFound")
+		}
+		s.CustomThemes = slices.Clone(s.CustomThemes)
+		s.CustomThemes[i] = t
+	}
+	return t.ID, nil
+}
+
+func (s *Settings) DeleteTheme(id string) error {
+	i := s.themeIndex(id)
+	if id == "" || i < 0 {
+		return i18n.Error("validation.theme.notFound")
+	}
+	if id == s.ThemeID {
+		s.UseBuiltInTheme(theme.Custom(s.CustomThemes[i].Colors).Dark)
+	}
+	s.CustomThemes = slices.Delete(slices.Clone(s.CustomThemes), i, i+1)
+	return nil
+}
+
+func (s Settings) validateTheme(t Theme) error {
+	if t.Name == "" || t.Name != strings.TrimSpace(t.Name) || !utf8.ValidString(t.Name) ||
+		utf8.RuneCountInString(t.Name) > 32 || strings.ContainsFunc(t.Name, unicode.IsControl) {
+		return i18n.Error("validation.theme.name")
+	}
+	if !t.Colors.Valid() {
+		return i18n.Error("validation.theme.rgb")
+	}
+	if !t.Colors.Readable() {
+		return i18n.Error("validation.theme.contrast")
+	}
+	for _, other := range s.CustomThemes {
+		if other.ID != t.ID && strings.EqualFold(other.Name, t.Name) {
+			return i18n.Error("validation.theme.duplicateName")
+		}
+	}
+	return nil
+}
+
+func (s Settings) validateThemes() error {
+	ids := make(map[string]bool, len(s.CustomThemes))
+	for _, t := range s.CustomThemes {
+		id := t.ID
+		if id == "" || id != strings.TrimSpace(id) || !utf8.ValidString(id) || strings.ContainsFunc(id, unicode.IsControl) || ids[id] {
+			return i18n.Error("validation.theme.id")
+		}
+		ids[id] = true
+		if err := s.validateTheme(t); err != nil {
+			return err
+		}
+	}
+	if s.ThemeID != "" && !ids[s.ThemeID] {
+		return i18n.Error("validation.theme.notFound")
+	}
+	return nil
+}
+
+// The old renderer treated both -1 and 0 as built-in. Carry only a real
+// override forward; unlike the old setting, a saved theme can use pure black.
+func (s *Settings) importThemeAccent(accent int) error {
+	if accent < -1 || accent > 0xffffff {
+		return i18n.Error("validation.theme.rgb")
+	}
+	if accent <= 0 || len(s.CustomThemes) != 0 || s.ThemeID != "" {
+		return nil
+	}
+	colors := theme.BuiltIn(s.DarkMode).Colors()
+	colors.Accent = uint32(accent)
+	s.ThemeID = "legacy-accent"
+	s.CustomThemes = []Theme{{ID: s.ThemeID, Name: "原强调色 · Previous accent", Colors: colors}}
+	return nil
+}
