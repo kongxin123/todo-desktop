@@ -22,6 +22,33 @@ const (
 	imguiRepeating
 )
 
+type calendarView uint8
+
+const (
+	calendarDayView calendarView = iota
+	calendarMonthView
+	calendarYearView
+)
+
+const calendarYearsPerPage = 10
+
+func (view calendarView) labelKey() string {
+	return [...]string{"calendar.view.day", "calendar.view.month", "calendar.view.year"}[view]
+}
+
+func (view calendarView) adjacentPage(day tasks.Day, dir int) tasks.Day {
+	switch view {
+	case calendarYearView:
+		return shiftDay(day, 0, dir*calendarYearsPerPage)
+	case calendarMonthView:
+		return shiftDay(day, 0, dir)
+	default:
+		return shiftDay(day, dir, 0)
+	}
+}
+
+func calendarFirstYear(year int) int { return year - year%calendarYearsPerPage }
+
 // imguiBoard caches projections of the current state, not task edits or selection.
 type imguiBoard struct {
 	month     *imguiBoardMonth
@@ -200,9 +227,8 @@ func (v *imguiView) setBoardMode(mode imguiBoardMode) {
 		return
 	}
 	v.cancelClick()
-	// The year overview belongs to the calendar; other tabs always open their
-	// own layout, so leaving the calendar returns it to the month view.
-	v.calendarYear = false
+	// Reopening the calendar starts on the day grid, with the same selected date.
+	v.calendarView, v.wheelAccum = calendarDayView, 0
 	v.mode = mode
 	if mode == imguiSchedule {
 		if v.scheduleStart == "" {
@@ -306,16 +332,36 @@ func imguiBoardOption(id, label string, selected bool) bool {
 }
 
 func (v *imguiView) drawBoardCalendar(r imguiBoardRect) int {
-	const gap = 18
+	const gap, headerHeight = 18, 37
 	sideWidth := min(324, max(min(232, r.w/3), r.w/4))
 	card := imguiBoardRect{r.x, r.y, r.w - sideWidth - gap, r.h}
 	side := imguiBoardRect{r.x + r.w - sideWidth, r.y, sideWidth, r.h}
+	if card.w > 24 && card.h >= headerHeight {
+		v.calendarWheel(card)
+		card.box(ui.Panel, ui.Divider, epRadius)
+		header := imguiBoardRect{card.x, card.y, card.w, headerHeight}
+		header.inset(1, 0).bottomRule(ui.Divider)
+		v.drawCalendarHeader(header)
+	}
+
 	var rows []tasks.Occurrence
-	if v.calendarYear {
-		v.drawBoardYear(card)
+	grid := imguiBoardRect{card.x + 8, card.y + headerHeight + 8, card.w - 16, card.h - headerHeight - 16}
+	date := v.a.day.CalendarTime()
+	switch v.calendarView {
+	case calendarYearView:
+		v.drawCalendarYears(grid, date)
 		rows = v.a.state.OnDate(v.a.day, v.filter)
-	} else {
-		rows = v.drawBoardMonth(card).byDay[v.a.day]
+	case calendarMonthView:
+		v.drawCalendarMonths(grid, date)
+		rows = v.a.state.OnDate(v.a.day, v.filter)
+	default:
+		m := v.boardMonth(imguiBoardMonthStart(v.a.day))
+		grid.y += 17 // Make room for the weekday header above the day cells.
+		grid.h -= 17
+		v.drawMonthGrid(grid, m, date.Month())
+		// Adjacent dates are also cached, so the list updates immediately if
+		// one is picked. Its month will replace the grid on the next frame.
+		rows = m.byDay[v.a.day]
 	}
 	v.drawBoardDayTable(side, rows)
 	return len(rows)
@@ -333,69 +379,94 @@ func (v *imguiView) setBoardDay(day tasks.Day) {
 	}
 }
 
-func (v *imguiView) drawBoardMonth(r imguiBoardRect) *imguiBoardMonth {
-	first := imguiBoardMonthStart(v.a.day)
-	if r.w <= 24 || r.h < epControlHeight+4 {
-		return v.boardMonth(first)
+func (v *imguiView) showCalendarView(view calendarView, day tasks.Day) {
+	if day == "" {
+		return
 	}
-	const headerHeight, pad = 37, 12
-	r.box(ui.Panel, ui.Divider, epRadius)
-	imguiBoardRect{r.x + 1, r.y, r.w - 2, headerHeight}.bottomRule(ui.Divider)
+	v.calendarView, v.wheelAccum = view, 0
+	v.setBoardDay(day)
+}
 
-	gap := min(8, (r.w-2*pad)/14)
-	navWidth := min(48, (r.w-2*pad-3*gap)/5)
-	viewWidth := min(76, max(52, (r.w-2*pad-3*gap)/4))
-	x := r.x + r.w - pad - 3*navWidth - 2*gap
-	for i, button := range [...]struct {
-		label string
-		move  int
-	}{
-		{tr("calendar.previous"), -1},
-		{tr("common.today"), 0},
-		{tr("calendar.next"), 1},
-	} {
-		ui.Place(imguiBoardPoint(x, r.y+2))
-		ui.Disabled(button.move == 0 && v.a.today == "")
-		if ui.Button(button.label+"###month-nav/"+strconv.Itoa(i), navWidth, ui.Plain) {
-			if button.move == 0 {
-				v.setBoardDay(v.a.today)
-			} else {
-				v.shiftCalendar(button.move, 0)
+func (v *imguiView) goToCalendarToday() {
+	v.showCalendarView(calendarDayView, v.a.today)
+}
+
+func (v *imguiView) chooseCalendarYear(year int) {
+	v.showCalendarView(calendarMonthView, shiftDay(v.a.day, 0, year-v.a.day.CalendarTime().Year()))
+}
+
+func (v *imguiView) chooseCalendarMonth(month time.Month) {
+	v.showCalendarView(calendarDayView, shiftDay(v.a.day, int(month-v.a.day.CalendarTime().Month()), 0))
+}
+
+func (v *imguiView) drawCalendarHeader(r imguiBoardRect) {
+	const pad = 12
+	room := r.w - 2*pad
+	gap := min(8, room/24)
+	arrowWidth, todayWidth, viewWidth := min(34, room/9), min(66, room/5), min(118, room/3)
+	navX := r.x + r.w - pad - (2*arrowWidth + todayWidth + 2*gap)
+	viewX := navX - gap - viewWidth
+	buttonY := r.y + 2
+
+	ui.Place(imguiBoardPoint(viewX, buttonY))
+	open := ui.Combo("calendar-view", tr(v.calendarView.labelKey()), viewWidth)
+	if open {
+		for _, view := range [...]calendarView{calendarDayView, calendarMonthView, calendarYearView} {
+			key := view.labelKey()
+			if imguiBoardOption(key, tr(key), v.calendarView == view) {
+				v.showCalendarView(view, v.a.day)
 			}
 		}
-		ui.EndDisabled()
-		x += navWidth + gap
-	}
-	first = imguiBoardMonthStart(v.a.day)
-	m := v.boardMonth(first)
-	// The view switch sits left of the navigation buttons and doubles as the
-	// wheel target: the whole card turns the wheel into month changes.
-	viewX := r.x + r.w - pad - 3*navWidth - 2*gap - viewWidth - gap
-	viewLabel := tr("calendar.view.year")
-	if v.calendarYear {
-		viewLabel = tr("calendar.view.month")
-	}
-	ui.Place(imguiBoardPoint(viewX, r.y+2))
-	if ui.Button(viewLabel+"###calendar-view", viewWidth, ui.Plain) {
-		v.calendarYear = !v.calendarYear
-	}
-	if v.a.state.Settings.CalendarWheel {
+		ui.EndCombo()
+	} else if v.a.state.Settings.CalendarWheel {
 		ui.Tip(tr("calendar.viewHint"))
 	}
-	labelWidth := max(0, viewX-gap-r.x-pad)
-	imguiBoardRect{r.x + pad, r.y, labelWidth, headerHeight}.text(monthText(first), ui.Ink, epFontSize, 0)
-	v.calendarWheel(imguiBoardRect{r.x, r.y, r.w, r.h})
 
-	v.drawMonthGrid(imguiBoardRect{r.x + 8, r.y + headerHeight + 25, r.w - 16, r.h - headerHeight - 25 - 8}, m, first.Month(), "day/")
-	// The cache includes adjacent days. Their table can update immediately;
-	// the month itself changes on the next frame if an adjacent day was picked.
-	return m
+	previousTip, nextTip := "calendar.previous", "calendar.next"
+	switch v.calendarView {
+	case calendarYearView:
+		previousTip, nextTip = "calendar.previousDecade", "calendar.nextDecade"
+	case calendarMonthView:
+		previousTip, nextTip = "calendar.previousYear", "calendar.nextYear"
+	}
+	pageButton := func(x float32, label, tip string, dir int) {
+		day := v.calendarView.adjacentPage(v.a.day, dir)
+		ui.Place(imguiBoardPoint(x, buttonY))
+		ui.Disabled(day == "")
+		if ui.Button(label, arrowWidth, ui.Plain) {
+			v.wheelAccum = 0
+			v.setBoardDay(day)
+		}
+		ui.EndDisabled()
+		ui.Tip(tr(tip))
+	}
+	pageButton(navX, "‹###calendar-previous", previousTip, -1)
+
+	ui.Place(imguiBoardPoint(navX+arrowWidth+gap, buttonY))
+	ui.Disabled(v.a.today == "")
+	if ui.Button(tr("common.today")+"###calendar-today", todayWidth, ui.Plain) {
+		v.goToCalendarToday()
+	}
+	ui.EndDisabled()
+
+	pageButton(navX+arrowWidth+todayWidth+2*gap, "›###calendar-next", nextTip, 1)
+
+	date := v.a.day.CalendarTime()
+	var title string
+	switch v.calendarView {
+	case calendarYearView:
+		first := calendarFirstYear(date.Year())
+		title = tr("calendar.decadeHeading", first, first+calendarYearsPerPage-1)
+	case calendarMonthView:
+		title = tr("calendar.yearHeading", date.Year())
+	default:
+		title = monthText(date)
+	}
+	imguiBoardRect{r.x + pad, r.y, viewX - gap - r.x - pad, r.h}.text(title, ui.Ink, epFontSize, 0)
 }
 
 // drawMonthGrid paints the 7×6 cells of one month and its weekday header.
-// The day cells select the day on press; idPrefix keeps the hit IDs unique
-// when several months share a frame.
-func (v *imguiView) drawMonthGrid(grid imguiBoardRect, m *imguiBoardMonth, month time.Month, idPrefix string) {
+func (v *imguiView) drawMonthGrid(grid imguiBoardRect, m *imguiBoardMonth, month time.Month) {
 	if grid.w <= 0 || grid.h <= 0 {
 		return
 	}
@@ -414,7 +485,7 @@ func (v *imguiView) drawMonthGrid(grid imguiBoardRect, m *imguiBoardMonth, month
 		}
 		cell := cellBounds(i)
 		ui.Place(cell.start())
-		hits[i] = ui.Hit(idPrefix+string(day.date), cell.size())
+		hits[i] = ui.Hit("calendar-day/"+string(day.date), cell.size())
 		if hits[i].Pressed {
 			// The entire cell, including each bar, just selects a day.
 			v.setBoardDay(day.date)
@@ -433,12 +504,9 @@ func (v *imguiView) drawMonthGrid(grid imguiBoardRect, m *imguiBoardMonth, month
 	}
 }
 
-// calendarWheel turns the wheel over the calendar card into month changes,
-// and into year changes while the year view is open. Scrolling down advances,
-// the same direction as scrolling a page, and scrolling up goes back. The
-// card has no scrollbar of its own, so the wheel is free; over a column that
-// scrolls, the column keeps the wheel. The setting can turn this off for
-// users who want the wheel to do nothing over the calendar.
+// calendarWheel turns the wheel over the calendar card into page changes
+// at the current granularity. Scrolling down advances, and scrolling up
+// goes back. Scrollable panels keep their own wheel input.
 func (v *imguiView) calendarWheel(card imguiBoardRect) {
 	if !v.a.state.Settings.CalendarWheel || v.mode != imguiCalendar || len(v.modals) != 0 || v.alert != nil {
 		// Drop any half notch so re-enabling never consumes an old one.
@@ -448,8 +516,8 @@ func (v *imguiView) calendarWheel(card imguiBoardRect) {
 	if !card.contains(ui.MousePos()) || ui.WheelOverScrolledWindow() {
 		return
 	}
-	// ImGui reports positive wheel deltas when scrolling up. Accumulate
-	// trackpad fractions so one physical notch changes exactly one month.
+	// ImGui reports positive deltas when scrolling up. Accumulate trackpad
+	// fractions so one physical notch changes exactly one page.
 	delta := ui.Wheel()
 	if delta == 0 {
 		return
@@ -463,16 +531,7 @@ func (v *imguiView) calendarWheel(card imguiBoardRect) {
 		step = 1 // scrolling down advances
 	}
 	v.wheelAccum = 0
-	if v.calendarYear {
-		v.shiftCalendar(0, step)
-	} else {
-		v.shiftCalendar(step, 0)
-	}
-}
-
-// shiftCalendar moves the reference day by whole months or years.
-func (v *imguiView) shiftCalendar(months, years int) {
-	v.setBoardDay(shiftDay(v.a.day, months, years))
+	v.setBoardDay(v.calendarView.adjacentPage(v.a.day, step))
 }
 
 // shiftDay moves day by whole months or years, keeping the day number when
@@ -486,100 +545,73 @@ func shiftDay(day tasks.Day, months, years int) tasks.Day {
 	target := from.AddDate(years, months, 0)
 	if target.Day() != from.Day() {
 		// AddDate normalized into the next month; step back to its last day.
-		target = time.Date(target.Year(), target.Month(), 0, 0, 0, 0, 0, time.Local)
+		target = time.Date(target.Year(), target.Month(), 0, 0, 0, 0, 0, time.UTC)
 	}
 	return tasks.DayOf(target)
 }
 
-func (v *imguiView) drawBoardYear(r imguiBoardRect) {
-	first := imguiBoardMonthStart(v.a.day)
-	if r.w <= 24 || r.h < epControlHeight+4 {
-		return
-	}
-	const headerHeight, pad = 37, 12
-	r.box(ui.Panel, ui.Divider, epRadius)
-	imguiBoardRect{r.x + 1, r.y, r.w - 2, headerHeight}.bottomRule(ui.Divider)
+func (v *imguiView) drawCalendarYears(grid imguiBoardRect, date time.Time) {
+	first := calendarFirstYear(date.Year())
+	drawCalendarPeriods(grid, 5, calendarYearsPerPage/5, func(i int, cell imguiBoardRect) {
+		year := first + i
+		selected := year == date.Year()
+		if calendarPeriodHit(cell, "calendar-year/"+strconv.Itoa(year), selected) {
+			v.chooseCalendarYear(year)
+		}
+		ink := ui.Ink
+		if selected {
+			ink = ui.AccentText
+		}
+		cell.inset(4, 0).text(tr("calendar.yearHeading", year), ink, epFontSize, .5)
+	})
+}
 
-	gap := min(8, (r.w-2*pad)/14)
-	navWidth := min(48, (r.w-2*pad-3*gap)/5)
-	viewWidth := min(76, max(52, (r.w-2*pad-3*gap)/4))
-	x := r.x + r.w - pad - 3*navWidth - 2*gap
-	for i, button := range [...]struct {
-		label string
-		move  int
-	}{
-		{tr("calendar.previousYear"), -1},
-		{tr("common.today"), 0},
-		{tr("calendar.nextYear"), 1},
-	} {
-		ui.Place(imguiBoardPoint(x, r.y+2))
-		if ui.Button(button.label+"###year-nav/"+strconv.Itoa(i), navWidth, ui.Plain) {
-			if button.move == 0 {
-				v.setBoardDay(v.a.today)
-			} else {
-				v.shiftCalendar(0, button.move)
+func (v *imguiView) drawCalendarMonths(grid imguiBoardRect, date time.Time) {
+	counts := v.yearMonthCounts(date.Year())
+	drawCalendarPeriods(grid, 4, 3, func(i int, cell imguiBoardRect) {
+		month := time.Date(date.Year(), time.Month(i+1), 1, 0, 0, 0, 0, time.UTC)
+		if calendarPeriodHit(cell, "calendar-month/"+month.Format("2006-01"), month.Month() == date.Month()) {
+			v.chooseCalendarMonth(month.Month())
+		}
+		imguiBoardRect{cell.x + 8, cell.y + 6, cell.w - 16, 20}.text(tr("month."+strconv.Itoa(i+1)), ui.Ink, epFontSize, 0)
+		if v.a.state.Settings.CalendarLunar {
+			mark := v.a.holidays.Mark(tasks.DayOf(month))
+			if mark.Lunar != "" {
+				imguiBoardRect{cell.x + 8, cell.y + 26, cell.w - 16, 17}.text(lunarText(mark, true), ui.MutedInk, epSmallFontSize, 0)
 			}
-		}
-		x += navWidth + gap
-	}
-	viewX := r.x + r.w - pad - 3*navWidth - 2*gap - viewWidth - gap
-	ui.Place(imguiBoardPoint(viewX, r.y+2))
-	if ui.Button(tr("calendar.view.month")+"###calendar-view", viewWidth, ui.Plain) {
-		v.calendarYear = false
-	}
-	if v.a.state.Settings.CalendarWheel {
-		ui.Tip(tr("calendar.viewHint"))
-	}
-	labelWidth := max(0, viewX-gap-r.x-pad)
-	imguiBoardRect{r.x + pad, r.y, labelWidth, headerHeight}.text(tr("calendar.yearHeading", first.Year()), ui.Ink, epFontSize, 0)
-	v.calendarWheel(r)
-
-	const columns = 4
-	grid := imguiBoardRect{r.x + 8, r.y + headerHeight + 8, r.w - 16, r.h - headerHeight - 16}
-	if grid.h <= 0 {
-		return
-	}
-	year := first.Year()
-	counts := v.yearMonthCounts(year)
-	cellWidth, cellHeight := grid.w/columns, grid.h/3
-	for i := 0; i < 12; i++ {
-		month := time.Date(year, time.Month(i+1), 1, 0, 0, 0, 0, time.Local)
-		cell := imguiBoardRect{grid.x + float32(i%columns)*cellWidth, grid.y + float32(i/columns)*cellHeight, cellWidth, cellHeight}
-		inner := cell.inset(4, 4)
-		ui.Place(inner.start())
-		hit := ui.Hit("year-month/"+strconv.Itoa(i), inner.size())
-		if hit.Pressed {
-			v.calendarYear = false
-			// Keep the day number when that month has it, else use its last day.
-			target := time.Date(year, month.Month(), v.a.day.CalendarTime().Day(), 0, 0, 0, 0, time.Local)
-			if target.Month() != month.Month() {
-				target = time.Date(year, month.Month()+1, 0, 0, 0, 0, 0, time.Local)
-			}
-			v.setBoardDay(tasks.DayOf(target))
-		}
-		if hit.Hovered {
-			inner.box(ui.AccentSoft, ui.NoColor, epRadius)
-		}
-		imguiBoardRect{inner.x + 8, inner.y + 6, inner.w - 16, 20}.text(tr("month."+strconv.Itoa(i+1)), ui.Ink, epFontSize, 0)
-		// Each month shows the lunar mark of its first day under the name,
-		// mirroring the month cells without repeating a full calendar grid.
-		mark := v.a.holidays.Mark(tasks.DayOf(month))
-		if v.a.state.Settings.CalendarLunar && mark.Lunar != "" {
-			imguiBoardRect{inner.x + 8, inner.y + 26, inner.w - 16, 17}.text(lunarText(mark, true), ui.MutedInk, epSmallFontSize, 0)
 		}
 		if count := counts[i]; count > 0 {
-			imguiBoardRect{inner.x + 8, inner.y + inner.h - 25, inner.w - 16, 19}.text(tr("board.count", count), ui.MutedInk, epSmallFontSize, 1)
+			imguiBoardRect{cell.x + 8, cell.y + cell.h - 25, cell.w - 16, 19}.text(tr("board.count", count), ui.MutedInk, epSmallFontSize, 1)
 		}
-		if hit.Focused && hit.NavVisible {
-			inner.box(ui.NoColor, ui.Accent, epRadius)
-		}
+	})
+}
+
+func calendarPeriodHit(cell imguiBoardRect, id string, selected bool) bool {
+	ui.Place(cell.start())
+	hit := ui.Hit(id, cell.size())
+	if selected || hit.Hovered {
+		cell.box(ui.AccentSoft, ui.NoColor, epRadius)
 	}
-	// Dividers between the twelve month cells.
+	if hit.Focused && hit.NavVisible {
+		cell.box(ui.NoColor, ui.Accent, epRadius)
+	}
+	return hit.Pressed
+}
+
+func drawCalendarPeriods(grid imguiBoardRect, columns, rows int, draw func(int, imguiBoardRect)) {
+	cellWidth, cellHeight := grid.w/float32(columns), grid.h/float32(rows)
+	if cellWidth <= 8 || cellHeight <= 8 {
+		return
+	}
+	for i := range columns * rows {
+		cell := imguiBoardRect{grid.x + float32(i%columns)*cellWidth, grid.y + float32(i/columns)*cellHeight, cellWidth, cellHeight}
+		draw(i, cell.inset(4, 4))
+	}
 	for i := 1; i < columns; i++ {
 		x := grid.x + float32(i)*cellWidth
 		ui.Rule(imguiBoardPoint(x, grid.y), imguiBoardPoint(x, grid.y+grid.h), ui.Divider)
 	}
-	for i := 1; i < 3; i++ {
+	for i := 1; i < rows; i++ {
 		y := grid.y + float32(i)*cellHeight
 		ui.Rule(imguiBoardPoint(grid.x, y), imguiBoardPoint(grid.x+grid.w, y), ui.Divider)
 	}

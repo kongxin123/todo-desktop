@@ -28,13 +28,9 @@ type imguiView struct {
 	board          imguiBoard
 	mode           imguiBoardMode
 	scheduleStart  tasks.Day
-	scheduleReveal tasks.Day // Keep an explicitly chosen date visible in a wide grid.
-	// calendarYear switches the calendar board to a 12-month year overview.
-	// The reference day stays in a.day, so month and year views share it.
-	calendarYear bool
-	// wheelAccum sums fractional wheel deltas so a trackpad notch still
-	// changes exactly one month.
-	wheelAccum float32
+	scheduleReveal tasks.Day    // Keep an explicitly chosen date visible in a wide grid.
+	calendarView   calendarView // All three views share the reference day in a.day.
+	wheelAccum     float32      // Fractional wheel deltas accumulate to one page.
 	filter         tasks.Filter
 	selected       tasks.Ref
 	revision       uint64

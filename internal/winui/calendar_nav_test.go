@@ -2,6 +2,7 @@ package winui
 
 import (
 	"testing"
+	"time"
 
 	"todo-desktop/internal/tasks"
 )
@@ -24,6 +25,55 @@ func TestShiftDayKeepsDayNumberWhenPossible(t *testing.T) {
 		if got := shiftDay(test.from, test.months, test.years); got != test.want {
 			t.Fatalf("shiftDay(%s, %d months, %d years) = %s, want %s",
 				test.from, test.months, test.years, got, test.want)
+		}
+	}
+}
+
+func TestCalendarTodayReturnsToDayGrid(t *testing.T) {
+	const today tasks.Day = "2026-12-11"
+	for _, view := range []calendarView{calendarDayView, calendarMonthView, calendarYearView} {
+		t.Run(view.labelKey(), func(t *testing.T) {
+			v := &imguiView{a: &app{today: today, day: "2024-02-29"}, calendarView: view, wheelAccum: 0.5}
+			v.goToCalendarToday()
+			if v.calendarView != calendarDayView || v.a.day != today {
+				t.Fatalf("Today left view=%v, day=%s; want the day grid with %s selected", v.calendarView, v.a.day, today)
+			}
+			if v.wheelAccum != 0 {
+				t.Fatal("Today carried a partial wheel notch into the day grid")
+			}
+		})
+	}
+}
+
+func TestCalendarDrillsDownFromYearToMonthToDayGrid(t *testing.T) {
+	v := &imguiView{a: &app{day: "2026-01-31"}}
+	v.showCalendarView(calendarYearView, v.a.day)
+	v.chooseCalendarYear(2024)
+	if v.calendarView != calendarMonthView || v.a.day != "2024-01-31" {
+		t.Fatalf("selecting 2024 left view=%v, day=%s; want the months of 2024", v.calendarView, v.a.day)
+	}
+	v.chooseCalendarMonth(time.February)
+	if v.calendarView != calendarDayView || v.a.day != "2024-02-29" {
+		t.Fatalf("selecting February left view=%v, day=%s; want the last day of February 2024 in the day grid", v.calendarView, v.a.day)
+	}
+}
+
+func TestCalendarPagingMatchesCurrentView(t *testing.T) {
+	for _, test := range []struct {
+		view calendarView
+		from tasks.Day
+		dir  int
+		want tasks.Day
+	}{
+		{calendarDayView, "2026-12-11", 1, "2027-01-11"},
+		{calendarMonthView, "2026-12-11", 1, "2027-12-11"},
+		{calendarYearView, "2026-12-11", 1, "2036-12-11"},
+		{calendarYearView, "2026-12-11", -1, "2016-12-11"},
+		{calendarYearView, "1906-12-11", -1, ""},
+		{calendarYearView, "9996-12-11", 1, ""},
+	} {
+		if got := test.view.adjacentPage(test.from, test.dir); got != test.want {
+			t.Errorf("%s: paging from %s in direction %d reached %q, want %q", test.view.labelKey(), test.from, test.dir, got, test.want)
 		}
 	}
 }
