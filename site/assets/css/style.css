@@ -468,9 +468,6 @@ html[data-theme="dark"] .shot-light { display: none; }
 html[data-theme="light"] .shot-dark,
 html:not([data-theme="dark"]) .shot-dark { display: none; }
 
-/* 外观预览的镜像图：站点为夜间、预览仍选「浅色」时显示暗色截图。 */
-html:not([data-theme="dark"]) .theme-dark-alt { display: none; }
-
 .appearance-details {
   margin-top: 72px;
   display: grid;

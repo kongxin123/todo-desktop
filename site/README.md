@@ -62,7 +62,7 @@ sh site/release.sh --check  # 只检查，不一致时以非零状态退出
 
 ## 站点明暗配色
 
-站点为夜间时，页面上的界面截图也会换成同一画面的夜间主题版本（`shot-light` / `shot-dark` 成对出现，由 CSS 按 `html[data-theme]` 切换）。「外观」区块的应用外观预览仍独立，可用浅色 / 夜间按钮单独对比。
+站点为夜间时，页面上的界面截图也会换成夜间主题版本（`shot-light` / `shot-dark` 成对出现，由 CSS 按 `html[data-theme]` 切换）。「外观」预览默认跟随站点配色；手动点选浅色或夜间后，仅此处的预览会保留所选配色，刷新页面后恢复跟随。
 
 - 优先级：localStorage（`taskcalendar.site.theme`）→ 系统偏好（`prefers-color-scheme`）→ 浅色。选择在 `<head>` 内联脚本中完成，深色模式下不会闪白屏。
 - 顶栏月亮/太阳按钮手动切换并记忆；未手动选择时跟随系统变化。

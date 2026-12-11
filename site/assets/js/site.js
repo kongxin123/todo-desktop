@@ -114,43 +114,38 @@
     });
   }
 
-  /* ---------- 应用外观对比（截图），与站点主题相互独立 ---------- */
+  /* ---------- 应用外观对比（截图）：默认跟随站点，手动选择优先 ---------- */
 
   var compare = document.querySelector('[data-theme-compare]');
   if (compare) {
     var buttons = Array.prototype.slice.call(compare.querySelectorAll('[data-theme]'));
     var light = compare.querySelector('.theme-light');
     var dark = compare.querySelector('.theme-dark');
-    var darkAlt = compare.querySelector('.theme-dark-alt');
     var caption = compare.querySelector('[data-theme-caption]');
-    var preview = 'light';
+    var manualPreview = null;
 
-    var syncCaption = function () {
-      if (!caption) return;
-      caption.textContent = t(preview === 'dark' ? 'appearance.captionDark' : 'appearance.captionLight');
-    };
-
-    // 站点为夜间时，浅色预览改用页面上的暗色截图，避免在暗色页面里出现刺眼的白色预览。
     var syncPreview = function () {
-      var siteDark = document.documentElement.dataset.theme === 'dark';
-      var showLight = preview === 'light';
-      if (light) light.hidden = !showLight || siteDark;
-      if (dark) dark.hidden = showLight;
-      if (darkAlt) darkAlt.hidden = !showLight || !siteDark;
-      syncCaption();
+      var preview = manualPreview || document.documentElement.dataset.theme;
+      var showDark = preview === 'dark';
+      if (light) light.hidden = showDark;
+      if (dark) dark.hidden = !showDark;
+      buttons.forEach(function (button) {
+        button.setAttribute('aria-pressed', button.dataset.theme === preview ? 'true' : 'false');
+      });
+      if (caption) {
+        var text = t(showDark ? 'appearance.captionDark' : 'appearance.captionLight');
+        if (caption.textContent !== text) caption.textContent = text;
+      }
     };
 
     buttons.forEach(function (button) {
       button.addEventListener('click', function () {
-        preview = button.dataset.theme === 'dark' ? 'dark' : 'light';
-        buttons.forEach(function (other) {
-          other.setAttribute('aria-pressed', other === button ? 'true' : 'false');
-        });
+        manualPreview = button.dataset.theme;
         syncPreview();
       });
     });
 
-    document.addEventListener('site:langchange', syncCaption);
+    // 切换站点配色或语言时，applyTheme 都会触发此事件。
     document.addEventListener('site:themechange', syncPreview);
     syncPreview();
   }
