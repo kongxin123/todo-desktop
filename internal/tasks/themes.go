@@ -29,15 +29,35 @@ func (s Settings) SelectedTheme() (Theme, bool) {
 	return Theme{}, false
 }
 
+// SelectedPreset resolves a built-in selection, falling back to the classic
+// light or dark choice for older settings or an unavailable preset.
+func (s Settings) SelectedPreset() theme.Preset {
+	if p, ok := theme.FindPreset(s.ThemePreset); ok {
+		return p
+	}
+	return theme.ClassicPreset(s.DarkMode)
+}
+
 func (s Settings) EffectiveTheme() theme.Scheme {
 	if t, ok := s.SelectedTheme(); ok {
 		return theme.Custom(t.Colors)
 	}
-	return theme.BuiltIn(s.DarkMode)
+	return s.SelectedPreset().Scheme
 }
 
 func (s *Settings) UseBuiltInTheme(dark bool) {
-	s.ThemeID, s.DarkMode = "", dark
+	s.ThemeID, s.ThemePreset, s.DarkMode = "", "", dark
+}
+
+func (s *Settings) UseBuiltInPreset(id string) {
+	p, ok := theme.FindPreset(id)
+	if !ok {
+		return
+	}
+	s.UseBuiltInTheme(p.Scheme.Dark)
+	if p.ID != theme.ClassicPreset(p.Scheme.Dark).ID {
+		s.ThemePreset = p.ID
+	}
 }
 
 // PutTheme creates a theme when ID is empty, or edits the named record in
@@ -120,7 +140,7 @@ func (s *Settings) importThemeAccent(accent int) error {
 	if accent < -1 || accent > 0xffffff {
 		return i18n.Error("validation.theme.rgb")
 	}
-	if accent <= 0 || len(s.CustomThemes) != 0 || s.ThemeID != "" {
+	if accent <= 0 || len(s.CustomThemes) != 0 || s.ThemeID != "" || s.ThemePreset != "" {
 		return nil
 	}
 	colors := theme.BuiltIn(s.DarkMode).Colors()

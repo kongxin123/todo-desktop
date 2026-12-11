@@ -181,7 +181,8 @@ type Settings struct {
 	BlankDoubleClick     Action          `json:"blankDoubleClick"`
 	Robot                dingtalk.Config `json:"dingtalk"`
 	ScheduleDays         int             `json:"scheduleDays"`
-	DarkMode             bool            `json:"darkMode,omitempty"` // Built-in scheme when ThemeID is empty.
+	DarkMode             bool            `json:"darkMode,omitempty"` // Classic fallback when no preset is selected.
+	ThemePreset          string          `json:"themePreset,omitempty"`
 	ThemeID              string          `json:"themeId,omitempty"`
 	CustomThemes         []Theme         `json:"customThemes,omitempty"`
 	FontSize             int             `json:"fontSize,omitempty"`

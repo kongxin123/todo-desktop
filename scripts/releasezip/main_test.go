@@ -36,7 +36,15 @@ func TestPackageContainsCompleteReleaseFiles(t *testing.T) {
 	if err != nil || len(packs) < 3 {
 		t.Fatalf("expected at least the three built-in packs, got %v: %v", packs, err)
 	}
-	if got, want := len(archive.File), 4+len(packs); got != want {
+	presets, err := filepath.Glob(filepath.Join("internal", "theme", "presets", "*.json"))
+	if err != nil || len(presets) < 10 {
+		t.Fatalf("expected at least ten additional built-in presets, got %v: %v", presets, err)
+	}
+	names := []string{"light", "dark"}
+	for _, path := range presets {
+		names = append(names, strings.TrimSuffix(filepath.Base(path), ".json"))
+	}
+	if got, want := len(archive.File), 2+len(packs)+len(names); got != want {
 		t.Errorf("ZIP contains %d entries, want %d", got, want)
 	}
 	if got := readZIPEntry(t, archive, "TaskCalendar-ImGui.exe"); !bytes.Equal(got, exeContents) {
@@ -54,24 +62,28 @@ func TestPackageContainsCompleteReleaseFiles(t *testing.T) {
 			t.Errorf("ZIP does not contain the complete source pack %s", pack)
 		}
 	}
-	for _, tt := range []struct {
-		name string
-		dark bool
-	}{{"light", false}, {"dark", true}} {
-		data := readZIPEntry(t, archive, "themes/"+tt.name+".json")
+	for _, name := range names {
+		preset, ok := theme.FindPreset(name)
+		if !ok {
+			t.Fatalf("%s theme is not available in the app", name)
+		}
+		data := readZIPEntry(t, archive, "themes/"+name+".json")
 		var fields map[string]uint32
 		if err := json.Unmarshal(data, &fields); err != nil {
 			t.Fatal(err)
 		}
-		if len(fields) != reflect.TypeFor[theme.Palette]().NumField() {
-			t.Errorf("%s theme is missing palette fields", tt.name)
+		paletteType := reflect.TypeFor[theme.Palette]()
+		for field := range paletteType.Fields() {
+			if _, ok := fields[field.Name]; !ok {
+				t.Errorf("%s theme is missing palette field %s", name, field.Name)
+			}
 		}
 		var got theme.Palette
 		if err := json.Unmarshal(data, &got); err != nil {
 			t.Fatal(err)
 		}
-		if got != theme.BuiltIn(tt.dark).Palette() {
-			t.Errorf("%s theme differs from the built-in palette", tt.name)
+		if got != preset.Scheme.Palette() {
+			t.Errorf("%s theme differs from the built-in palette", name)
 		}
 	}
 }

@@ -6,22 +6,27 @@ import (
 	"todo-desktop/internal/theme"
 )
 
-var builtInThemeLabels = [2]string{"settings.theme.light", "settings.theme.dark"}
+func presetThemeLabel(id string) string {
+	switch id {
+	case "light", "dark":
+		return tr("settings.theme." + id)
+	default:
+		return tr("settings.theme.preset." + id)
+	}
+}
 
 func (v *imguiView) drawThemeSettings(next *tasks.Settings) {
 	selected, custom := next.SelectedTheme()
-	label := tr(builtInThemeLabels[0])
+	preset := next.SelectedPreset()
+	label := presetThemeLabel(preset.ID)
 	if custom {
 		label = tr("settings.theme.custom", selected.Name)
-	} else if next.DarkMode {
-		label = tr(builtInThemeLabels[1])
 	}
 	ui.Text(tr("settings.theme.label"), ui.TextRegular)
 	if ui.Combo("appearance-theme", label, min(360, max(1, ui.Available().X))) {
-		for i, key := range builtInThemeLabels {
-			dark := i == 1
-			if imguiBoardOption(key, tr(key), !custom && next.DarkMode == dark) {
-				next.UseBuiltInTheme(dark)
+		for _, p := range theme.BuiltInPresets() {
+			if imguiBoardOption("preset/"+p.ID, presetThemeLabel(p.ID), !custom && p.ID == preset.ID) {
+				next.UseBuiltInPreset(p.ID)
 			}
 		}
 		for _, t := range next.CustomThemes {

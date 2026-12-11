@@ -62,6 +62,24 @@ func TestSavedThemesSurviveRestartAndSwitchingBuiltIns(t *testing.T) {
 		t.Fatalf("literal black accent and contrasting label = #%06X, #%06X", p.AccentFill, p.OnAccent)
 	}
 
+	for _, tt := range []struct {
+		id    string
+		panel uint32
+		dark  bool
+	}{{"lavender", 0xfcfbff, false}, {"midnight", 0x22334a, true}} {
+		cfg.UseBuiltInPreset(tt.id)
+		save(cfg)
+		reopen()
+		cfg = assertLibrary(linen, navy)
+		if _, custom := cfg.SelectedTheme(); custom || cfg.SelectedPreset().ID != tt.id {
+			t.Fatalf("did not restore the %s preset after switching from a custom theme", tt.id)
+		}
+		scheme := cfg.EffectiveTheme()
+		if scheme.Palette().Panel != tt.panel || scheme.Dark != tt.dark {
+			t.Errorf("restored the wrong palette for %s", tt.id)
+		}
+	}
+
 	for _, dark := range []bool{false, true} {
 		cfg.UseBuiltInTheme(dark)
 		save(cfg)
@@ -115,7 +133,7 @@ func TestThemeDraftDoesNotChangeLiveSettingsOnCancel(t *testing.T) {
 	if _, err := draft.PutTheme(tasks.Theme{Name: "Another", Colors: theme.BuiltIn(true).Colors()}); err != nil {
 		t.Fatal(err)
 	}
-	draft.UseBuiltInTheme(true)
+	draft.UseBuiltInPreset("lavender")
 	if got, ok := live.SelectedTheme(); !ok || got != entry || !slices.Equal(live.CustomThemes, []tasks.Theme{entry}) {
 		t.Fatalf("unsaved draft altered live selection or library: %+v", live)
 	}

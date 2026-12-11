@@ -19,13 +19,13 @@ func readSnapshot(tx *sql.Tx) (State, int64, error) {
 	err := tx.QueryRow(`SELECT revision, single_click, right_click, double_click, blank_click, blank_double_click,
 		robot_enabled, webhook, secret, keyword, schedule_days, dark_mode, font_size, font_style,
 		calendar_lunar, calendar_festival, calendar_workday, calendar_holiday_sync, calendar_holiday_from, calendar_holiday_to,
-		checklist_min_columns, language, auto_check_updates, calendar_wheel, COALESCE(theme_id, '')
+		checklist_min_columns, language, auto_check_updates, calendar_wheel, COALESCE(theme_id, ''), theme_preset
 		FROM settings WHERE id = 1`).Scan(
 		&revision, &cfg.SingleClick, &cfg.RightClick, &cfg.DoubleClick, &cfg.BlankClick, &cfg.BlankDoubleClick,
 		&cfg.Robot.Enabled, &cfg.Robot.Webhook, &cfg.Robot.Secret, &cfg.Robot.Keyword, &cfg.ScheduleDays, &cfg.DarkMode,
 		&cfg.FontSize, &cfg.FontStyle, &cfg.CalendarLunar, &cfg.CalendarFestival, &cfg.CalendarWorkday, &cfg.CalendarHolidaySync,
 		&cfg.CalendarHolidayYears.From, &cfg.CalendarHolidayYears.To, &cfg.ChecklistMinColumns, &cfg.Language,
-		&cfg.AutoCheckUpdates, &cfg.CalendarWheel, &cfg.ThemeID)
+		&cfg.AutoCheckUpdates, &cfg.CalendarWheel, &cfg.ThemeID, &cfg.ThemePreset)
 	if err != nil {
 		return State{}, 0, err
 	}
@@ -276,8 +276,8 @@ func writeSnapshot(tx *sql.Tx, before, after State, revision int64) error {
 	return exec(`INSERT INTO settings (id, revision, single_click, right_click, double_click, blank_click, blank_double_click,
 		robot_enabled, webhook, secret, keyword, schedule_days, dark_mode, font_size, font_style,
 		calendar_lunar, calendar_festival, calendar_workday, calendar_holiday_sync, calendar_holiday_from, calendar_holiday_to,
-		checklist_min_columns, language, auto_check_updates, calendar_wheel, theme_id)
-		VALUES (1, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, NULLIF(?, ''))
+		checklist_min_columns, language, auto_check_updates, calendar_wheel, theme_id, theme_preset)
+		VALUES (1, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, NULLIF(?, ''), ?)
 		ON CONFLICT(id) DO UPDATE SET revision = excluded.revision, single_click = excluded.single_click,
 		right_click = excluded.right_click, double_click = excluded.double_click, blank_click = excluded.blank_click,
 		blank_double_click = excluded.blank_double_click, robot_enabled = excluded.robot_enabled,
@@ -288,12 +288,12 @@ func writeSnapshot(tx *sql.Tx, before, after State, revision int64) error {
 		calendar_holiday_from = excluded.calendar_holiday_from, calendar_holiday_to = excluded.calendar_holiday_to,
 		checklist_min_columns = excluded.checklist_min_columns, language = excluded.language,
 		auto_check_updates = excluded.auto_check_updates, calendar_wheel = excluded.calendar_wheel,
-		theme_id = excluded.theme_id`,
+		theme_id = excluded.theme_id, theme_preset = excluded.theme_preset`,
 		revision, cfg.SingleClick, cfg.RightClick, cfg.DoubleClick, cfg.BlankClick, cfg.BlankDoubleClick, cfg.Robot.Enabled,
 		cfg.Robot.Webhook, cfg.Robot.Secret, cfg.Robot.Keyword, cfg.ScheduleDays, cfg.DarkMode, cfg.FontSize, cfg.FontStyle,
 		cfg.CalendarLunar, cfg.CalendarFestival, cfg.CalendarWorkday, cfg.CalendarHolidaySync,
 		cfg.CalendarHolidayYears.From, cfg.CalendarHolidayYears.To, cfg.ChecklistMinColumns, cfg.Language,
-		cfg.AutoCheckUpdates, cfg.CalendarWheel, cfg.ThemeID)
+		cfg.AutoCheckUpdates, cfg.CalendarWheel, cfg.ThemeID, cfg.ThemePreset)
 }
 
 // Persist only changed records, while retaining user-defined order on disk.

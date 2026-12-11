@@ -47,17 +47,13 @@ func releaseFiles(root, exePath string) (map[string][]byte, error) {
 	for name, contents := range i18n.BuiltInTemplates() {
 		files["languages/"+name] = contents
 	}
-	for _, dark := range []bool{false, true} {
-		name := "light"
-		if dark {
-			name = "dark"
-		}
-		// Export the resolved renderer palette, not just the editable base colors.
-		contents, err := json.MarshalIndent(theme.BuiltIn(dark).Palette(), "", "  ")
+	for _, preset := range theme.BuiltInPresets() {
+		// Export the same complete palette the renderer uses for this choice.
+		contents, err := json.MarshalIndent(preset.Scheme.Palette(), "", "  ")
 		if err != nil {
 			return nil, err
 		}
-		files["themes/"+name+".json"] = append(contents, '\n')
+		files["themes/"+preset.ID+".json"] = append(contents, '\n')
 	}
 	return files, nil
 }

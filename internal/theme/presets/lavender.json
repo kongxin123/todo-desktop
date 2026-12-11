@@ -1,0 +1,14 @@
+{
+  "background": 15658489,
+  "panel": 16579583,
+  "text": 3156816,
+  "accent": 5788572,
+  "overrides": {
+    "titleBar": 5920662,
+    "popup": 16381951,
+    "field": 15987195,
+    "divider": 14605296,
+    "hover": 15658488,
+    "selection": 14934261
+  }
+}
