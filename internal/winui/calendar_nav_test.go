@@ -29,6 +29,23 @@ func TestShiftDayKeepsDayNumberWhenPossible(t *testing.T) {
 	}
 }
 
+func TestCalendarHeaderDatePartsUseTheSelectedDate(t *testing.T) {
+	date := tasks.Day("2024-02-29").CalendarTime()
+	parts := calendarHeaderDateParts(date)
+	for i, want := range []struct {
+		label string
+		view  calendarView
+	}{
+		{"2024年", calendarYearView},
+		{"2 月", calendarMonthView},
+		{"29日", calendarDayView},
+	} {
+		if part := parts[i]; part.label != want.label || part.view != want.view {
+			t.Errorf("header part %d = (%q, %v), want (%q, %v)", i, part.label, part.view, want.label, want.view)
+		}
+	}
+}
+
 func TestCalendarTodayReturnsToDayGrid(t *testing.T) {
 	const today tasks.Day = "2026-12-11"
 	for _, view := range []calendarView{calendarDayView, calendarMonthView, calendarYearView} {

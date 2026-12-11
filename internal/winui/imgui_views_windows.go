@@ -399,28 +399,56 @@ func (v *imguiView) chooseCalendarMonth(month time.Month) {
 	v.showCalendarView(calendarDayView, shiftDay(v.a.day, int(month-v.a.day.CalendarTime().Month()), 0))
 }
 
+type calendarDatePart struct {
+	view  calendarView
+	label string
+	width float32
+}
+
+func calendarHeaderDateParts(date time.Time) [3]calendarDatePart {
+	return [3]calendarDatePart{
+		{calendarYearView, tr("calendar.yearHeading", date.Year()), 64},
+		{calendarMonthView, tr("month." + strconv.Itoa(int(date.Month()))), 84},
+		{calendarDayView, tr("calendar.dayHeading", date.Day()), 44},
+	}
+}
+
+func (v *imguiView) drawCalendarDate(r imguiBoardRect) {
+	if r.w <= 0 {
+		return
+	}
+	const gap = 4
+	date := v.a.day.CalendarTime()
+	parts := calendarHeaderDateParts(date)
+	widthScale := min(1, r.w/(parts[0].width+parts[1].width+parts[2].width+2*gap))
+	x := r.x
+	for _, part := range parts {
+		kind := ui.Link
+		if part.view == v.calendarView {
+			kind = ui.SelectedTab
+		}
+		key := part.view.labelKey()
+		ui.Place(imguiBoardPoint(x, r.y+2))
+		if ui.Button(part.label+"###calendar-date/"+key, part.width*widthScale, kind) {
+			v.showCalendarView(part.view, v.a.day)
+		}
+		ui.Tip(tr(key))
+		x += (part.width + gap) * widthScale
+	}
+	if v.calendarView == calendarYearView {
+		first := calendarFirstYear(date.Year())
+		imguiBoardRect{x + 8, r.y, r.x + r.w - x - 8, r.h}.text(
+			tr("calendar.decadeHeading", first, first+calendarYearsPerPage-1), ui.MutedInk, epSmallFontSize, 0)
+	}
+}
+
 func (v *imguiView) drawCalendarHeader(r imguiBoardRect) {
 	const pad = 12
 	room := r.w - 2*pad
 	gap := min(8, room/24)
-	arrowWidth, todayWidth, viewWidth := min(34, room/9), min(66, room/5), min(118, room/3)
+	arrowWidth, todayWidth := min(34, room/9), min(66, room/5)
 	navX := r.x + r.w - pad - (2*arrowWidth + todayWidth + 2*gap)
-	viewX := navX - gap - viewWidth
 	buttonY := r.y + 2
-
-	ui.Place(imguiBoardPoint(viewX, buttonY))
-	open := ui.Combo("calendar-view", tr(v.calendarView.labelKey()), viewWidth)
-	if open {
-		for _, view := range [...]calendarView{calendarDayView, calendarMonthView, calendarYearView} {
-			key := view.labelKey()
-			if imguiBoardOption(key, tr(key), v.calendarView == view) {
-				v.showCalendarView(view, v.a.day)
-			}
-		}
-		ui.EndCombo()
-	} else if v.a.state.Settings.CalendarWheel {
-		ui.Tip(tr("calendar.viewHint"))
-	}
 
 	previousTip, nextTip := "calendar.previous", "calendar.next"
 	switch v.calendarView {
@@ -451,18 +479,7 @@ func (v *imguiView) drawCalendarHeader(r imguiBoardRect) {
 
 	pageButton(navX+arrowWidth+todayWidth+2*gap, "›###calendar-next", nextTip, 1)
 
-	date := v.a.day.CalendarTime()
-	var title string
-	switch v.calendarView {
-	case calendarYearView:
-		first := calendarFirstYear(date.Year())
-		title = tr("calendar.decadeHeading", first, first+calendarYearsPerPage-1)
-	case calendarMonthView:
-		title = tr("calendar.yearHeading", date.Year())
-	default:
-		title = monthText(date)
-	}
-	imguiBoardRect{r.x + pad, r.y, viewX - gap - r.x - pad, r.h}.text(title, ui.Ink, epFontSize, 0)
+	v.drawCalendarDate(imguiBoardRect{r.x + pad, r.y, navX - gap - r.x - pad, r.h})
 }
 
 // drawMonthGrid paints the 7×6 cells of one month and its weekday header.
