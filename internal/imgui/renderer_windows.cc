@@ -12,6 +12,7 @@
 extern IMGUI_IMPL_API LRESULT ImGui_ImplWin32_WndProcHandler(HWND, UINT, WPARAM, LPARAM);
 void tc_style(float scale);
 void tc_theme(bool dark);
+void tc_widgets_before_frame();
 ImVec4 tc_canvas_color();
 
 enum { font_segoe_ui = TC_FONT_COUNT, font_segoe_symbol, font_source_count };
@@ -281,6 +282,7 @@ int32_t tc_begin_frame(tc_surface* s, int dark, int font, float scale, const tc_
     apply_appearance(s, dark != 0, font, scale, *colors);
     ImGui_ImplDX11_NewFrame();
     ImGui_ImplWin32_NewFrame();
+    tc_widgets_before_frame();
     ImGui::NewFrame();
     if (ImGui::GetIO().AppFocusLost && ImGui::IsDragDropActive()) {
         // Focus loss clears mouse state; that must not count as a drop.

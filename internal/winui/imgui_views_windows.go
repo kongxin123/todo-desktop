@@ -12,6 +12,7 @@ import (
 
 	ui "todo-desktop/internal/imgui"
 	"todo-desktop/internal/tasks"
+	"todo-desktop/internal/theme"
 )
 
 type imguiBoardMode uint8
@@ -685,14 +686,17 @@ func (v *imguiView) drawBoardCell(r imguiBoardRect, cell calendarDay, month time
 	if cell.date == "" {
 		return
 	}
-	if cell.date == v.a.day || hit.Hovered {
+	switch {
+	case cell.date == v.a.day:
 		r.box(ui.AccentSoft, ui.NoColor, 0)
+	case hit.Hovered:
+		r.box(ui.HoverFill, ui.NoColor, 0)
 	}
 	date := cell.date.CalendarTime()
 	ink := ui.Ink
 	switch {
 	case cell.date == v.a.today:
-		ink = ui.AccentText
+		ink = ui.TodayInk
 	case date.Month() != month:
 		ink = ui.FaintInk
 	}
@@ -727,12 +731,18 @@ func (v *imguiView) drawBoardCell(r imguiBoardRect, cell calendarDay, month time
 	for i, row := range cell.preview[:shown] {
 		bar := imguiBoardRect{x, top + float32(i)*pitch, width, barHeight}
 		rgb := v.a.state.Color(row.Task.ColorID).RGB
-		barInk, edge := calendarBarColors(rgb)
-		bar.box(rgb, edge, epRadius)
+		barInk, _ := calendarBarColors(rgb)
+		surface := ui.Panel
+		if cell.date == v.a.day {
+			surface = ui.AccentSoft
+		} else if hit.Hovered {
+			surface = ui.HoverFill
+		}
+		bar.box(rgb, imguiColorEdge(rgb, surface), epRadius)
 		bar.inset(4, 0).text(row.Task.Title, barInk, epSmallFontSize, 0)
 	}
 	if hit.Focused && hit.NavVisible {
-		r.inset(2, 2).box(ui.NoColor, ui.Accent, epRadius)
+		r.inset(2, 2).box(ui.NoColor, ui.Focus, epRadius)
 	}
 }
 
@@ -753,15 +763,13 @@ func (v *imguiView) drawCalendarMark(r imguiBoardRect, mark tasks.DayMark, dayIn
 	case settings.CalendarFestival && mark.Holiday != "":
 		label = festivalText(mark.Holiday)
 	}
-	// Only statutory arrangements get a badge. A plain weekend needs none, and
-	// marking every Saturday and Sunday would drown out the holidays. 班 uses
-	// the accent color so an adjusted workday stands apart from a red 休.
+	// Only statutory arrangements get a badge. A plain weekend needs none.
 	if settings.CalendarWorkday && mark.Holiday != "" {
 		text := tr("calendar.rest")
-		ink, bg, edge := ui.DangerInk, ui.DangerSoft, ui.DangerEdge
+		ink, bg, edge := ui.HolidayInk, ui.HolidaySoft, ui.HolidayEdge
 		if mark.Workday == tasks.WorkdayShift {
 			text = tr("calendar.work")
-			ink, bg, edge = ui.AccentText, ui.AccentSoft, ui.AccentEdge
+			ink, bg, edge = ui.WorkdayInk, ui.WorkdaySoft, ui.WorkdayEdge
 		}
 		badgeWidth := float32(16)
 		if len([]rune(text)) > 1 {
@@ -777,7 +785,7 @@ func (v *imguiView) drawCalendarMark(r imguiBoardRect, mark tasks.DayMark, dayIn
 	}
 	ink := ui.MutedInk
 	if festival || mark.Holiday != "" {
-		ink = ui.DangerInk
+		ink = ui.HolidayInk
 	} else if dayInk == ui.FaintInk {
 		ink = ui.FaintInk
 	}
@@ -1204,16 +1212,16 @@ func (v *imguiView) paintBoardRow(r imguiBoardRect, row tasks.Occurrence, ref ta
 		title := imguiBoardRect{r.x + epInputPadding, r.y + 2, titleWidth - 2*epInputPadding, 19}
 		// A solid 10px chip, centered on the title line. The old 8px square
 		// kept a light gray frame, which shrank and washed out the color.
-		imguiColorSwatch(imguiBoardRect{title.x, title.y + (title.h-10)/2, 10, 10}, rgb, 2)
+		swatch := imguiBoardRect{title.x, title.y + (title.h-10)/2, 10, 10}
+		swatch.box(rgb, imguiColorEdge(rgb, bg), 2)
 		title.x, title.w = title.x+14, title.w-14
 		title.text(row.Task.Title, ui.Ink, epFontSize, 0)
 		imguiBoardRect{title.x, title.y + title.h - 1, title.w, r.h - title.h - 3}.text(v.a.dayTaskMeta(row.Task), ui.MutedInk, epSmallFontSize, 0)
 		imguiBoardStatusTag(imguiBoardRect{r.x + titleWidth + epInputPadding, r.y, r.w - titleWidth - epInputPadding, r.h}, row.Status)
 	} else {
-		edge := rgb
-		// A white outline needs a visible edge on a light panel.
-		if rgb == 0xffffff && !v.a.state.Settings.EffectiveTheme().Dark {
-			edge = ui.Border
+		edge := imguiColorEdge(rgb, bg)
+		if edge == ui.NoColor {
+			edge = rgb
 		}
 		if v.mode == imguiSchedule {
 			imguiBoardScheduleRow(r, row, edge, bg)
@@ -1241,17 +1249,31 @@ func (v *imguiView) paintBoardRow(r imguiBoardRect, row tasks.Occurrence, ref ta
 	}
 	r.bottomRule(ui.Divider)
 	if hit.Focused && hit.NavVisible {
-		r.inset(2, 2).box(ui.NoColor, ui.Accent, epRadius)
+		r.inset(2, 2).box(ui.NoColor, ui.Focus, epRadius)
 	}
 }
 
-// imguiColorSwatch fills a color block. Saturated colors keep their own edge
-// so no gray frame shrinks the visible fill; a near-white color gets the
-// theme's border so it stays visible on the panel. The old dialog swatch used
-// a fixed light gray edge, which was also wrong in the dark theme.
 func imguiColorSwatch(r imguiBoardRect, rgb uint32, radius float32) {
-	_, edge := calendarBarColors(rgb)
-	r.box(rgb, edge, radius)
+	r.box(rgb, imguiColorEdge(rgb, ui.Panel), radius)
+}
+
+// Keep the task's literal fill and outline it only if it blends into its
+// actual background (including a selected or hovered row).
+func imguiColorEdge(rgb, surface uint32) uint32 {
+	bg := ui.ResolvePaint(surface)
+	if theme.Contrast(rgb, bg) >= 1.7 {
+		return ui.NoColor
+	}
+	ink := ui.ResolvePaint(ui.MutedInk)
+	if min(theme.Contrast(ink, bg), theme.Contrast(ink, rgb)) >= 3 {
+		return ink
+	}
+	light := min(theme.Contrast(0xffffff, bg), theme.Contrast(0xffffff, rgb))
+	dark := min(theme.Contrast(0, bg), theme.Contrast(0, rgb))
+	if light > dark {
+		return 0xffffff
+	}
+	return 0
 }
 
 func imguiBoardTaskMarker(x, y float32, status tasks.Status, edge, bg uint32) uint32 {
@@ -1283,7 +1305,7 @@ func imguiBoardChecklistRow(r imguiBoardRect, row tasks.Occurrence, rgb, bg uint
 		// An overdue open task turns the date red.
 		deadlineInk := ui.MutedInk
 		if row.Task.Overdue(time.Now()) {
-			deadlineInk = ui.DangerInk
+			deadlineInk = ui.OverdueInk
 		}
 		imguiBoardRect{label.x + label.w - 90, label.y, 90, label.h}.text(tr("board.deadlineShort", row.Task.Deadline), deadlineInk, epSmallFontSize, 0)
 		label.w -= 96

@@ -211,7 +211,7 @@ func (v *imguiView) paintSeriesRow(r imguiBoardRect, item tasks.Series, hit ui.H
 	imguiBoardStatusTag(status, item.Status)
 	r.bottomRule(ui.Divider)
 	if hit.Focused && hit.NavVisible {
-		r.inset(2, 2).box(ui.NoColor, ui.Accent, epRadius)
+		r.inset(2, 2).box(ui.NoColor, ui.Focus, epRadius)
 	}
 	if hit.Hovered {
 		state := tr("series.nextOn", item.Day)

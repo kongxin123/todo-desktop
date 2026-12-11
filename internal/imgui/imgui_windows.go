@@ -105,11 +105,17 @@ func nativePalette(p theme.Palette) C.tc_palette {
 			AccentFill - Panel: C.uint32_t(p.AccentFill), OnAccent - Panel: C.uint32_t(p.OnAccent),
 			SuccessInk - Panel: C.uint32_t(p.Success), SuccessSoft - Panel: C.uint32_t(p.SuccessSoft), SuccessEdge - Panel: C.uint32_t(p.SuccessEdge),
 			DangerInk - Panel: C.uint32_t(p.Danger), DangerSoft - Panel: C.uint32_t(p.DangerSoft), DangerEdge - Panel: C.uint32_t(p.DangerEdge),
+			TitleBar - Panel: C.uint32_t(p.TitleBar), TitleInk - Panel: C.uint32_t(p.TitleInk),
+			Field - Panel: C.uint32_t(p.Field), Focus - Panel: C.uint32_t(p.Focus),
+			TodayInk - Panel: C.uint32_t(p.Today), OverdueInk - Panel: C.uint32_t(p.Overdue),
+			HolidayInk - Panel: C.uint32_t(p.Holiday), HolidaySoft - Panel: C.uint32_t(p.HolidaySoft), HolidayEdge - Panel: C.uint32_t(p.HolidayEdge),
+			WorkdayInk - Panel: C.uint32_t(p.Workday), WorkdaySoft - Panel: C.uint32_t(p.WorkdaySoft), WorkdayEdge - Panel: C.uint32_t(p.WorkdayEdge),
 		},
-		canvas: C.uint32_t(p.Background), field: C.uint32_t(p.Field), pressed: C.uint32_t(p.Pressed),
+		canvas: C.uint32_t(p.Background), popup: C.uint32_t(p.Popup), field_ink: C.uint32_t(p.FieldInk),
+		field_selection: C.uint32_t(p.FieldSelection), pressed: C.uint32_t(p.Pressed),
 		accent_hover: C.uint32_t(p.AccentHover), accent_pressed: C.uint32_t(p.AccentPressed),
-		danger_fill: C.uint32_t(p.DangerFill), danger_hover: C.uint32_t(p.DangerHover), danger_pressed: C.uint32_t(p.DangerPressed),
-		scrollbar: C.uint32_t(p.Scrollbar), scrollbar_hover: C.uint32_t(p.ScrollbarHover),
+		danger_fill: C.uint32_t(p.DangerFill), on_danger: C.uint32_t(p.OnDanger), danger_hover: C.uint32_t(p.DangerHover), danger_pressed: C.uint32_t(p.DangerPressed),
+		scrollbar: C.uint32_t(p.Scrollbar), scrollbar_hover: C.uint32_t(p.ScrollbarHover), scrollbar_active: C.uint32_t(p.ScrollbarActive),
 	}
 }
 
@@ -147,6 +153,18 @@ const (
 	DangerInk   uint32 = C.TC_DANGER
 	DangerSoft  uint32 = C.TC_DANGER_SOFT
 	DangerEdge  uint32 = C.TC_DANGER_EDGE
+	TitleBar    uint32 = C.TC_TITLE_BAR
+	TitleInk    uint32 = C.TC_TITLE_INK
+	Field       uint32 = C.TC_FIELD
+	Focus       uint32 = C.TC_FOCUS
+	TodayInk    uint32 = C.TC_TODAY
+	OverdueInk  uint32 = C.TC_OVERDUE
+	HolidayInk  uint32 = C.TC_HOLIDAY
+	HolidaySoft uint32 = C.TC_HOLIDAY_SOFT
+	HolidayEdge uint32 = C.TC_HOLIDAY_EDGE
+	WorkdayInk  uint32 = C.TC_WORKDAY_INK
+	WorkdaySoft uint32 = C.TC_WORKDAY_SOFT
+	WorkdayEdge uint32 = C.TC_WORKDAY_EDGE
 )
 
 type ChildFlags uint8
@@ -242,6 +260,9 @@ func Modal(id string, size Vec) bool {
 // ModalBackdropClicked reports a completed left click on the dimmed area of
 // the current modal. Call it between Modal and EndModal.
 func ModalBackdropClicked() bool { return C.tc_modal_backdrop_clicked() != 0 }
+
+// ModalEscape leaves an Escape handled by a nested popup to that popup alone.
+func ModalEscape() bool { return C.tc_modal_escape() != 0 }
 
 func Child(id string, size Vec, flags ChildFlags) bool {
 	label := C.CString(id)
@@ -361,25 +382,37 @@ func textInput(id string, value *string, size Vec, flags InputFlags, submitted *
 	return true
 }
 
-func ColorPicker(id string, rgb *uint32) bool {
+// ColorPopup draws a swatch trigger. Call EndColorPopup if it opens.
+func ColorPopup(id, label string, rgb uint32, width, desiredHeight float32) bool {
+	p, text := C.CString(id), C.CString(label)
+	defer releaseString(p)
+	defer releaseString(text)
+	return C.tc_color_popup(p, text, C.uint32_t(rgb), C.float(width), C.float(desiredHeight)) != 0
+}
+
+func EndColorPopup() { C.tc_end_color_popup() }
+
+func ColorSwatch(id string, rgb uint32, size float32, selected bool) bool {
+	p := C.CString(id)
+	defer releaseString(p)
+	return C.tc_color_swatch(p, C.uint32_t(rgb), C.float(size), cbool(selected)) != 0
+}
+
+func ColorGradient(id string, rgb *uint32, width float32) bool {
 	p := C.CString(id)
 	defer releaseString(p)
 	v := C.uint32_t(*rgb)
-	changed := C.tc_color_picker(p, &v) != 0
+	changed := C.tc_color_gradient(p, &v, C.float(width)) != 0
 	*rgb = uint32(v)
 	return changed
 }
 
-// ColorPickerButton shows the current RGB color and opens its picker on activation.
-func ColorPickerButton(label string, rgb *uint32) bool {
-	p := C.CString(label)
-	defer releaseString(p)
-	v := C.uint32_t(*rgb)
-	if C.tc_color_picker_button(p, &v) == 0 {
-		return false
+// ResolvePaint returns an actual RGB value for a role or literal color.
+func ResolvePaint(paint uint32) uint32 {
+	if paint <= 0xffffff {
+		return paint
 	}
-	*rgb = uint32(v)
-	return true
+	return uint32(C.tc_resolve_paint(C.uint32_t(paint)))
 }
 
 // Left and Double describe presses; Click is a completed left mouse click.

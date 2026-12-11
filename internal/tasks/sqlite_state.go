@@ -2,6 +2,7 @@ package tasks
 
 import (
 	"database/sql"
+	"encoding/json"
 	"reflect"
 
 	"todo-desktop/internal/i18n"
@@ -28,9 +29,13 @@ func readSnapshot(tx *sql.Tx) (State, int64, error) {
 	if err != nil {
 		return State{}, 0, err
 	}
-	if err = eachRow(tx, `SELECT id, name, background, panel, text_color, accent FROM custom_themes ORDER BY position, id`, func(r *sql.Rows) error {
+	if err = eachRow(tx, `SELECT id, name, background, panel, text_color, accent, overrides FROM custom_themes ORDER BY position, id`, func(r *sql.Rows) error {
 		var item Theme
-		if err := r.Scan(&item.ID, &item.Name, &item.Colors.Background, &item.Colors.Panel, &item.Colors.Text, &item.Colors.Accent); err != nil {
+		var overrides []byte
+		if err := r.Scan(&item.ID, &item.Name, &item.Colors.Background, &item.Colors.Panel, &item.Colors.Text, &item.Colors.Accent, &overrides); err != nil {
+			return err
+		}
+		if err := json.Unmarshal(overrides, &item.Colors.Overrides); err != nil {
 			return err
 		}
 		cfg.CustomThemes = append(cfg.CustomThemes, item)
@@ -172,21 +177,28 @@ func upgradeThemeLibrary(tx *sql.Tx) error {
 		return err
 	}
 	if t, ok := cfg.SelectedTheme(); ok {
-		if err := writeTheme(tx, 0, t); err != nil {
+		// This migration runs before the optional paints column exists.
+		_, err := tx.Exec(`INSERT INTO custom_themes (id, position, name, background, panel, text_color, accent)
+			VALUES (?, 0, ?, ?, ?, ?, ?)`, t.ID, t.Name, t.Colors.Background, t.Colors.Panel, t.Colors.Text, t.Colors.Accent)
+		if err != nil {
 			return err
 		}
-		_, err := tx.Exec(`UPDATE settings SET theme_id = ? WHERE id = 1`, t.ID)
+		_, err = tx.Exec(`UPDATE settings SET theme_id = ? WHERE id = 1`, t.ID)
 		return err
 	}
 	return nil
 }
 
 func writeTheme(tx *sql.Tx, position int, t Theme) error {
-	_, err := tx.Exec(`INSERT INTO custom_themes (id, position, name, background, panel, text_color, accent)
-		VALUES (?, ?, ?, ?, ?, ?, ?) ON CONFLICT(id) DO UPDATE SET position = excluded.position,
+	overrides, err := json.Marshal(t.Colors.Overrides)
+	if err != nil {
+		return err
+	}
+	_, err = tx.Exec(`INSERT INTO custom_themes (id, position, name, background, panel, text_color, accent, overrides)
+		VALUES (?, ?, ?, ?, ?, ?, ?, ?) ON CONFLICT(id) DO UPDATE SET position = excluded.position,
 		name = excluded.name, background = excluded.background, panel = excluded.panel,
-		text_color = excluded.text_color, accent = excluded.accent`, t.ID, position, t.Name,
-		t.Colors.Background, t.Colors.Panel, t.Colors.Text, t.Colors.Accent)
+		text_color = excluded.text_color, accent = excluded.accent, overrides = excluded.overrides`, t.ID, position, t.Name,
+		t.Colors.Background, t.Colors.Panel, t.Colors.Text, t.Colors.Accent, string(overrides))
 	return err
 }
 

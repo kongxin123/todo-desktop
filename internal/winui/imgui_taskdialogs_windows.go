@@ -3,7 +3,6 @@
 package winui
 
 import (
-	"fmt"
 	"slices"
 	"strconv"
 	"strings"
@@ -63,7 +62,7 @@ func imguiTaskDialogCheck(id, label string, checked *bool, width float32) {
 		*checked = !*checked
 	}
 	point := func(x, y float32) ui.Vec { return ui.Vec{X: pos.X + x, Y: pos.Y + y} }
-	fill, edge, ink := ui.Panel, ui.Border, ui.TextColor
+	fill, edge, ink := ui.Field, ui.Border, ui.TextColor
 	if hit.Hovered || *checked {
 		edge = ui.Accent
 	}
@@ -124,25 +123,6 @@ func imguiTaskDialogColorOption(c tasks.Color, selected bool) bool {
 	imguiTaskDialogSwatch(ui.Vec{X: pos.X + 3, Y: pos.Y + 1}, c.RGB)
 	return pressed
 }
-
-func imguiTaskDialogColorCombo(s tasks.State, id *string, width float32) {
-	c := s.Color(*id)
-	pos := ui.Cursor()
-	if ui.Combo("task-color", imguiTaskSwatchPadding+colorText(c), width) {
-		for _, group := range s.ColorGroups() {
-			ui.Text(colorGroupText(group.Label), ui.TextMuted)
-			for _, option := range group.Colors {
-				if imguiTaskDialogColorOption(option, option.ID == *id) {
-					*id = option.ID
-				}
-			}
-		}
-		ui.EndCombo()
-	}
-	imguiTaskDialogSwatch(ui.Vec{X: pos.X + 8, Y: pos.Y + 6}, c.RGB)
-}
-
-func imguiTaskDialogHex(rgb uint32) string { return fmt.Sprintf("#%06X", rgb) }
 
 func imguiTaskDialogTime(row tasks.Occurrence) string {
 	if row.Day == "" {
@@ -376,7 +356,7 @@ func (v *imguiView) taskEditor(original tasks.Task) {
 			}
 			ui.Text(tr("task.field.color"), ui.TextRegular)
 			ui.SameLine()
-			imguiTaskDialogColorCombo(v.a.state, &draft.ColorID, max(1, ui.Available().X))
+			v.drawTaskColorPicker(&draft.ColorID, max(1, ui.Available().X))
 
 			ui.Text(tr("task.field.startDate"), ui.TextRegular)
 			ui.SameLine()
@@ -791,14 +771,15 @@ func (v *imguiView) colorEditor() {
 	var selectedID, name string
 	defaultRGB := v.a.state.Color(tasks.DefaultColorID).RGB
 	picked := defaultRGB
-	hex := imguiTaskDialogHex(picked)
+	var field rgbField
 	focusName := true
 	selectColor := func(c tasks.Color) {
 		picked = c.RGB
 		if c.ID == "" {
 			picked = defaultRGB
 		}
-		selectedID, name, hex = c.ID, c.Label, imguiTaskDialogHex(picked)
+		selectedID, name = c.ID, c.Label
+		field = rgbField{}
 	}
 	changed := func() {
 		v.refresh(tasks.Ref{})
@@ -841,21 +822,15 @@ func (v *imguiView) colorEditor() {
 			}
 			ui.Input("color-name", &name, ui.Vec{}, 0)
 			ui.Wrap(tr("task.color.value", "#RRGGBB"), ui.TextRegular)
-			ui.Input("hex", &hex, ui.Vec{}, 0)
-			rgb, err := tasks.ParseColorHex(hex)
-			if err == nil {
+			reset, label := defaultRGB, "color.picker.default"
+			if selectedID != "" {
+				reset, label = v.a.state.Color(selectedID).RGB, "color.picker.original"
+			}
+			if change, rgb := field.draw("task-color-rgb", picked, reset, tr(label), ui.Available().X); change != colorUnchanged {
 				picked = rgb
 			}
-			if ui.ColorPicker("picker", &picked) {
-				hex = imguiTaskDialogHex(picked)
-				err = nil
-			}
-			if err == nil {
-				pos := ui.Cursor()
-				ui.Text(imguiTaskSwatchPadding+tr("task.color.preview", imguiTaskDialogHex(picked)), ui.TextRegular)
-				imguiTaskDialogSwatch(pos, picked)
-			} else {
-				ui.Wrap(tr("task.color.invalidHelp"), ui.TextMuted)
+			if field.invalid {
+				ui.Wrap(tr("validation.color.hex"), ui.TextDanger)
 			}
 			if selectedID != "" && ui.Button(tr("task.manage.delete")+"###color-delete", 84, ui.Danger) {
 				remove(selectedID)
@@ -866,16 +841,11 @@ func (v *imguiView) colorEditor() {
 		if selectedID != "" {
 			saveLabelKey = "task.color.saveChanges"
 		}
-		if v.taskDialogFooter(tr("common.close"), tr(saveLabelKey)) {
-			rgb, err := tasks.ParseColorHex(hex)
-			if err != nil {
-				v.warn(trError(err))
-				return
-			}
+		if v.taskDialogFooter(tr("common.close"), tr(saveLabelKey)) && !field.invalid {
 			var nextID string
 			if err := v.update(func(s *tasks.State) error {
 				var putErr error
-				nextID, putErr = s.PutCustomColor(selectedID, name, rgb)
+				nextID, putErr = s.PutCustomColor(selectedID, name, picked)
 				return putErr
 			}); err != nil {
 				v.warn(trError(err))

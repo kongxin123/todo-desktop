@@ -15,15 +15,17 @@ enum tc_paint {
     TC_BORDER, TC_LIGHT_BORDER, TC_DIVIDER, TC_FILL,
     TC_ACCENT, TC_ACCENT_TEXT, TC_ACCENT_SOFT, TC_ACCENT_EDGE, TC_ACCENT_FILL, TC_ON_ACCENT,
     TC_SUCCESS, TC_SUCCESS_SOFT, TC_SUCCESS_EDGE, TC_DANGER, TC_DANGER_SOFT, TC_DANGER_EDGE,
+    TC_TITLE_BAR, TC_TITLE_INK, TC_FIELD, TC_FOCUS, TC_TODAY, TC_OVERDUE,
+    TC_HOLIDAY, TC_HOLIDAY_SOFT, TC_HOLIDAY_EDGE, TC_WORKDAY_INK, TC_WORKDAY_SOFT, TC_WORKDAY_EDGE,
     TC_PAINT_END
 };
 
 typedef struct {
     uint32_t paint[TC_PAINT_END - TC_PANEL];
-    uint32_t canvas, field, pressed;
+    uint32_t canvas, popup, field_ink, field_selection, pressed;
     uint32_t accent_hover, accent_pressed;
-    uint32_t danger_fill, danger_hover, danger_pressed;
-    uint32_t scrollbar, scrollbar_hover;
+    uint32_t danger_fill, on_danger, danger_hover, danger_pressed;
+    uint32_t scrollbar, scrollbar_hover, scrollbar_active;
 } tc_palette;
 
 enum tc_font_style {
@@ -45,6 +47,7 @@ float tc_mouse_click_slop(void);
 int tc_mouse_down(void);
 int tc_modal(const char* id, tc_vec size);
 int tc_modal_backdrop_clicked(void);
+int tc_modal_escape(void);
 void tc_end_modal(void);
 void tc_close_popup(void);
 void tc_clear_active(void);
@@ -72,8 +75,11 @@ void tc_end_combo(void);
 int tc_option(const char* label, int selected);
 int tc_check(const char* label, int* checked);
 char* tc_input(const char* id, const char* value, tc_vec size, int flags, int* submitted);
-int tc_color_picker(const char* id, uint32_t* rgb);
-int tc_color_picker_button(const char* label, uint32_t* rgb);
+int tc_color_popup(const char* id, const char* label, uint32_t rgb, float width, float desired_height);
+void tc_end_color_popup(void);
+int tc_color_swatch(const char* id, uint32_t rgb, float size, int selected);
+int tc_color_gradient(const char* id, uint32_t* rgb, float width);
+uint32_t tc_resolve_paint(uint32_t paint);
 void tc_focus_next(int show_cursor);
 int tc_key(int key);
 int tc_input_active(void);

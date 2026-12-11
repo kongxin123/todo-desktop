@@ -373,7 +373,8 @@ func (v *imguiView) drawTitle(width float32) {
 	const size = epChromeButton
 	h := v.a.h
 	maximized := v.main.chrome.maximized()
-	ui.TextAt(ui.Vec{X: epChromePadding}, ui.Vec{X: width - 3*size, Y: epChromeHeight}, tr("app.name"), ui.Ink, epTitleSize, 0)
+	ui.Box(ui.Vec{}, ui.Vec{X: width, Y: epChromeHeight}, ui.TitleBar, ui.NoColor, 0)
+	ui.TextAt(ui.Vec{X: epChromePadding}, ui.Vec{X: width - 3*size, Y: epChromeHeight}, tr("app.name"), ui.TitleInk, epTitleSize, 0)
 	labels := [3]string{tr("window.closeToTray"), tr("window.maximize"), tr("window.minimize")}
 	if maximized {
 		labels[1] = tr("window.restore")
@@ -383,13 +384,17 @@ func (v *imguiView) drawTitle(width float32) {
 		ui.Place(p)
 		hit := ui.Hit("caption/"+strconv.Itoa(i), ui.Vec{X: size, Y: size})
 		if hit.Hovered || hit.Active {
-			color := ui.AccentSoft
+			color := ui.HoverFill
 			if hit.Active {
-				color = ui.AccentEdge
+				color = ui.AccentSoft
 			}
 			ui.Box(p, ui.Vec{X: p.X + size, Y: size}, color, ui.NoColor, epRadius)
 		}
-		drawCaptionIcon(ui.Vec{X: p.X + size/2, Y: size / 2}, i, maximized, hit.Hovered || (hit.Focused && hit.NavVisible))
+		ink := ui.TitleInk
+		if hit.Hovered || hit.Active {
+			ink = ui.AccentText
+		}
+		drawCaptionIcon(ui.Vec{X: p.X + size/2, Y: size / 2}, i, maximized, ink)
 		ui.Tip(label)
 		if !hit.Pressed {
 			continue
@@ -413,11 +418,7 @@ func (v *imguiView) drawTitle(width float32) {
 }
 
 // Element Plus Close, Minus and FullScreen icon paths, at a 16px scale.
-func drawCaptionIcon(at ui.Vec, icon int, maximized, hot bool) {
-	rgb := ui.MutedInk
-	if hot {
-		rgb = ui.Accent
-	}
+func drawCaptionIcon(at ui.Vec, icon int, maximized bool, rgb uint32) {
 	stroke := func(x, y, endX, endY float32) {
 		ui.Rule(ui.Vec{X: at.X + x, Y: at.Y + y}, ui.Vec{X: at.X + endX, Y: at.Y + endY}, rgb)
 	}
@@ -490,9 +491,13 @@ func (v *imguiView) drawModal() {
 	ui.TextAt(p, ui.Vec{X: p.X + width - 34, Y: p.Y + 32}, m.title(), ui.Ink, 18, 0)
 	ui.Place(ui.Vec{X: p.X + width - 28, Y: p.Y})
 	close := ui.Hit("close-dialog", ui.Vec{X: 28, Y: 28})
-	drawCaptionIcon(ui.Vec{X: p.X + width - 14, Y: p.Y + 14}, frameClose, false, close.Hovered || (close.Focused && close.NavVisible))
+	ink := ui.MutedInk
+	if close.Hovered || (close.Focused && close.NavVisible) {
+		ink = ui.AccentText
+	}
+	drawCaptionIcon(ui.Vec{X: p.X + width - 14, Y: p.Y + 14}, frameClose, false, ink)
 	ui.Tip(tr("common.close"))
-	if dismiss || close.Pressed || ui.KeyPressed(ui.Escape) {
+	if dismiss || close.Pressed || ui.ModalEscape() {
 		v.close()
 	} else {
 		ui.Place(ui.Vec{X: p.X, Y: p.Y + 42})

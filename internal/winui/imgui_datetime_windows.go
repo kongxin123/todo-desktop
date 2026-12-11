@@ -65,7 +65,7 @@ func imguiDateLunarToggle(lunar *bool, allowLunar bool) {
 			ui.Rule(imguiBoardPoint(x-12, y), imguiBoardPoint(x+12, y), ui.Accent)
 		}
 		if tab.hit.Focused && tab.hit.NavVisible {
-			tab.r.inset(1, 1).box(ui.NoColor, ui.Accent, epRadius)
+			tab.r.inset(1, 1).box(ui.NoColor, ui.Focus, epRadius)
 		}
 		tab.r.text(tab.label, ink, epFontSize, .5)
 	}

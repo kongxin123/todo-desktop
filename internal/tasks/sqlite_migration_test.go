@@ -64,8 +64,8 @@ func TestSQLiteUpgradesV1AndRetainsExistingTaskData(t *testing.T) {
 	}
 	defer db.Close()
 	var version int
-	if err = db.QueryRow("PRAGMA user_version").Scan(&version); err != nil || version != 21 {
-		t.Fatalf("upgraded database schema version = %d, want 21 (error: %v)", version, err)
+	if err = db.QueryRow("PRAGMA user_version").Scan(&version); err != nil || version != 22 {
+		t.Fatalf("upgraded database schema version = %d, want 22 (error: %v)", version, err)
 	}
 }
 
@@ -336,8 +336,8 @@ func TestSQLiteUpgradesV8AndPersistsDeadlines(t *testing.T) {
 	if err := db.QueryRow(`SELECT count(*) FROM pragma_table_info('tasks') WHERE name IN ('deadline', 'deadline_clock', 'reminder_anchor')`).Scan(&taskColumns); err != nil {
 		t.Fatal(err)
 	}
-	if version != 21 || receiptTables != 1 || taskColumns != 3 {
-		t.Fatalf("v8 upgrade schema version = %d (want 21), receipt tables = %d, deadline columns = %d", version, receiptTables, taskColumns)
+	if version != 22 || receiptTables != 1 || taskColumns != 3 {
+		t.Fatalf("v8 upgrade schema version = %d (want 22), receipt tables = %d, deadline columns = %d", version, receiptTables, taskColumns)
 	}
 }
 

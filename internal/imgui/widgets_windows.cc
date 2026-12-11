@@ -7,15 +7,17 @@
 #include <cstring>
 #include <string>
 
-constexpr uint32_t white = 0xffffff;
 constexpr ImVec4 transparent(0, 0, 0, 0);
 
 // The Win32 surface owns a copy of the resolved palette for its context.
 static const tc_palette& palette() {
     return *static_cast<const tc_palette*>(ImGui::GetIO().UserData);
 }
-static ImU32 color(uint32_t rgb) {
-    if (rgb >= TC_PANEL && rgb < TC_PAINT_END) rgb = palette().paint[rgb - TC_PANEL];
+uint32_t tc_resolve_paint(uint32_t paint) {
+    return paint >= TC_PANEL && paint < TC_PAINT_END ? palette().paint[paint - TC_PANEL] : paint;
+}
+static ImU32 color(uint32_t paint) {
+    const uint32_t rgb = tc_resolve_paint(paint);
     return IM_COL32((rgb >> 16) & 255, (rgb >> 8) & 255, rgb & 255, 255);
 }
 static ImVec4 rgba(uint32_t rgb) { return ImGui::ColorConvertU32ToFloat4(color(rgb)); }
@@ -30,18 +32,18 @@ void tc_theme(bool dark) {
     else ImGui::StyleColorsLight(&t);
     const auto set = [&](ImGuiCol idx, uint32_t rgb) { t.Colors[idx] = rgba(rgb); };
     set(ImGuiCol_Text, TC_TEXT); set(ImGuiCol_TextDisabled, TC_MUTED);
-    set(ImGuiCol_WindowBg, p.canvas); set(ImGuiCol_PopupBg, TC_PANEL);
+    set(ImGuiCol_WindowBg, p.canvas); set(ImGuiCol_PopupBg, p.popup);
     t.Colors[ImGuiCol_ChildBg] = transparent;
     set(ImGuiCol_Border, TC_BORDER);
-    set(ImGuiCol_FrameBg, p.field); set(ImGuiCol_FrameBgHovered, p.field); set(ImGuiCol_FrameBgActive, p.field);
-    set(ImGuiCol_Button, TC_PANEL); set(ImGuiCol_ButtonHovered, TC_ACCENT_SOFT); set(ImGuiCol_ButtonActive, p.pressed);
+    set(ImGuiCol_FrameBg, TC_FIELD); set(ImGuiCol_FrameBgHovered, TC_FIELD); set(ImGuiCol_FrameBgActive, TC_FIELD);
+    set(ImGuiCol_Button, TC_PANEL); set(ImGuiCol_ButtonHovered, TC_FILL); set(ImGuiCol_ButtonActive, p.pressed);
     set(ImGuiCol_Header, TC_ACCENT_SOFT); set(ImGuiCol_HeaderHovered, TC_FILL); set(ImGuiCol_HeaderActive, p.pressed);
     set(ImGuiCol_Separator, TC_DIVIDER);
     t.Colors[ImGuiCol_ScrollbarBg] = transparent;
-    set(ImGuiCol_ScrollbarGrab, p.scrollbar); set(ImGuiCol_ScrollbarGrabHovered, p.scrollbar_hover); set(ImGuiCol_ScrollbarGrabActive, TC_MUTED);
-    set(ImGuiCol_CheckMark, TC_ACCENT); set(ImGuiCol_TextSelectedBg, p.pressed); set(ImGuiCol_NavCursor, TC_ACCENT);
+    set(ImGuiCol_ScrollbarGrab, p.scrollbar); set(ImGuiCol_ScrollbarGrabHovered, p.scrollbar_hover); set(ImGuiCol_ScrollbarGrabActive, p.scrollbar_active);
+    set(ImGuiCol_CheckMark, TC_ACCENT); set(ImGuiCol_TextSelectedBg, p.field_selection); set(ImGuiCol_NavCursor, TC_FOCUS);
     set(ImGuiCol_SliderGrab, TC_ACCENT); set(ImGuiCol_SliderGrabActive, TC_ACCENT_TEXT);
-    set(ImGuiCol_InputTextCursor, TC_INK);
+    set(ImGuiCol_InputTextCursor, p.field_ink);
     t.Colors[ImGuiCol_ModalWindowDimBg] = ImVec4(0, 0, 0, dark ? .65f : .50f);
 }
 
@@ -84,6 +86,17 @@ tc_vec tc_mouse_pos() {
 float tc_mouse_click_slop() { return ImGui::GetIO().MouseDoubleClickMaxDist; }
 // Whether the left button is held, for drags that run outside any item.
 int tc_mouse_down() { return ImGui::IsMouseDown(ImGuiMouseButton_Left) ? 1 : 0; }
+
+// ImGui may dismiss a non-modal popup in NewFrame, before the enclosing
+// dialog draws. The same Escape must not also discard that dialog's draft.
+static thread_local bool modal_child_was_open;
+void tc_widgets_before_frame() {
+    const auto& stack = ImGui::GetCurrentContext()->OpenPopupStack;
+    modal_child_was_open = stack.Size > 1;
+}
+int tc_modal_escape() {
+    return !modal_child_was_open && ImGui::IsKeyPressed(ImGuiKey_Escape, false);
+}
 
 int tc_modal(const char* id, tc_vec size) {
     if (!ImGui::IsPopupOpen(id)) ImGui::OpenPopup(id);
@@ -164,9 +177,9 @@ void tc_tip(const char* text) {
 
 int tc_button(const char* label, float width, int kind) {
     const auto& p = palette();
-    uint32_t face = TC_PANEL, over = TC_ACCENT_SOFT, down = p.pressed, text = TC_TEXT, edge = TC_BORDER;
+    uint32_t face = TC_PANEL, over = TC_FILL, down = p.pressed, text = TC_TEXT, edge = TC_BORDER;
     if (kind == 1) { face = TC_ACCENT_FILL; edge = TC_ACCENT; over = p.accent_hover; down = p.accent_pressed; text = TC_ON_ACCENT; }
-    if (kind == 2) { face = edge = p.danger_fill; over = p.danger_hover; down = p.danger_pressed; text = white; }
+    if (kind == 2) { face = edge = p.danger_fill; over = p.danger_hover; down = p.danger_pressed; text = p.on_danger; }
     if (kind >= 3) { face = edge = TC_NO_COLOR; text = kind == 4 ? TC_TEXT : TC_ACCENT_TEXT; }
     ImGui::PushStyleColor(ImGuiCol_Button, face == TC_NO_COLOR ? transparent : rgba(face));
     ImGui::PushStyleColor(ImGuiCol_ButtonHovered, rgba(over));
@@ -254,7 +267,7 @@ int tc_check(const char* label, int* checked) {
     ImGui::PopID();
     if (hit & 1) *checked = !*checked;
     const auto end = tc_vec{at.x+14,at.y+19};
-    tc_box({at.x,at.y+5}, end, *checked ? TC_ACCENT_FILL : palette().field,
+    tc_box({at.x,at.y+5}, end, *checked ? TC_ACCENT_FILL : TC_FIELD,
            (*checked || (hit & 4)) ? TC_ACCENT : TC_BORDER, 2);
     if (*checked) {
         tc_rule({at.x+3.5f, at.y+12}, {at.x+6, at.y+15}, TC_ON_ACCENT);
@@ -322,7 +335,8 @@ char* tc_input(const char* id, const char* value, tc_vec size, int flags, int* s
     if (submitted && !split) mode |= ImGuiInputTextFlags_EnterReturnsTrue;
     ImGui::SetNextItemWidth(size.x > 0 ? size.x*scale() : -FLT_MIN);
     const bool active = ImGui::GetActiveID() == ImGui::GetID(id);
-    if (active) ImGui::PushStyleColor(ImGuiCol_Border, rgba(TC_ACCENT));
+    ImGui::PushStyleColor(ImGuiCol_Text, rgba(palette().field_ink));
+    if (active) ImGui::PushStyleColor(ImGuiCol_Border, rgba(TC_FOCUS));
     bool activated = false, split_submitted = false;
     int* submit_flag = submitted;
     if (submitted) *submitted = 0;
@@ -343,7 +357,7 @@ char* tc_input(const char* id, const char* value, tc_vec size, int flags, int* s
                   {size.x > 0 ? size.x*scale() : -FLT_MIN, (size.y > 0 ? size.y : 88)*scale()}, mode, resize_input, &draft)
             : ImGui::InputText(id, draft.data(), draft.capacity()+1, mode, resize_input, &draft);
     }
-    if (active) ImGui::PopStyleColor();
+    ImGui::PopStyleColor(active ? 2 : 1);
     // With EnterReturnsTrue the return value is submission, not a text edit.
     // A split field returns a text edit from the widget; only its callback
     // decides that Enter submitted the row.
@@ -354,32 +368,87 @@ char* tc_input(const char* id, const char* value, tc_vec size, int flags, int* s
     if (result) std::memcpy(result, draft.c_str(), n);
     return result;
 }
-static int pick_rgb(const char* id, uint32_t* rgb, ImGuiColorEditFlags extra_flags) {
+int tc_color_popup(const char* id, const char* label, uint32_t rgb, float width, float desired_height) {
+    constexpr const char* popup = "##swatches";
+    const float s = scale();
+    ImGui::PushID(id);
+    const bool clicked = tc_button("##color", width, 0);
+    const auto lo = ImGui::GetItemRectMin(), hi = ImGui::GetItemRectMax();
+    if (ImGui::IsItemVisible() && hi.x - lo.x >= 36*s) {
+        auto* draw = ImGui::GetWindowDrawList();
+        const float y = (lo.y + hi.y)*.5f, arrow = hi.x - 12*s;
+        const ImVec2 chip_min(lo.x + 7*s, y - 8*s), chip_max(lo.x + 23*s, y + 8*s);
+        draw->AddRectFilled(chip_min, chip_max, color(rgb), 2*s);
+        draw->AddRect(chip_min, chip_max, color(TC_MUTED), 2*s);
+        draw->AddTriangleFilled({arrow - 3*s, y - s}, {arrow + 3*s, y - s}, {arrow, y + 2*s}, color(TC_MUTED));
+        if (*label && arrow - lo.x > 38*s)
+            tc_text_at(logical({lo.x + 30*s, lo.y}), logical({arrow - 7*s, hi.y}), label, TC_TEXT, 14, 0, 0);
+    }
+    if (clicked) ImGui::OpenPopup(popup);
+    bool open = false;
+    if (ImGui::IsPopupOpen(popup)) {
+        const auto display = ImGui::GetIO().DisplaySize;
+        const float margin = 4*s, popup_width = std::max(1.0f, std::min(236*s, display.x - 2*margin));
+        const float below = display.y - hi.y - 2*margin, above = lo.y - 2*margin;
+        const bool down = below >= desired_height*s || below >= above;
+        const float x = std::clamp(lo.x, margin, std::max(margin, display.x - popup_width - margin));
+        ImGui::SetNextWindowPos({x, down ? hi.y + margin : lo.y - margin}, ImGuiCond_Always, {0, down ? 0.0f : 1.0f});
+        ImGui::SetNextWindowSizeConstraints({popup_width, 0}, {popup_width, std::max(s, down ? below : above)});
+        ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2(9*s, 8*s));
+        open = ImGui::BeginPopup(popup, ImGuiWindowFlags_NoMove);
+        ImGui::PopStyleVar();
+        // BeginPopup restores a parent's ID stack only after EndPopup. When
+        // open, remove the trigger scope from that parent, not the popup.
+        if (open && ImGui::IsKeyPressed(ImGuiKey_Escape, false)) {
+            ImGui::CloseCurrentPopup();
+            ImGui::EndPopup();
+            open = false;
+        }
+    }
+    if (open) ImGui::PushStyleVar(ImGuiStyleVar_ItemSpacing, ImVec2(3*s, 3*s));
+    else ImGui::PopID();
+    return open;
+}
+
+void tc_end_color_popup() {
+    ImGui::PopStyleVar();
+    ImGui::EndPopup();
+    ImGui::PopID();
+}
+
+int tc_color_swatch(const char* id, uint32_t rgb, float size, int selected) {
+    const float s = scale();
+    const bool pressed = ImGui::InvisibleButton(id, {size*s, size*s}, ImGuiButtonFlags_EnableNav);
+    if (!ImGui::IsItemVisible()) return pressed;
+    const auto lo = ImGui::GetItemRectMin(), hi = ImGui::GetItemRectMax();
+    auto* draw = ImGui::GetWindowDrawList();
+    const bool hot = ImGui::IsItemHovered(), focused = ImGui::IsItemFocused() && ImGui::GetIO().NavVisible;
+    if (hot) ImGui::SetMouseCursor(ImGuiMouseCursor_Hand);
+    const float pad = (hot || focused || selected) ? 1.5f*s : .75f*s;
+    const ImVec2 inner_lo(lo.x + pad, lo.y + pad), inner_hi(hi.x - pad, hi.y - pad);
+    draw->AddRectFilled(inner_lo, inner_hi, color(rgb), 2*s);
+    draw->AddRect(inner_lo, inner_hi, color(TC_BORDER), 2*s);
+    if (hot || focused || selected) draw->AddRect(lo, hi, color(focused ? TC_FOCUS : TC_INK), 3*s, 0, 1.2f*s);
+    if (selected) {
+        ImVec2 center((lo.x + hi.x)*.5f, (lo.y + hi.y)*.5f);
+        const auto tick = ((rgb >> 16 & 255)*299 + (rgb >> 8 & 255)*587 + (rgb & 255)*114) >= 144000 ? IM_COL32_BLACK : IM_COL32_WHITE;
+        draw->AddLine({center.x - 4*s, center.y}, {center.x - s, center.y + 3*s}, tick, 1.4f*s);
+        draw->AddLine({center.x - s, center.y + 3*s}, {center.x + 4*s, center.y - 3*s}, tick, 1.4f*s);
+        ImGui::SetItemDefaultFocus();
+    }
+    return pressed;
+}
+
+int tc_color_gradient(const char* id, uint32_t* rgb, float width) {
     const auto c = rgba(*rgb);
     float v[] = {c.x, c.y, c.z};
-    ImGui::SetNextItemWidth(200 * scale());
+    ImGui::SetNextItemWidth(width * scale());
     if (!ImGui::ColorPicker3(id, v, ImGuiColorEditFlags_NoInputs | ImGuiColorEditFlags_NoSidePreview |
-                                    ImGuiColorEditFlags_PickerHueBar | extra_flags)) return 0;
+                                    ImGuiColorEditFlags_PickerHueBar | ImGuiColorEditFlags_NoLabel |
+                                    ImGuiColorEditFlags_NoOptions)) return 0;
     const auto out = ImGui::ColorConvertFloat4ToU32({v[0], v[1], v[2], 1});
     *rgb = ((out & 255) << 16) | (out & 0xff00) | ((out >> 16) & 255);
     return 1;
-}
-int tc_color_picker(const char* id, uint32_t* rgb) {
-    return pick_rgb(id, rgb, ImGuiColorEditFlags_NoLabel);
-}
-int tc_color_picker_button(const char* label, uint32_t* rgb) {
-    int changed = 0;
-    ImGui::PushID(label);
-    if (ImGui::ColorButton(label, rgba(*rgb), ImGuiColorEditFlags_NoAlpha | ImGuiColorEditFlags_NoDragDrop)) {
-        ImGui::OpenPopup("picker");
-    }
-    if (ImGui::BeginPopup("picker")) {
-        ImGui::TextUnformatted(label, ImGui::FindRenderedTextEnd(label));
-        changed = pick_rgb("##rgb", rgb, ImGuiColorEditFlags_NoOptions);
-        ImGui::EndPopup();
-    }
-    ImGui::PopID();
-    return changed;
 }
 void tc_focus_next(int show_cursor) {
     ImGui::SetKeyboardFocusHere();

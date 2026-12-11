@@ -172,6 +172,7 @@ func (v *imguiView) settingsEditor() {
 	modalID := v.modalID + 1
 	v.testResult = ""
 	tab, showSecrets := settingsGeneral, false
+	var themePreview int
 	v.open(tr("settings.title"), ui.Vec{X: 704, Y: 622}, func() {
 		p := ui.Cursor()
 		strip := imguiBoardRect{p.X, p.Y, ui.Available().X, epControlHeight}
@@ -189,7 +190,10 @@ func (v *imguiView) settingsEditor() {
 				v.drawUpdateSettings(&next.AutoCheckUpdates)
 			case settingsAppearance:
 				v.drawThemeSettings(&next)
+				ui.Line()
 				drawFontSettings(&next, fontAvailable)
+				ui.Line()
+				drawThemePreview(next.EffectiveTheme().Palette(), &themePreview)
 			case settingsCalendar:
 				v.drawCalendarSettings(&next, &holidayYears)
 			case settingsTasks:

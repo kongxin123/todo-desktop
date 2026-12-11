@@ -1,8 +1,6 @@
 package winui
 
 import (
-	"slices"
-
 	ui "todo-desktop/internal/imgui"
 	"todo-desktop/internal/tasks"
 	"todo-desktop/internal/theme"
@@ -53,79 +51,100 @@ func (v *imguiView) drawThemeSettings(next *tasks.Settings) {
 			})
 		}
 	}
-	drawThemePreview(next.EffectiveTheme())
 	ui.Wrap(tr("settings.theme.save_hint"), ui.TextSmall)
 }
 
-var themeColorLabels = [4]string{
-	"settings.theme.background", "settings.theme.panel", "settings.theme.text", "settings.theme.accent",
+type themeField struct {
+	key   string
+	base  *uint32
+	reset uint32
+	role  theme.Role
+	input rgbField
 }
+
+var themeGroupKeys = [...]string{"settings.theme.group.surface", "settings.theme.group.controls", "settings.theme.group.status"}
 
 func (v *imguiView) themeEditor(next *tasks.Settings, original tasks.Theme) {
 	draft := original
-	colors := [4]*uint32{&draft.Colors.Background, &draft.Colors.Panel, &draft.Colors.Text, &draft.Colors.Accent}
-	var hex [len(colors)]string
-	for i, value := range colors {
-		hex[i] = imguiTaskDialogHex(*value)
+	c := &draft.Colors
+	groups := [len(themeGroupKeys)][]themeField{{
+		{key: "settings.theme.background", base: &c.Background, reset: original.Colors.Background},
+		{key: "settings.theme.panel", base: &c.Panel, reset: original.Colors.Panel},
+		{key: "settings.theme.text", base: &c.Text, reset: original.Colors.Text},
+		{key: "settings.theme.accent", base: &c.Accent, reset: original.Colors.Accent},
+	}}
+	for i, roles := range [len(themeGroupKeys)][]theme.Role{
+		{theme.TitleBar, theme.Popup, theme.Field, theme.BodyText, theme.MutedText},
+		{theme.Border, theme.Divider, theme.Hover, theme.Selection, theme.Focus, theme.Scrollbar},
+		{theme.Success, theme.Overdue, theme.Danger, theme.Today, theme.Holiday, theme.Workday},
+	} {
+		for _, role := range roles {
+			groups[i] = append(groups[i], themeField{key: "settings.theme." + role.Key(), role: role})
+		}
 	}
-	focusName := true
+	group, preview, focusName := 0, 0, true
 	var message string
 	title := "settings.theme.new"
 	if original.ID != "" {
 		title = "settings.theme.edit"
 	}
-	v.openLocalized(title, ui.Vec{X: 630, Y: 450}, func() {
-		var valid [len(colors)]bool
-		if ui.Child("theme-fields", imguiTaskDialogBodySize(), 0) {
-			ui.Text(tr("settings.theme.name"), ui.TextRegular)
-			if focusName {
-				ui.FocusNext(false)
-				focusName = false
+	v.openLocalized(title, ui.Vec{X: 990, Y: 664}, func() {
+		p, width := ui.Cursor(), ui.Available().X
+		labelWidth := ui.TextWidth(tr("settings.theme.name")) + 10
+		ui.Text(tr("settings.theme.name"), ui.TextRegular)
+		ui.Place(ui.Vec{X: p.X + labelWidth, Y: p.Y})
+		if focusName {
+			ui.FocusNext(false)
+			focusName = false
+		}
+		if ui.Input("theme-name", &draft.Name, ui.Vec{X: min(330, max(1, width-labelWidth))}, 0) {
+			message = ""
+		}
+		body := imguiTaskDialogBodySize()
+		wide := width >= 745
+		left := body
+		if wide {
+			left.X = width * .53
+		}
+		if ui.Child("theme-fields", left, 0) {
+			if !wide {
+				drawThemePreview(theme.Custom(*c).Palette(), &preview)
+				ui.Line()
 			}
-			if ui.Input("theme-name", &draft.Name, ui.Vec{}, 0) {
+			at := ui.Cursor()
+			w := ui.Available().X
+			if w >= 355 {
+				group = drawImguiTabs(imguiBoardRect{at.X, at.Y, w, epControlHeight}, "color-group/", themeGroupKeys[:], group)
+				ui.Place(ui.Vec{X: at.X, Y: at.Y + epControlHeight + 10})
+			} else if ui.Combo("color-group", tr(themeGroupKeys[group]), max(1, w)) {
+				for i, key := range themeGroupKeys {
+					if imguiBoardOption(key, tr(key), i == group) {
+						group = i
+					}
+				}
+				ui.EndCombo()
+			}
+			ui.Wrap(tr("settings.theme.auto_hint"), ui.TextSmall)
+			pal := theme.Custom(*c).Palette()
+			if drawThemeFields(c, &pal, groups[group]) {
 				message = ""
 			}
-			width := ui.Available().X
-			columns, gap := 1, float32(12)
-			if width >= 375 {
-				columns = 2
-			}
-			field := (width - float32(columns-1)*gap) / float32(columns)
-			var row ui.Vec
-			for i, key := range themeColorLabels {
-				if i%columns == 0 {
-					row = ui.Cursor()
-				}
-				x := row.X + float32(i%columns)*(field+gap)
-				label := tr(key)
-				ui.Place(ui.Vec{X: x, Y: row.Y})
-				ui.Text(label, ui.TextRegular)
-				ui.Place(ui.Vec{X: x, Y: row.Y + 23})
-				if ui.ColorPickerButton(label+"###picker/"+key, colors[i]) {
-					hex[i] = imguiTaskDialogHex(*colors[i])
-					message = ""
-				}
-				ui.SameLine()
-				inputWidth := max(1, x+field-ui.Cursor().X)
-				if ui.Input(key, &hex[i], ui.Vec{X: inputWidth}, 0) {
-					message = ""
-				}
-				if value, err := tasks.ParseColorHex(hex[i]); err == nil {
-					*colors[i], valid[i] = value, true
-				}
-			}
-			switch {
-			case slices.Contains(valid[:], false):
-				ui.Wrap(tr("validation.color.hex"), ui.TextDanger)
-			case !draft.Colors.Readable():
-				ui.Wrap(tr("validation.theme.contrast"), ui.TextDanger)
-			case message != "":
+			if issue := themeDraftIssue(*c, groups[:]); issue != "" {
+				ui.Wrap(issue, ui.TextDanger)
+			} else if message != "" {
 				ui.Wrap(message, ui.TextDanger)
 			}
-			drawThemePreview(theme.Custom(draft.Colors))
 		}
 		ui.EndChild()
-		if v.taskDialogFooter(tr("common.cancel"), tr("settings.theme.apply")) && !slices.Contains(valid[:], false) && draft.Colors.Readable() {
+		if wide {
+			ui.SameLine()
+			if ui.Child("theme-preview", body, ui.ChildBorder|ui.ChildPadding) {
+				drawThemePreview(theme.Custom(*c).Palette(), &preview)
+				ui.Wrap(tr("settings.theme.preview_hint"), ui.TextSmall)
+			}
+			ui.EndChild()
+		}
+		if v.taskDialogFooter(tr("common.cancel"), tr("settings.theme.apply")) && themeDraftIssue(*c, groups[:]) == "" {
 			id, err := next.PutTheme(draft)
 			if err != nil {
 				message = trError(err)
@@ -137,20 +156,65 @@ func (v *imguiView) themeEditor(next *tasks.Settings, original tasks.Theme) {
 	})
 }
 
-// Use the same resolved paints as the actual window. The preview is only a
-// sample; changing the settings draft does not recolor other windows yet.
-func drawThemePreview(s theme.Scheme) {
-	at, width := ui.Cursor(), min(360, ui.Available().X)
-	if width < 56 {
-		return
+func drawThemeFields(c *theme.Colors, pal *theme.Palette, fields []themeField) (edited bool) {
+	width := ui.Available().X
+	columns, gap := 1, float32(12)
+	if width >= 355 {
+		columns = 2
 	}
-	p := s.Palette()
-	pos := func(x, y float32) ui.Vec { return ui.Vec{X: at.X + x, Y: at.Y + y} }
-	ui.Box(at, pos(width, 80), p.Background, ui.Border, 4)
-	ui.Box(pos(7, 7), pos(width-7, 73), p.Panel, p.Border, 4)
-	ui.TextAt(pos(16, 11), pos(width-14, 38), tr("settings.theme.preview"), p.Text, 14, 0)
-	buttonWidth := min(132, width-32)
-	ui.Box(pos(16, 39), pos(16+buttonWidth, 66), p.AccentFill, p.Accent, 4)
-	ui.TextAt(pos(20, 39), pos(12+buttonWidth, 66), tr("settings.theme.sample_button"), p.OnAccent, 14, .5)
-	ui.Space(80)
+	fieldWidth := (width - float32(columns-1)*gap) / float32(columns)
+	var row ui.Vec
+	for i := range fields {
+		f := &fields[i]
+		if i%columns == 0 {
+			row = ui.Cursor()
+		}
+		x := row.X + float32(i%columns)*(fieldWidth+gap)
+		label, resetKey := tr(f.key), "color.picker.original"
+		var rgb uint32
+		reset := f.reset
+		if f.base != nil {
+			rgb = *f.base
+		} else {
+			o := c.Overrides[f.role]
+			rgb = o.Or(pal.Color(f.role))
+			reset, resetKey = rgb, "color.picker.auto"
+			if !o.Set {
+				label += " · " + tr("settings.theme.auto")
+			}
+		}
+		ink := ui.TextColor
+		if f.input.invalid {
+			ink = ui.DangerInk
+		}
+		imguiBoardRect{x, row.Y, fieldWidth, 22}.text(label, ink, epFontSize, 0)
+		ui.Place(ui.Vec{X: x, Y: row.Y + 23})
+		change, picked := f.input.draw(f.key, rgb, reset, tr(resetKey), fieldWidth)
+		if change == colorUnchanged {
+			continue
+		}
+		edited = true
+		if f.base != nil {
+			*f.base = picked
+		} else if change == colorReset {
+			c.Overrides[f.role] = theme.Override{}
+		} else {
+			c.Overrides[f.role] = theme.Override{RGB: picked, Set: true}
+		}
+	}
+	return edited
+}
+
+func themeDraftIssue(c theme.Colors, groups [][]themeField) string {
+	for _, fields := range groups {
+		for _, f := range fields {
+			if f.input.invalid {
+				return tr("task.editor.invalidField", tr(f.key), tr("validation.color.hex"))
+			}
+		}
+	}
+	if !c.Readable() {
+		return tr("validation.theme.contrast")
+	}
+	return ""
 }

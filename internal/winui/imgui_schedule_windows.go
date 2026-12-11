@@ -200,7 +200,7 @@ func (v *imguiView) drawScheduleHeader(r imguiBoardRect, day tasks.Day) {
 	imguiBoardRect{r.x, r.y + 23, r.w, 18}.text(string(day), ui.TextColor, epSmallFontSize, .5)
 	r.bottomRule(ui.LightBorder)
 	if hit.Focused && hit.NavVisible {
-		r.inset(2, 2).box(ui.NoColor, ui.Accent, epRadius)
+		r.inset(2, 2).box(ui.NoColor, ui.Focus, epRadius)
 	}
 	ui.Tip(tr("schedule.pickDate", day))
 }
