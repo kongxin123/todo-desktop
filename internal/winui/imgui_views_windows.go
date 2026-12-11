@@ -200,6 +200,9 @@ func (v *imguiView) setBoardMode(mode imguiBoardMode) {
 		return
 	}
 	v.cancelClick()
+	// The year overview belongs to the calendar; other tabs always open their
+	// own layout, so leaving the calendar returns it to the month view.
+	v.calendarYear = false
 	v.mode = mode
 	if mode == imguiSchedule {
 		if v.scheduleStart == "" {
