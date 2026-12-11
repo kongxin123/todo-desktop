@@ -31,7 +31,7 @@ func isTimedRecurring(t tasks.Task) bool {
 }
 
 func (v *imguiView) boardSchedule() *imguiBoardSchedule {
-	key := imguiBoardKey{v.scheduleStart, v.filter, v.revision}
+	key := imguiBoardKey{v.scheduleStart, v.revision}
 	span := v.a.state.Settings.ScheduleDays
 	if s := v.board.schedule; s != nil && s.key == key && s.span == span {
 		return s
@@ -44,7 +44,7 @@ func (v *imguiView) boardSchedule() *imguiBoardSchedule {
 	if len(s.days) == 0 {
 		return s
 	}
-	byDay := v.a.state.OnDates(key.date, s.days[len(s.days)-1].day, key.filter)
+	byDay := v.a.state.OnDates(key.date, s.days[len(s.days)-1].day, v.filter)
 	for i := range s.days {
 		col := &s.days[i]
 		col.rows = slices.DeleteFunc(byDay[col.day], func(row tasks.Occurrence) bool {

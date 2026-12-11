@@ -352,15 +352,15 @@ func (a *app) paintMain(dc uintptr, r rect) {
 }
 
 func (a *app) rebuildCategories() {
-	old := a.filter()
+	old := a.filter().CategoryIDs
 	labels := []string{"全部分类", tasks.DefaultCategoryName}
 	a.categoryIDs = []string{"", ""}
 	selected := 0
-	if old.ByCategory && old.CategoryID == "" {
+	if len(old) == 1 && old[0] == "" {
 		selected = 1
 	}
 	for _, c := range a.state.Categories {
-		if old.ByCategory && old.CategoryID == c.ID {
+		if len(old) == 1 && old[0] == c.ID {
 			selected = len(labels)
 		}
 		labels = append(labels, c.Name)
@@ -372,10 +372,10 @@ func (a *app) rebuildCategories() {
 func (a *app) filter() tasks.Filter {
 	var f tasks.Filter
 	if i := choice(a.category); i > 0 && i < len(a.categoryIDs) {
-		f.ByCategory, f.CategoryID = true, a.categoryIDs[i]
+		f.CategoryIDs = []string{a.categoryIDs[i]}
 	}
 	if i := choice(a.status); i > 0 && i <= len(tasks.Statuses) {
-		f.Status = tasks.Statuses[i-1]
+		f.Statuses = []tasks.Status{tasks.Statuses[i-1]}
 	}
 	return f
 }
@@ -593,8 +593,11 @@ func (a *app) command(id, code int) {
 		if a.calendar {
 			start = a.day
 		}
-		f := a.filter()
-		a.taskEditor(tasks.Task{Start: start, CategoryID: f.CategoryID, ColorID: tasks.DefaultColorID})
+		draft := tasks.Task{Start: start, ColorID: tasks.DefaultColorID}
+		if ids := a.filter().CategoryIDs; len(ids) == 1 {
+			draft.CategoryID = ids[0]
+		}
+		a.taskEditor(draft)
 	case cmdCategories:
 		a.categoryEditor()
 	case cmdColors:

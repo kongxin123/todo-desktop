@@ -68,14 +68,13 @@ func (v *imguiView) themeEditor(next *tasks.Settings, original tasks.Theme) {
 	for i, value := range colors {
 		hex[i] = imguiTaskDialogHex(*value)
 	}
-	role := 0
 	focusName := true
 	var message string
 	title := "settings.theme.new"
 	if original.ID != "" {
 		title = "settings.theme.edit"
 	}
-	v.openLocalized(title, ui.Vec{X: 630, Y: 590}, func() {
+	v.openLocalized(title, ui.Vec{X: 630, Y: 450}, func() {
 		var valid [len(colors)]bool
 		if ui.Child("theme-fields", imguiTaskDialogBodySize(), 0) {
 			ui.Text(tr("settings.theme.name"), ui.TextRegular)
@@ -98,10 +97,17 @@ func (v *imguiView) themeEditor(next *tasks.Settings, original tasks.Theme) {
 					row = ui.Cursor()
 				}
 				x := row.X + float32(i%columns)*(field+gap)
+				label := tr(key)
 				ui.Place(ui.Vec{X: x, Y: row.Y})
-				ui.Text(tr(key), ui.TextRegular)
+				ui.Text(label, ui.TextRegular)
 				ui.Place(ui.Vec{X: x, Y: row.Y + 23})
-				if ui.Input(key, &hex[i], ui.Vec{X: field}, 0) {
+				if ui.ColorPickerButton(label+"###picker/"+key, colors[i]) {
+					hex[i] = imguiTaskDialogHex(*colors[i])
+					message = ""
+				}
+				ui.SameLine()
+				inputWidth := max(1, x+field-ui.Cursor().X)
+				if ui.Input(key, &hex[i], ui.Vec{X: inputWidth}, 0) {
 					message = ""
 				}
 				if value, err := tasks.ParseColorHex(hex[i]); err == nil {
@@ -115,21 +121,6 @@ func (v *imguiView) themeEditor(next *tasks.Settings, original tasks.Theme) {
 				ui.Wrap(tr("validation.theme.contrast"), ui.TextDanger)
 			case message != "":
 				ui.Wrap(message, ui.TextDanger)
-			}
-			ui.Text(tr("settings.theme.picker"), ui.TextRegular)
-			if ui.Combo("theme-picker-role", tr(themeColorLabels[role]), min(240, max(1, ui.Available().X))) {
-				for i, key := range themeColorLabels {
-					if imguiBoardOption(key, tr(key), role == i) {
-						role = i
-					}
-				}
-				ui.EndCombo()
-			}
-			if ui.ColorPicker(themeColorLabels[role], colors[role]) {
-				hex[role], valid[role], message = imguiTaskDialogHex(*colors[role]), true, ""
-			}
-			if width >= 440 {
-				ui.SameLine()
 			}
 			drawThemePreview(theme.Custom(draft.Colors))
 		}

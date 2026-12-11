@@ -686,8 +686,11 @@ func (v *imguiView) moveTaskToCategory(ref tasks.Ref, categoryID string) bool {
 		v.warn(trError(err))
 		return false
 	}
-	if v.filter.ByCategory {
-		v.setBoardCategory(true, categoryID)
+	// Follow the moved task under a single-category filter, but keep an
+	// explicit multi-category selection intact.
+	if ids := v.filter.CategoryIDs; len(ids) == 1 && ids[0] != categoryID {
+		ids[0] = categoryID
+		v.boardChanged()
 	}
 	v.selected = ref
 	v.notice(tr("task.move.moved", v.a.categoryText(categoryID)))
@@ -734,9 +737,6 @@ func (v *imguiView) categoryEditor() {
 			if err := v.update(func(s *tasks.State) error { return s.DeleteCategory(id) }); err != nil {
 				v.warn(trError(err))
 				return
-			}
-			if v.filter.CategoryID == id {
-				v.filter.ByCategory, v.filter.CategoryID = false, ""
 			}
 			selectedID, name = "", ""
 			changed()

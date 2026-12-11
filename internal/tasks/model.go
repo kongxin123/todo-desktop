@@ -550,21 +550,27 @@ func (s *State) SetStatus(ref Ref, status Status) error {
 	return nil
 }
 
+// Filter matches any selected category and any selected status. An empty
+// group is unrestricted. An empty category ID selects uncategorized tasks.
 type Filter struct {
-	CategoryID string
-	ByCategory bool
-	Status     Status
+	CategoryIDs []string
+	Statuses    []Status
 }
 
-func (f Filter) matchesTask(t Task) bool     { return !f.ByCategory || f.CategoryID == t.CategoryID }
-func (f Filter) matchesStatus(s Status) bool { return f.Status == "" || f.Status == s }
+func (f Filter) MatchesCategory(id string) bool {
+	return len(f.CategoryIDs) == 0 || slices.Contains(f.CategoryIDs, id)
+}
+
+func (f Filter) matchesStatus(s Status) bool {
+	return len(f.Statuses) == 0 || slices.Contains(f.Statuses, s)
+}
 
 // Checklist includes all one-off tasks, a current item per series, and any
 // occurrences with explicitly set statuses. The calendar expands every date.
 func (s State) Checklist(today Day, f Filter) []Occurrence {
 	var out []Occurrence
 	for _, t := range s.Tasks {
-		if !f.matchesTask(t) {
+		if !f.MatchesCategory(t.CategoryID) {
 			continue
 		}
 		appendOn := func(d Day) {
@@ -596,7 +602,7 @@ func (s State) Checklist(today Day, f Filter) []Occurrence {
 
 func (s State) onDates(from, to Day, f Filter, visit func(Task, Day, Status)) {
 	for _, t := range s.Tasks {
-		if !f.matchesTask(t) {
+		if !f.MatchesCategory(t.CategoryID) {
 			continue
 		}
 		for d := t.NextDate(from); d != "" && d <= to; d = t.NextDate(d.Add(1)) {
@@ -639,7 +645,7 @@ type Series struct {
 func (s State) SeriesList(today Day, f Filter) []Series {
 	var out []Series
 	for _, t := range s.Tasks {
-		if !t.Repeats() || !f.matchesTask(t) {
+		if !t.Repeats() || !f.MatchesCategory(t.CategoryID) {
 			continue
 		}
 		day, ended := t.SeriesDate(today)

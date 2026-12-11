@@ -4,6 +4,7 @@ package winui
 
 import (
 	"fmt"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -65,8 +66,7 @@ type imguiBoardYear struct {
 
 type imguiBoardKey struct {
 	date     tasks.Day // Start of the displayed range, or today for the checklist.
-	filter   tasks.Filter
-	revision uint64
+	revision uint64    // Changes with task data or either shared filter.
 }
 
 type imguiBoardMonth struct {
@@ -87,7 +87,7 @@ type imguiBoardChecklist struct {
 }
 
 func (v *imguiView) boardMonth(first time.Time) *imguiBoardMonth {
-	key := imguiBoardKey{tasks.DayOf(first), v.filter, v.revision}
+	key := imguiBoardKey{tasks.DayOf(first), v.revision}
 	if m := v.board.month; m != nil && m.key == key {
 		return m
 	}
@@ -112,7 +112,7 @@ func (v *imguiView) boardMonth(first time.Time) *imguiBoardMonth {
 		cell.mark = v.a.holidays.Mark(cell.date)
 		rows := m.byDay[cell.date]
 		cell.total, cell.preview = len(rows), rows
-		if v.filter.Status == "" {
+		if len(v.filter.Statuses) == 0 {
 			// The default preview shows unfinished tasks. The day table still
 			// uses the full slice, and an explicit filter can show closed bars.
 			for j, row := range rows {
@@ -128,32 +128,27 @@ func (v *imguiView) boardMonth(first time.Time) *imguiBoardMonth {
 }
 
 func (v *imguiView) boardChecklist() *imguiBoardChecklist {
-	key := imguiBoardKey{v.a.today, v.filter, v.revision}
+	key := imguiBoardKey{v.a.today, v.revision}
 	if c := v.board.checklist; c != nil && c.key == key {
 		return c
 	}
 	s := v.a.state
-	c := &imguiBoardChecklist{key: key, rows: s.Checklist(key.date, key.filter)}
+	c := &imguiBoardChecklist{key: key, rows: s.Checklist(key.date, v.filter)}
 	byCategory := make(map[string][]tasks.Occurrence)
 	for _, row := range c.rows {
 		id := row.Task.CategoryID
 		byCategory[id] = append(byCategory[id], row)
 	}
-	add := func(id, name string) {
-		c.columns = append(c.columns, imguiBoardColumn{id, name, byCategory[id]})
-	}
-	if key.filter.ByCategory {
-		id := key.filter.CategoryID
-		add(id, v.a.categoryText(id))
-	} else {
-		ids, names := checklistColumnIDs(s)
-		for i := range ids {
-			name := names[i]
-			if ids[i] == "" {
-				name = tr("category.uncategorized")
-			}
-			add(ids[i], name)
+	ids, names := checklistColumnIDs(s)
+	for i, id := range ids {
+		if !v.filter.MatchesCategory(id) {
+			continue
 		}
+		name := names[i]
+		if id == "" {
+			name = tr("category.uncategorized")
+		}
+		c.columns = append(c.columns, imguiBoardColumn{id, name, byCategory[id]})
 	}
 	v.board.checklist = c
 	return c
@@ -171,7 +166,7 @@ func (v *imguiView) drawMain() {
 	if filters.y+filters.h > origin.Y+room.Y {
 		return
 	}
-	v.drawBoardFilters(filters, v.boardCategoryPreview())
+	v.drawBoardFilters(filters)
 
 	const helpHeight = 18
 	help := imguiBoardRect{origin.X, origin.Y + room.Y - helpHeight, room.X, helpHeight}
@@ -198,7 +193,10 @@ func (v *imguiView) drawSidebar() {
 	p := ui.Cursor()
 	ui.Place(ui.Vec{X: p.X + 4, Y: p.Y + 4})
 	if ui.IconButton(tr("action.new-task"), ui.AddIcon) {
-		draft := tasks.Task{Start: v.a.today, CategoryID: v.filter.CategoryID, ColorID: tasks.DefaultColorID}
+		draft := tasks.Task{Start: v.a.today, ColorID: tasks.DefaultColorID}
+		if ids := v.filter.CategoryIDs; len(ids) == 1 {
+			draft.CategoryID = ids[0]
+		}
 		if v.mode == imguiCalendar || v.mode == imguiSchedule {
 			draft.Start = v.a.day
 		}
@@ -264,32 +262,15 @@ func drawImguiTabs(r imguiBoardRect, id string, keys []string, active int) int {
 	return selected
 }
 
-func (v *imguiView) boardCategoryPreview() string {
-	all := tr("board.allCategories")
-	if !v.filter.ByCategory {
-		return all
-	}
-	if v.filter.CategoryID == "" {
-		return tr("category.uncategorized")
-	}
-	for _, c := range v.a.state.Categories {
-		if c.ID == v.filter.CategoryID {
-			return c.Name
-		}
-	}
-	// A category edit may have removed the selected category.
-	v.setBoardCategory(false, "")
-	return all
+func (v *imguiView) pruneBoardCategories() {
+	v.filter.CategoryIDs = slices.DeleteFunc(v.filter.CategoryIDs, func(id string) bool {
+		return id != "" && !slices.ContainsFunc(v.a.state.Categories, func(c tasks.Category) bool {
+			return c.ID == id
+		})
+	})
 }
 
-func (v *imguiView) setBoardCategory(byCategory bool, id string) {
-	if v.filter.ByCategory != byCategory || v.filter.CategoryID != id {
-		v.cancelClick()
-		v.filter.ByCategory, v.filter.CategoryID = byCategory, id
-	}
-}
-
-func (v *imguiView) drawBoardFilters(r imguiBoardRect, category string) {
+func (v *imguiView) drawBoardFilters(r imguiBoardRect) {
 	const labelWidth, gap = 72, 16
 	space := r.w - 2*labelWidth - gap
 	if space <= 0 {
@@ -297,19 +278,17 @@ func (v *imguiView) drawBoardFilters(r imguiBoardRect, category string) {
 	}
 	categoryWidth := min(166, space*166/(166+139))
 	statusWidth := min(139, space-categoryWidth)
+	categoryIDs, statuses := &v.filter.CategoryIDs, &v.filter.Statuses
+	allCategories, allStatuses := tr("board.allCategories"), statusText("")
+	changed := false
+
 	imguiBoardRect{r.x, r.y, labelWidth, r.h}.text(tr("board.category"), ui.TextColor, epFontSize, 0)
 	ui.Place(imguiBoardPoint(r.x+labelWidth, r.y))
-	if ui.Combo("board-category", category, categoryWidth) {
-		if imguiBoardOption("all", tr("board.allCategories"), !v.filter.ByCategory) {
-			v.setBoardCategory(false, "")
-		}
-		if imguiBoardOption("uncategorized", tr("category.uncategorized"), v.filter.ByCategory && v.filter.CategoryID == "") {
-			v.setBoardCategory(true, "")
-		}
+	if ui.Combo("board-category", boardFilterPreview(*categoryIDs, allCategories, v.a.categoryText), categoryWidth) {
+		changed = clearBoardFilter(categoryIDs, allCategories)
+		changed = toggleBoardFilter(categoryIDs, "", "uncategorized", tr("category.uncategorized")) || changed
 		for _, category := range v.a.state.Categories {
-			if imguiBoardOption("category/"+imguiBoardIDs.Replace(category.ID), category.Name, v.filter.ByCategory && v.filter.CategoryID == category.ID) {
-				v.setBoardCategory(true, category.ID)
-			}
+			changed = toggleBoardFilter(categoryIDs, category.ID, "category/"+imguiBoardIDs.Replace(category.ID), category.Name) || changed
 		}
 		ui.EndCombo()
 	}
@@ -317,19 +296,58 @@ func (v *imguiView) drawBoardFilters(r imguiBoardRect, category string) {
 	x := r.x + labelWidth + categoryWidth + gap
 	imguiBoardRect{x, r.y, labelWidth, r.h}.text(tr("board.status"), ui.TextColor, epFontSize, 0)
 	ui.Place(imguiBoardPoint(x+labelWidth, r.y))
-	if ui.Combo("board-status", statusText(v.filter.Status), statusWidth) {
-		choose := func(status tasks.Status) {
-			if imguiBoardOption("status/"+string(status), statusText(status), v.filter.Status == status) && v.filter.Status != status {
-				v.cancelClick()
-				v.filter.Status = status
-			}
-		}
-		choose("")
+	if ui.Combo("board-status", boardFilterPreview(*statuses, allStatuses, statusText), statusWidth) {
+		changed = clearBoardFilter(statuses, allStatuses) || changed
 		for _, status := range tasks.Statuses {
-			choose(status)
+			changed = toggleBoardFilter(statuses, status, "status/"+string(status), statusText(status)) || changed
 		}
 		ui.EndCombo()
 	}
+	if changed {
+		v.boardChanged()
+	}
+}
+
+func boardFilterPreview[T any](selected []T, all string, label func(T) string) string {
+	switch len(selected) {
+	case 0:
+		return all
+	case 1:
+		return label(selected[0])
+	default:
+		return tr("board.filterSelected", len(selected))
+	}
+}
+
+func clearBoardFilter[T any](selected *[]T, label string) bool {
+	all := len(*selected) == 0
+	ui.Disabled(all)
+	changed := boardFilterCheck("all", label, all)
+	ui.EndDisabled()
+	if changed {
+		*selected = nil
+	}
+	return changed
+}
+
+func toggleBoardFilter[T comparable](selected *[]T, value T, id, label string) bool {
+	i := slices.Index(*selected, value)
+	if !boardFilterCheck(id, label, i >= 0) {
+		return false
+	}
+	if i < 0 {
+		*selected = append(*selected, value)
+	} else {
+		*selected = slices.Delete(*selected, i, i+1)
+	}
+	return true
+}
+
+func boardFilterCheck(id, label string, checked bool) bool {
+	ui.PushID(id)
+	changed := ui.Check(label, &checked) // Unlike Option, Check leaves the popup open.
+	ui.PopID()
+	return changed
 }
 
 func imguiBoardOption(id, label string, selected bool) bool {
@@ -646,7 +664,7 @@ func drawCalendarPeriods(grid imguiBoardRect, columns, rows int, draw func(int, 
 // One range query covers the year instead of twelve single-day lookups, and
 // the result is cached per year, filter and data revision.
 func (v *imguiView) yearMonthCounts(year int) [12]int {
-	key := imguiBoardKey{tasks.DayOf(time.Date(year, time.January, 1, 0, 0, 0, 0, time.Local)), v.filter, v.revision}
+	key := imguiBoardKey{tasks.DayOf(time.Date(year, time.January, 1, 0, 0, 0, 0, time.Local)), v.revision}
 	if y := v.board.year; y != nil && y.key == key {
 		return y.counts
 	}
@@ -840,7 +858,7 @@ func (v *imguiView) drawBoardChecklist(r imguiBoardRect) int {
 func (v *imguiView) drawBoardColumns(r imguiBoardRect, columns []imguiBoardColumn) {
 	dragEnabled := len(columns) > 1 && len(v.modals) == 0 && v.alert == nil
 	categoryCount := len(v.a.state.Categories)
-	sortEnabled := dragEnabled && !v.filter.ByCategory && categoryCount > 1
+	sortEnabled := dragEnabled && len(v.filter.CategoryIDs) == 0 && categoryCount > 1
 	dragRef := v.dragTask
 	var source tasks.Occurrence
 	var taskDragging bool

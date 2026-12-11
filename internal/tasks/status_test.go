@@ -49,7 +49,7 @@ func TestReopenedPastOccurrenceStaysInPendingChecklist(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	items := state.Checklist("2026-12-08", tasks.Filter{Status: tasks.Pending})
+	items := state.Checklist("2026-12-08", tasks.Filter{Statuses: []tasks.Status{tasks.Pending}})
 	if len(items) != 2 || items[0].Ref() != reopened || items[1].Day != "2026-12-08" {
 		t.Fatalf("pending checklist should include the reopened date and today, got %+v", items)
 	}

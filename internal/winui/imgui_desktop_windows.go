@@ -545,10 +545,15 @@ func (v *imguiView) confirm(title, body string, confirmed func()) { v.prompt(tit
 func (v *imguiView) warn(body string)                             { v.prompt(tr("app.name"), body, nil) }
 func (v *imguiView) notice(s string)                              { v.footer = s }
 
-func (v *imguiView) refresh(keep tasks.Ref) {
+func (v *imguiView) boardChanged() {
 	v.cancelClick()
-	v.selected = keep
 	v.revision++
+}
+
+func (v *imguiView) refresh(keep tasks.Ref) {
+	v.pruneBoardCategories()
+	v.selected = keep
+	v.boardChanged()
 	invalidatePaint(v.a.h)
 }
 

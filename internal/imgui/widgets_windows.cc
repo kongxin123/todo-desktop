@@ -353,15 +353,32 @@ char* tc_input(const char* id, const char* value, tc_vec size, int flags, int* s
     if (result) std::memcpy(result, draft.c_str(), n);
     return result;
 }
-int tc_color_picker(const char* id, uint32_t* rgb) {
+static int pick_rgb(const char* id, uint32_t* rgb, ImGuiColorEditFlags extra_flags) {
     const auto c = rgba(*rgb);
-    float v[] = {c.x,c.y,c.z};
+    float v[] = {c.x, c.y, c.z};
     ImGui::SetNextItemWidth(200 * scale());
     if (!ImGui::ColorPicker3(id, v, ImGuiColorEditFlags_NoInputs | ImGuiColorEditFlags_NoSidePreview |
-                                    ImGuiColorEditFlags_NoLabel | ImGuiColorEditFlags_PickerHueBar)) return 0;
-    const auto out = ImGui::ColorConvertFloat4ToU32({v[0],v[1],v[2],1});
+                                    ImGuiColorEditFlags_PickerHueBar | extra_flags)) return 0;
+    const auto out = ImGui::ColorConvertFloat4ToU32({v[0], v[1], v[2], 1});
     *rgb = ((out & 255) << 16) | (out & 0xff00) | ((out >> 16) & 255);
     return 1;
+}
+int tc_color_picker(const char* id, uint32_t* rgb) {
+    return pick_rgb(id, rgb, ImGuiColorEditFlags_NoLabel);
+}
+int tc_color_picker_button(const char* label, uint32_t* rgb) {
+    int changed = 0;
+    ImGui::PushID(label);
+    if (ImGui::ColorButton(label, rgba(*rgb), ImGuiColorEditFlags_NoAlpha | ImGuiColorEditFlags_NoDragDrop)) {
+        ImGui::OpenPopup("picker");
+    }
+    if (ImGui::BeginPopup("picker")) {
+        ImGui::TextUnformatted(label, ImGui::FindRenderedTextEnd(label));
+        changed = pick_rgb("##rgb", rgb, ImGuiColorEditFlags_NoOptions);
+        ImGui::EndPopup();
+    }
+    ImGui::PopID();
+    return changed;
 }
 void tc_focus_next(int show_cursor) {
     ImGui::SetKeyboardFocusHere();
@@ -401,6 +418,22 @@ float tc_wheel() { return ImGui::GetIO().MouseWheel; }
 int tc_window_scrolled() {
     const auto& g = *ImGui::GetCurrentContext();
     return g.WheelingWindow != nullptr && g.WheelingWindow->ScrollMax.y > 0 ? 1 : 0;
+}
+float tc_picker_input(int* key_step) {
+    const ImGuiID id = ImGui::GetItemID();
+    *key_step = 0;
+    if (ImGui::IsItemFocused()) {
+        // Keep vertical navigation in this column; Tab and left/right can
+        // still move focus between controls.
+        ImGui::SetKeyOwner(ImGuiKey_UpArrow, id);
+        ImGui::SetKeyOwner(ImGuiKey_DownArrow, id);
+        *key_step = static_cast<int>(ImGui::IsKeyPressed(ImGuiKey_DownArrow, ImGuiInputFlags_Repeat, id))
+                  - static_cast<int>(ImGui::IsKeyPressed(ImGuiKey_UpArrow, ImGuiInputFlags_Repeat, id));
+    }
+    if (!ImGui::IsItemHovered()) return 0;
+    const bool already_scrolled = ImGui::GetKeyOwner(ImGuiKey_MouseWheelY) == ImGuiKeyOwner_NoOwner && tc_window_scrolled();
+    ImGui::SetItemKeyOwner(ImGuiKey_MouseWheelY);
+    return already_scrolled ? 0 : -ImGui::GetIO().MouseWheel;
 }
 int tc_click_area(const char* id, tc_vec min, tc_vec max) {
     const ImRect rect(vec(min), vec(max));

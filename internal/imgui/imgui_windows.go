@@ -363,6 +363,18 @@ func ColorPicker(id string, rgb *uint32) bool {
 	return changed
 }
 
+// ColorPickerButton shows the current RGB color and opens its picker on activation.
+func ColorPickerButton(label string, rgb *uint32) bool {
+	p := C.CString(label)
+	defer releaseString(p)
+	v := C.uint32_t(*rgb)
+	if C.tc_color_picker_button(p, &v) == 0 {
+		return false
+	}
+	*rgb = uint32(v)
+	return true
+}
+
 // Left and Double describe presses; Click is a completed left mouse click.
 // Pressed also includes keyboard activation. Focused means the item holds
 // keyboard focus, which survives mouse clicks; NavVisible says whether the
@@ -392,6 +404,14 @@ func LeftPressCount() int { return int(C.tc_left_press_count()) }
 func Wheel() float32 { return float32(C.tc_wheel()) }
 func WheelOverScrolledWindow() bool {
 	return C.tc_window_scrolled() != 0
+}
+
+// PickerInput reserves the vertical wheel while the last item is hovered and
+// the up/down keys while it is focused. Positive deltas select later options.
+func PickerInput() (wheel float32, keyStep int) {
+	var step C.int
+	wheel = float32(C.tc_picker_input(&step))
+	return wheel, int(step)
 }
 
 // ClickArea reports a completed left click without a drag or keyboard focus.

@@ -28,49 +28,27 @@ func TestLunarPickerMonthListMatchesTheLunarYear(t *testing.T) {
 	}
 }
 
-// The month arrows wrap into the neighbouring lunar year rather than stopping
-// at the year boundary, and the year they land in lists the chosen month.
-func TestLunarPickerStepsAcrossYearBoundaries(t *testing.T) {
-	// The last month of 2025 steps forward to the first month of 2026.
-	months := tasks.LunarMonths(2025)
-	last := months[len(months)-1]
-	if last != 12 {
-		t.Fatalf("2025 ends with month %d", last)
+func TestLunarPickerYearBounds(t *testing.T) {
+	for _, year := range []int{pickerFirstYear, pickerLastLunarYear} {
+		if len(tasks.LunarMonths(year)) < 12 {
+			t.Fatalf("picker year %d has no usable lunar months", year)
+		}
 	}
-	next := tasks.LunarMonths(2026)
-	if len(next) == 0 || next[0] != 1 {
-		t.Fatalf("2026 starts with %v", next)
-	}
-	// The first month of 2026 steps back to the last month of 2025.
-	if months[len(months)-1] != 12 || tasks.LunarMonthDays(2025, 12) < 29 {
-		t.Fatal("the 2025 twelfth month is not usable")
-	}
-	// The supported range is bounded, so the outermost years cannot step out.
-	if tasks.LunarMonths(1899) != nil || tasks.LunarMonths(2101) != nil {
-		t.Fatal("lunar months outside 1900-2100 must not be listed")
+	if tasks.LunarMonths(pickerFirstYear-1) != nil || tasks.LunarMonths(pickerLastLunarYear+1) != nil {
+		t.Fatal("the picker's year range differs from the supported lunar years")
 	}
 }
 
-// A picker opened on a leap month keeps that month selected; a value from the
-// previous lunar year must not silently select another year's month.
 func TestLunarPickerKeepsTheChosenMonth(t *testing.T) {
-	for _, test := range []struct {
-		lunar tasks.LunarDate
-		month int
-	}{
-		{tasks.LunarDate{Year: 2025, Month: -6, Day: 3}, -6},
-		{tasks.LunarDate{Year: 2026, Month: 11, Day: 2}, 11},
-		{tasks.LunarDate{Year: 2026, Month: 1, Day: 1}, 1},
+	for _, tt := range []struct{ year, preferred, want int }{
+		{2025, -6, -6}, // Preserve the existing leap month when reopening.
+		{2025, 6, 6},   // The regular month must not jump to the leap month.
+		{2026, -6, 6},  // With no leap month, keep the month number.
 	} {
-		months := tasks.LunarMonths(test.lunar.Year)
-		found := false
-		for _, month := range months {
-			if month == test.month {
-				found = true
-			}
-		}
-		if !found {
-			t.Fatalf("lunar year %d does not list month %d", test.lunar.Year, test.month)
+		months := tasks.LunarMonths(tt.year)
+		i := pickerMonthIndex(months, tt.preferred)
+		if i < 0 || i >= len(months) || months[i] != tt.want {
+			t.Fatalf("choosing month %d in lunar year %d selected index %d in %v; want month %d", tt.preferred, tt.year, i, months, tt.want)
 		}
 	}
 }

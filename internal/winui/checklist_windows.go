@@ -128,12 +128,10 @@ func (b *categoryBoard) fill(rows []tasks.Occurrence, filter tasks.Filter, keep 
 			invalid(list) // ListView must also clear the space below a shortened list.
 		}
 	}
-	if filter.ByCategory {
-		add(filter.CategoryID, b.a.state.CategoryName(filter.CategoryID))
-	} else {
-		ids, names := checklistColumnIDs(b.a.state)
-		for i := range ids {
-			add(ids[i], names[i])
+	ids, names := checklistColumnIDs(b.a.state)
+	for i, id := range ids {
+		if filter.MatchesCategory(id) {
+			add(id, names[i])
 		}
 	}
 	for _, column := range previous {

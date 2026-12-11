@@ -4,7 +4,6 @@ package winui
 
 import (
 	"errors"
-	"fmt"
 	"strconv"
 	"strings"
 
@@ -218,20 +217,4 @@ func (v *imguiView) drawTaskReminder(d *taskReminderDraft, deadline tasks.Day) {
 		}
 	}
 	ui.Wrap(tr("reminder.settings.help"), ui.TextMuted)
-}
-
-func reminderTimeCombo(id string, count int, selected *int) {
-	preview := "--"
-	if *selected >= 0 {
-		preview = fmt.Sprintf("%02d", *selected)
-	}
-	if ui.Combo(id, preview, 62) {
-		for n := range count {
-			label := fmt.Sprintf("%02d", n)
-			if imguiTaskDialogOption(label, label, *selected == n) {
-				*selected = n
-			}
-		}
-		ui.EndCombo()
-	}
 }

@@ -84,7 +84,7 @@ func TestSeriesListCountsAndStatusFilter(t *testing.T) {
 	if !found {
 		t.Fatal("weekly series missing from list")
 	}
-	if items := state.SeriesList("2026-12-09", tasks.Filter{Status: tasks.Done}); len(items) != 0 {
+	if items := state.SeriesList("2026-12-09", tasks.Filter{Statuses: []tasks.Status{tasks.Done}}); len(items) != 0 {
 		t.Fatalf("done filter should match representative occurrences only, got %+v", items)
 	}
 }

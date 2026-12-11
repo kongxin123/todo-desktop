@@ -1,6 +1,7 @@
 package winui
 
 import (
+	"fmt"
 	"io"
 	"net/http"
 	"path"
@@ -10,6 +11,7 @@ import (
 	"testing/synctest"
 	"time"
 
+	"todo-desktop/internal/i18n"
 	"todo-desktop/internal/tasks"
 )
 
@@ -54,6 +56,40 @@ func TestHolidayManualRefreshWorksWithAutomaticUpdatesOff(t *testing.T) {
 		}
 		if got := tasks.OpenHolidayCalendar(dir, client).Mark("2028-01-01"); got.Holiday != "元旦" || got.Workday != tasks.WorkdayRest {
 			t.Fatalf("manual update with automatic updates off was not cached: %+v", got)
+		}
+	})
+}
+
+func TestHolidayManualRefreshWithMatchingCacheReportsNoUpdate(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		previous := selectedLanguage.Swap(i18n.Default())
+		defer selectedLanguage.Store(previous)
+		client := &http.Client{Transport: holidayRoundTrip(func(r *http.Request) (*http.Response, error) {
+			year := strings.TrimSuffix(path.Base(r.URL.Path), ".json")
+			if year != "2028" && year != "2029" {
+				return &http.Response{StatusCode: http.StatusNotFound, Body: http.NoBody}, nil
+			}
+			body := fmt.Sprintf(`{"year":%[1]s,"days":[{"name":"元旦","date":"%[1]s-01-01","isOffDay":true}]}`, year)
+			return &http.Response{StatusCode: http.StatusOK, Body: io.NopCloser(strings.NewReader(body))}, nil
+		})}
+		a := &app{ctx: t.Context(), state: tasks.DefaultState(), holidays: tasks.OpenHolidayCalendar(t.TempDir(), client)}
+		now := time.Date(2028, time.January, 1, 12, 0, 0, 0, time.Local)
+		years := tasks.HolidayYears{From: 2028, To: 2029}
+		if batch, err := a.holidays.Refresh(t.Context(), years); err != nil || batch.Updated != 2 {
+			t.Fatalf("seed two cached years: got %+v, %v", batch, err)
+		}
+		refresh := func(years tasks.HolidayYears) string {
+			a.startHolidayRefresh(now, years, holidayManual)
+			synctest.Wait()
+			a.tickHolidays(now)
+			return a.holidaySync.message
+		}
+		if got, want := refresh(years), "手动更新完成：已检查 2 个年份，班休数据与本地缓存一致，无需更新。"; got != want {
+			t.Fatalf("unchanged result = %q, want %q", got, want)
+		}
+		years.To = 2030
+		if got := refresh(years); !strings.Contains(got, "1 年无在线数据") || strings.Contains(got, "无需更新") {
+			t.Fatalf("partially unavailable result must report missing data: %q", got)
 		}
 	})
 }

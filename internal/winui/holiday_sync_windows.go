@@ -74,10 +74,14 @@ func (s *holidaySyncLoop) localizeSummary() {
 		return
 	}
 	label := tr("holiday.job." + string(s.lastJob))
+	b := s.lastResult.batch
+	if s.lastResult.err == nil && b.Updated == 0 && b.Unchanged > 0 && b.Missing == 0 && b.Failed == 0 {
+		s.message = tr("holiday.summary.unchanged", label, b.Unchanged)
+		return
+	}
 	if errors.Is(s.lastResult.err, context.Canceled) {
 		label = tr("holiday.summary.stopped", label)
 	}
-	b := s.lastResult.batch
 	s.message = tr("holiday.summary.done", label, b.Updated, b.Unchanged)
 	if b.Missing != 0 {
 		s.message = tr("holiday.summary.missing", s.message, b.Missing)

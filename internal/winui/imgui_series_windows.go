@@ -22,11 +22,11 @@ const (
 )
 
 func (v *imguiView) boardSeries() *imguiBoardSeries {
-	key := imguiBoardKey{v.a.today, v.filter, v.revision}
+	key := imguiBoardKey{v.a.today, v.revision}
 	if s := v.board.series; s != nil && s.key == key {
 		return s
 	}
-	s := &imguiBoardSeries{key: key, items: v.a.state.SeriesList(key.date, key.filter)}
+	s := &imguiBoardSeries{key: key, items: v.a.state.SeriesList(key.date, v.filter)}
 	v.board.series = s
 	return s
 }
