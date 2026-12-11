@@ -29,6 +29,12 @@ type imguiView struct {
 	mode           imguiBoardMode
 	scheduleStart  tasks.Day
 	scheduleReveal tasks.Day // Keep an explicitly chosen date visible in a wide grid.
+	// calendarYear switches the calendar board to a 12-month year overview.
+	// The reference day stays in a.day, so month and year views share it.
+	calendarYear bool
+	// wheelAccum sums fractional wheel deltas so a trackpad notch still
+	// changes exactly one month.
+	wheelAccum float32
 	filter         tasks.Filter
 	selected       tasks.Ref
 	revision       uint64
@@ -159,7 +165,7 @@ func (w *imguiWindow) paint() {
 	settings := w.view.a.state.Settings
 	appearance := ui.Appearance{
 		Dark: settings.DarkMode, Font: imguiFontChoices[imguiFontIndex(settings.FontStyle)].font,
-		Scale: w.view.a.imguiScale(),
+		Scale: w.view.a.imguiScale(), Accent: settings.EffectiveAccent(),
 	}
 	err := w.surface.Render(appearance, func() {
 		ui.Root()

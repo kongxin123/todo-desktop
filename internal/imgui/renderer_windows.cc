@@ -10,7 +10,8 @@
 
 extern IMGUI_IMPL_API LRESULT ImGui_ImplWin32_WndProcHandler(HWND, UINT, WPARAM, LPARAM);
 void tc_style(float scale);
-void tc_theme(bool dark);
+void tc_theme(bool dark, uint32_t accent);
+void tc_theme_release();
 ImVec4 tc_canvas_color();
 
 enum { font_segoe_ui = TC_FONT_COUNT, font_segoe_symbol, font_source_count };
@@ -198,6 +199,7 @@ static void close_surface(tc_surface* s) {
     context_guard guard(s->context);
     close_device(s);
     if (s->platform) ImGui_ImplWin32_Shutdown();
+    tc_theme_release();
     ImGui::DestroyContext(s->context);
     if (guard.previous == s->context) guard.previous = nullptr;
     // The font atlas and its glyph loaders must stop using the views first.
@@ -235,7 +237,7 @@ intptr_t tc_message(tc_surface* s, uint32_t message, uintptr_t w, uintptr_t l) {
     return ImGui_ImplWin32_WndProcHandler(s->window, message, w, l);
 }
 
-static void apply_appearance(tc_surface* s, bool dark, int font, float scale) {
+static void apply_appearance(tc_surface* s, bool dark, int font, float scale, uint32_t accent) {
     if (s->scale != scale) {
         tc_style(scale);
         s->scale = scale;
@@ -244,10 +246,10 @@ static void apply_appearance(tc_surface* s, bool dark, int font, float scale) {
         ImGui::GetIO().FontDefault = surface_font(s, font);
         s->font = font;
     }
-    tc_theme(dark);
+    tc_theme(dark, accent);
 }
 
-int32_t tc_begin_frame(tc_surface* s, int dark, int font, float scale) {
+int32_t tc_begin_frame(tc_surface* s, int dark, int font, float scale, uint32_t accent) {
     if (!IsWindowVisible(s->window) || IsIconic(s->window)) return 0;
     RECT client{};
     if (!GetClientRect(s->window, &client) || client.right <= 0 || client.bottom <= 0) return 0;
@@ -256,7 +258,7 @@ int32_t tc_begin_frame(tc_surface* s, int dark, int font, float scale) {
     if (device_lost(hr)) { close_device(s); hr = open_device(s); }
     if (SUCCEEDED(hr)) hr = fit_device(s, client.right, client.bottom);
     if (FAILED(hr)) return hr;
-    apply_appearance(s, dark != 0, font, scale);
+    apply_appearance(s, dark != 0, font, scale, accent);
     ImGui_ImplDX11_NewFrame();
     ImGui_ImplWin32_NewFrame();
     ImGui::NewFrame();

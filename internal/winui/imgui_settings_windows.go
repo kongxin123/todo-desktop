@@ -86,6 +86,48 @@ func drawFontSettings(next *tasks.Settings, available [len(imguiFontChoices)]boo
 	ui.Wrap(tr("settings.font.scaling_hint"), ui.TextSmall)
 }
 
+// drawAccentSetting lets the user keep the built-in accent or pick a custom
+// one for the buttons, selections and focus outlines. The same accent is
+// derived differently for the light and night themes, so one saved color
+// stays legible in both. The hex field accepts #RRGGBB; an incomplete edit
+// keeps the last valid color rather than clearing it.
+func drawAccentSetting(next *tasks.Settings) {
+	ui.Text(tr("settings.appearance.accent"), ui.TextRegular)
+	useDefault := next.EffectiveAccent() == 0
+	if imguiSettingsCheck("settings.appearance.accent_default", &useDefault, ui.Available().X) {
+		if useDefault {
+			next.Accent = tasks.DefaultAccent
+		} else {
+			next.Accent = epPrimary // the built-in light accent as a starting point
+		}
+	}
+	if !useDefault {
+		picked := next.EffectiveAccent()
+		if ui.ColorPicker("accent-picker", &picked) {
+			// Zero is reserved for "built-in"; store a chosen black as 0x010101.
+			if picked == 0 {
+				picked = 0x010101
+			}
+			next.Accent = int(picked)
+		}
+		hex := colorHex(next.EffectiveAccent())
+		pos := ui.Cursor()
+		ui.Place(ui.Vec{X: pos.X + 2, Y: pos.Y + 2})
+		ui.Box(pos, ui.Vec{X: pos.X + 18, Y: pos.Y + 18}, next.EffectiveAccent(), ui.Border, 4)
+		ui.Place(ui.Vec{X: pos.X + 26, Y: pos.Y})
+		if ui.Input("accent-hex", &hex, ui.Vec{X: 128, Y: epControlHeight}, 0) {
+			if rgb, err := tasks.ParseColorHex(hex); err == nil {
+				if rgb == 0 {
+					rgb = 0x010101
+				}
+				next.Accent = int(rgb)
+			}
+		}
+		ui.Space(epControlHeight + 4)
+	}
+	ui.Wrap(tr("settings.appearance.accent_hint"), ui.TextSmall)
+}
+
 // ui.Check uses its whole label as both ID and painted text. Keep the
 // settings checkbox's hit target independent of the translated label.
 func imguiSettingsCheck(key string, checked *bool, width float32) bool {
@@ -163,6 +205,7 @@ func (v *imguiView) settingsEditor() {
 			v.drawLanguageSettings(&next)
 			ui.Text(tr("settings.appearance.title"), ui.TextTitle)
 			imguiSettingsCheck("settings.appearance.dark_mode", &next.DarkMode, ui.Available().X)
+			drawAccentSetting(&next)
 			drawFontSettings(&next, fontAvailable)
 			ui.Line()
 			ui.Text(tr("settings.calendar.title"), ui.TextTitle)

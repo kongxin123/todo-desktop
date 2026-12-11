@@ -16,6 +16,10 @@ struct tc_palette {
     uint32_t accent_hover, accent_pressed;
     uint32_t danger_fill, danger_hover, danger_pressed;
     uint32_t scrollbar, scrollbar_hover;
+    // The appearance this palette was built for, so a context that already
+    // applied it can skip rebuilding and restyling every frame.
+    uint32_t accent;
+    int dark;
 };
 
 // The light values retain Element Plus 2.11.8 Theme Chalk. Paint entries
@@ -26,7 +30,7 @@ static constexpr tc_palette light{
      0x409eff, 0x337ecc, 0xecf5ff, 0xd9ecff, 0x409eff,
      0x67c23a, 0xf0f9eb, 0xe1f3d8, 0xf56c6c, 0xfef0f0, 0xfde2e2},
     0xffffff, 0xffffff, 0xc6e2ff, 0x79bbff, 0x337ecc,
-    0xf56c6c, 0xf89898, 0xc45656, 0xd3d5d9, 0xb1b3b8
+    0xf56c6c, 0xf89898, 0xc45656, 0xd3d5d9, 0xb1b3b8, 0, 0
 };
 static constexpr tc_palette night{
     {0x191c23, 0xedf0f6, 0xcbd2df, 0xa1acbe, 0x8d97aa,
@@ -34,10 +38,13 @@ static constexpr tc_palette night{
      0x80b2ff, 0xa1c6ff, 0x202d43, 0x3a5278, 0x2b60ae,
      0x91d6a0, 0x22372d, 0x365744, 0xffa4af, 0x3e2a32, 0x613945},
     0x101216, 0x14171d, 0x31496b, 0x2f67b4, 0x204d8e,
-    0xa0374b, 0xb14659, 0x782937, 0x4a5364, 0x667185
+    0xa0374b, 0xb14659, 0x782937, 0x4a5364, 0x667185, 0, 1
 };
 
-static const tc_palette& palette() { return *static_cast<const tc_palette*>(ImGui::GetIO().UserData); }
+static const tc_palette& palette() {
+    const auto* p = static_cast<const tc_palette*>(ImGui::GetIO().UserData);
+    return p ? *p : light;
+}
 static ImU32 color(uint32_t rgb) {
     if (rgb >= TC_PANEL && rgb < TC_PAINT_END) rgb = palette().paint[rgb - TC_PANEL];
     return IM_COL32((rgb >> 16) & 255, (rgb >> 8) & 255, rgb & 255, 255);
@@ -47,12 +54,47 @@ static float scale() { return ImGui::GetStyle().FontScaleDpi; }
 static ImVec2 vec(tc_vec p) { const float s = scale(); return {p.x*s, p.y*s}; }
 static tc_vec logical(ImVec2 p) { const float s = scale(); return {p.x/s, p.y/s}; }
 
-void tc_theme(bool dark) {
-    const auto& p = dark ? night : light;
-    auto& io = ImGui::GetIO();
-    if (io.UserData == &p) return;
-    // Each surface owns a context. The shared palettes are read-only.
-    io.UserData = const_cast<tc_palette*>(&p);
+static uint32_t mix(uint32_t a, uint32_t b, float t) {
+    const auto ch = [&](int shift) { return uint32_t(std::lround(((a >> shift) & 255) * (1 - t) + ((b >> shift) & 255) * t)); };
+    return (ch(16) << 16) | (ch(8) << 8) | ch(0);
+}
+
+static float relative_luminance(uint32_t rgb) {
+    const auto lin = [](float c) { return c <= 0.04045f ? c / 12.92f : std::pow((c + 0.055f) / 1.055f, 2.4f); };
+    return .2126f * lin(((rgb >> 16) & 255) / 255.0f) + .7152f * lin(((rgb >> 8) & 255) / 255.0f) + .0722f * lin((rgb & 255) / 255.0f);
+}
+
+// Derive the five accent roles from a single user color the way Element Plus
+// Theme Chalk does: the accent itself paints lines, checkmarks and focus
+// rings; the text role is a readable accent ink; the soft and edge roles tint
+// toward the surface (white on light, black on night); the fill role is the
+// primary-button face, kept dark enough for its white label. Hover lightens
+// the fill and pressed darkens it. Success and danger keep their semantic
+// colors so they still read as "done" and "overdue" whatever accent the user
+// picked.
+static tc_palette build_accent(const tc_palette& base, uint32_t accent) {
+    const bool dark = base.dark != 0;
+    const uint32_t surface = dark ? 0x000000u : 0xffffffu;
+    tc_palette p = base;
+    // The primary button carries a white label, so its face is darkened until
+    // white text has at least a 4.5:1 contrast (relative luminance <= 0.183).
+    // A mid-tone accent is only nudged; a pale one is darkened further.
+    uint32_t fill = accent;
+    for (float t = 0; t < .8f && relative_luminance(fill) > .183f; t += .05f) {
+        fill = mix(accent, 0x000000, t);
+    }
+    p.paint[TC_ACCENT - TC_PANEL] = accent;
+    p.paint[TC_ACCENT_TEXT - TC_PANEL] = dark ? mix(accent, 0xffffff, .35f) : mix(accent, 0x000000, .2f);
+    p.paint[TC_ACCENT_SOFT - TC_PANEL] = mix(accent, surface, .9f);
+    p.paint[TC_ACCENT_EDGE - TC_PANEL] = mix(accent, surface, .8f);
+    p.paint[TC_ACCENT_FILL - TC_PANEL] = fill;
+    p.accent_hover = mix(fill, 0xffffff, dark ? .15f : .2f);
+    p.accent_pressed = mix(fill, 0x000000, .2f);
+    p.accent = accent;
+    return p;
+}
+
+static void apply_style(const tc_palette& p, bool dark) {
     auto& t = ImGui::GetStyle();
     if (dark) ImGui::StyleColorsDark(&t);
     else ImGui::StyleColorsLight(&t);
@@ -73,13 +115,38 @@ void tc_theme(bool dark) {
     t.Colors[ImGuiCol_ModalWindowDimBg] = ImVec4(0, 0, 0, dark ? .65f : .50f);
 }
 
+// Each context owns its palette copy, so changing the accent in one window
+// cannot leave another window's style showing the previous colors.
+void tc_theme(bool dark, uint32_t accent) {
+    auto& io = ImGui::GetIO();
+    auto* slot = static_cast<tc_palette*>(io.UserData);
+    if (slot && slot->accent == accent && (slot->dark != 0) == dark) return;
+    if (!slot) {
+        slot = new tc_palette;
+        io.UserData = slot;
+    }
+    *slot = accent == 0 ? (dark ? night : light) : build_accent(dark ? night : light, accent);
+    slot->accent = accent;
+    slot->dark = dark ? 1 : 0;
+    apply_style(*slot, dark);
+}
+
+// Release the palette when its ImGui context is destroyed.
+void tc_theme_release() {
+    auto& io = ImGui::GetIO();
+    delete static_cast<tc_palette*>(io.UserData);
+    io.UserData = nullptr;
+}
+
 ImVec4 tc_canvas_color() { return ImGui::GetStyle().Colors[ImGuiCol_WindowBg]; }
 
 void tc_style(float s) {
     auto& t = ImGui::GetStyle();
     // Rebuild from logical dimensions so changing size never compounds scaling.
     t = ImGuiStyle{};
-    ImGui::GetIO().UserData = nullptr; // Reapply the selected palette after the reset.
+    // Keep the palette, but mark it stale: the reset cleared its ImGui colors,
+    // so the next tc_theme call must reapply the style even for the same theme.
+    if (auto* p = static_cast<tc_palette*>(ImGui::GetIO().UserData)) p->accent = ~0u;
     t.FontSizeBase = 14;
     t.FontScaleDpi = s;
     t.WindowPadding = {16, 16};
@@ -422,6 +489,15 @@ unsigned tc_hit(const char* id, tc_vec size) {
 }
 
 int tc_left_press_count() { return ImGui::GetMouseClickedCount(ImGuiMouseButton_Left); }
+
+// The wheel delta of this frame, signed toward positive scrolling (up/right).
+// A window whose content has its own scrollbar consumes the wheel itself; a
+// caller that turns the wheel into a date change must not also scroll it.
+float tc_wheel() { return ImGui::GetIO().MouseWheel; }
+int tc_window_scrolled() {
+    const auto& g = *ImGui::GetCurrentContext();
+    return g.WheelingWindow != nullptr && g.WheelingWindow->ScrollMax.y > 0 ? 1 : 0;
+}
 int tc_click_area(const char* id, tc_vec min, tc_vec max) {
     const ImRect rect(vec(min), vec(max));
     if (rect.GetWidth() <= 0 || rect.GetHeight() <= 0) return 0;

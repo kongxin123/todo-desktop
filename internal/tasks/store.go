@@ -19,8 +19,11 @@ const (
 	DatabaseName  = "tasks.sqlite3"
 	LegacyName    = "data.json"
 	applicationID = 0x54434c44
-	schemaVersion = 17
+	schemaVersion = 18
 )
+
+//go:embed schema_accent.sql
+var schemaAccent string
 
 //go:embed schema_auto_check_updates.sql
 var schemaAutoCheckUpdates string
@@ -232,6 +235,11 @@ func openSnapshot(db *sql.DB, seed *State, initial func() (State, error)) (*Stor
 				return nil, i18n.Wrap("storage.migrate.updateCheck", err)
 			}
 		}
+		if version < 18 {
+			if _, err = tx.Exec(schemaAccent); err != nil {
+				return nil, i18n.Wrap("storage.migrate.accent", err)
+			}
+		}
 		s.state, s.revision, err = readSnapshot(tx)
 		if err != nil {
 			return nil, err
@@ -258,7 +266,7 @@ func openSnapshot(db *sql.DB, seed *State, initial func() (State, error)) (*Stor
 		schema := strings.Join([]string{schemaV1, schemaSubtasks, schemaSchedule, schemaBlankDoubleClick,
 			schemaTheme, schemaReminderClock, schemaReminderDelivery, schemaFontPreferences, schemaDeadline,
 			schemaBlankActions, schemaCalendarMarks, schemaColumnWidths, schemaCalendarHolidaySync, schemaCalendarHolidayYears,
-			schemaChecklistMinColumns, schemaLanguage, schemaAutoCheckUpdates}, "\n")
+			schemaChecklistMinColumns, schemaLanguage, schemaAutoCheckUpdates, schemaAccent}, "\n")
 		if _, err = tx.Exec(schema); err != nil {
 			return nil, err
 		}

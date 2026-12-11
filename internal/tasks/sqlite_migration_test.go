@@ -37,6 +37,9 @@ func seedSQLiteV1(t *testing.T, path string) tasks.State {
 	}
 	want.Settings.RightClick = tasks.EditTask
 	want.Settings.ScheduleDays = 7
+	// The v17 migration gives old rows the explicit "built-in accent" value;
+	// the JSON fixture simply has no accent.
+	want.Settings.Accent = tasks.DefaultAccent
 	return want
 }
 
@@ -62,8 +65,8 @@ func TestSQLiteUpgradesV1AndRetainsExistingTaskData(t *testing.T) {
 	}
 	defer db.Close()
 	var version int
-	if err = db.QueryRow("PRAGMA user_version").Scan(&version); err != nil || version != 17 {
-		t.Fatalf("upgraded database schema version = %d, want 17 (error: %v)", version, err)
+	if err = db.QueryRow("PRAGMA user_version").Scan(&version); err != nil || version != 18 {
+		t.Fatalf("upgraded database schema version = %d, want 18 (error: %v)", version, err)
 	}
 }
 
@@ -334,8 +337,8 @@ func TestSQLiteUpgradesV8AndPersistsDeadlines(t *testing.T) {
 	if err := db.QueryRow(`SELECT count(*) FROM pragma_table_info('tasks') WHERE name IN ('deadline', 'deadline_clock', 'reminder_anchor')`).Scan(&taskColumns); err != nil {
 		t.Fatal(err)
 	}
-	if version != 17 || receiptTables != 1 || taskColumns != 3 {
-		t.Fatalf("v8 upgrade schema version = %d (want 17), receipt tables = %d, deadline columns = %d", version, receiptTables, taskColumns)
+	if version != 18 || receiptTables != 1 || taskColumns != 3 {
+		t.Fatalf("v8 upgrade schema version = %d (want 18), receipt tables = %d, deadline columns = %d", version, receiptTables, taskColumns)
 	}
 }
 
@@ -422,6 +425,53 @@ func TestSQLiteUpgradesV14AndRemembersMinimumColumns(t *testing.T) {
 	}
 	if got := openDB(t, path, "").Snapshot(); !reflect.DeepEqual(got, want) {
 		t.Fatal("reopening did not retain the minimum column count with existing data")
+	}
+}
+
+func TestSQLiteUpgradesV16AndPersistsThemeAccent(t *testing.T) {
+	path := filepath.Join(t.TempDir(), tasks.DatabaseName)
+	want := seedSQLiteV1(t, path)
+	execSQL(t, path, sqliteV2Migration+sqliteV3Migration+sqliteV4Migration+sqliteV5Migration+
+		sqliteV6Migration+sqliteV7Migration+sqliteV8Migration+sqliteV9Migration+sqliteV10Migration+
+		sqliteV11Migration+sqliteV12Migration+sqliteV13Migration+sqliteV14Migration)
+	store := openDB(t, path, "") // Applies v15-v17, including the accent column.
+	got := store.Snapshot()
+	if got.Settings.Accent != tasks.DefaultAccent || got.Settings.EffectiveAccent() != 0 {
+		t.Fatalf("existing databases should keep the built-in accent, got %d", got.Settings.Accent)
+	}
+	// The migration writes the explicit "built-in accent" sentinel; the JSON
+	// fixture has no accent at all.
+	want.Settings.Accent = tasks.DefaultAccent
+	if !reflect.DeepEqual(got, want) {
+		t.Fatal("accent migration changed existing data")
+	}
+	for _, invalid := range []int{tasks.DefaultAccent - 1, 0x1000000} {
+		if err := store.Update(func(s *tasks.State) error { s.Settings.Accent = invalid; return nil }); err == nil {
+			t.Fatalf("accepted an out-of-range accent %d", invalid)
+		}
+	}
+	if !reflect.DeepEqual(store.Snapshot(), want) {
+		t.Fatal("an invalid accent changed saved settings")
+	}
+	// Black is a real accent, not the "keep the default" sentinel.
+	for _, accent := range []int{0, 0x16805a} {
+		want.Settings.Accent = accent
+		if err := store.Update(func(s *tasks.State) error { s.Settings.Accent = accent; return nil }); err != nil {
+			t.Fatal(err)
+		}
+		if got := store.Snapshot().Settings.EffectiveAccent(); got != uint32(accent) {
+			t.Fatalf("accent %d resolved to %d", accent, got)
+		}
+		if err := store.Close(); err != nil {
+			t.Fatal(err)
+		}
+		store = openDB(t, path, "")
+		if got := store.Snapshot(); !reflect.DeepEqual(got, want) {
+			t.Fatalf("reopening did not retain accent %d with existing data", accent)
+		}
+	}
+	if err := store.Close(); err != nil {
+		t.Fatal(err)
 	}
 }
 

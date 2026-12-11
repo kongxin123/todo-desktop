@@ -176,6 +176,9 @@ type Settings struct {
 	Robot                dingtalk.Config `json:"dingtalk"`
 	ScheduleDays         int             `json:"scheduleDays"`
 	DarkMode             bool            `json:"darkMode,omitempty"`
+	// Accent is the custom theme accent as 0xRRGGBB, or -1 for the built-in
+	// accent. Zero is a valid accent (black), so "unset" cannot be zero.
+	Accent               int             `json:"accent,omitempty"`
 	FontSize             int             `json:"fontSize,omitempty"`
 	FontStyle            FontStyle       `json:"fontStyle,omitempty"`
 	Language             string          `json:"language,omitempty"` // Empty keeps the original Simplified Chinese UI.
@@ -187,6 +190,23 @@ type Settings struct {
 	CalendarHolidayYears HolidayYears    `json:"calendarHolidayYears,omitzero"`
 	ChecklistMinColumns  int             `json:"checklistMinColumns,omitempty"`
 	ColumnWidths         map[string]int  `json:"columnWidths,omitempty"` // category ID to logical px
+}
+
+// DefaultAccent is the database value that keeps the built-in theme accent,
+// used by the migration for rows from before the setting existed. Zero also
+// means "built-in": it is the zero value of imported JSON and of a fresh
+// State, so a saved black accent is stored as the "black" preset (0x010101)
+// rather than as zero.
+const DefaultAccent = -1
+
+// EffectiveAccent returns the custom accent as 0xRRGGBB, or 0 to keep the
+// built-in theme accent. Zero and the DefaultAccent sentinel both mean the
+// built-in accent; any other value outside the 24-bit range is invalid.
+func (s Settings) EffectiveAccent() uint32 {
+	if s.Accent <= 0 || s.Accent > 0xffffff {
+		return 0
+	}
+	return uint32(s.Accent)
 }
 
 // EffectiveChecklistMinColumns resolves zero, which means the setting was
@@ -819,6 +839,10 @@ func (s State) validate() error {
 	}
 	if id := s.Settings.Language; id != "" && !i18n.ValidLocale(id) {
 		return i18n.Error("validation.settings.language")
+	}
+	// Zero and DefaultAccent both mean the built-in accent.
+	if s.Settings.Accent < DefaultAccent || s.Settings.Accent > 0xffffff {
+		return i18n.Error("validation.settings.accent")
 	}
 	if err := s.validateCustomColors(); err != nil {
 		return err

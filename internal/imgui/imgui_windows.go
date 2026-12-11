@@ -30,9 +30,10 @@ const (
 func FontAvailable(font Font) bool { return C.tc_font_available(C.int(font)) != 0 }
 
 type Appearance struct {
-	Dark  bool
-	Font  Font
-	Scale float32 // DPI and the user's font size multiplier, applied to text and layout.
+	Dark   bool
+	Font   Font
+	Scale  float32 // DPI and the user's font size multiplier, applied to text and layout.
+	Accent uint32  // 0xRRGGBB custom accent; 0 keeps the built-in theme accent.
 }
 
 type Surface struct{ native *C.tc_surface }
@@ -59,7 +60,7 @@ func (s *Surface) Message(message uint32, w, l uintptr) (uintptr, bool) {
 }
 
 func (s *Surface) Render(appearance Appearance, draw func()) error {
-	status := C.tc_begin_frame(s.native, cbool(appearance.Dark), C.int(appearance.Font), C.float(appearance.Scale))
+	status := C.tc_begin_frame(s.native, cbool(appearance.Dark), C.int(appearance.Font), C.float(appearance.Scale), C.uint32_t(appearance.Accent))
 	if status < 0 {
 		return dxError("开始绘制", status)
 	}
@@ -344,6 +345,14 @@ func Hit(id string, size Vec) HitState {
 
 // LeftPressCount is the click count of a new left press, or zero this frame.
 func LeftPressCount() int { return int(C.tc_left_press_count()) }
+
+// Wheel is this frame's vertical wheel delta, positive when scrolling up.
+// WheelOverScrolledWindow reports that a window under the pointer scrolls with
+// the wheel itself, so the wheel was not free for the caller.
+func Wheel() float32 { return float32(C.tc_wheel()) }
+func WheelOverScrolledWindow() bool {
+	return C.tc_window_scrolled() != 0
+}
 
 // ClickArea reports a completed left click without a drag or keyboard focus.
 // It does not change the window's content size.

@@ -26,7 +26,7 @@ tc_surface* tc_create(uintptr_t window, int32_t* error);
 void tc_destroy(tc_surface*);
 intptr_t tc_message(tc_surface*, uint32_t message, uintptr_t w, uintptr_t l);
 // 1 for a new frame, 0 for a hidden/empty window, negative HRESULT on failure.
-int32_t tc_begin_frame(tc_surface*, int dark, int font, float scale);
+int32_t tc_begin_frame(tc_surface*, int dark, int font, float scale, uint32_t accent);
 int32_t tc_end_frame(tc_surface*);
 
 void tc_root(void);
@@ -68,6 +68,8 @@ int tc_key(int key);
 int tc_input_active(void);
 unsigned tc_hit(const char* id, tc_vec size);
 int tc_left_press_count(void);
+float tc_wheel(void);
+int tc_window_scrolled(void);
 int tc_click_area(const char* id, tc_vec min, tc_vec max);
 enum tc_drag_kind { TC_DRAG_TASK, TC_DRAG_CATEGORY };
 int tc_drag_source(int kind, const char* preview);
