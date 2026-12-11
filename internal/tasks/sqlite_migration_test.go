@@ -65,8 +65,8 @@ func TestSQLiteUpgradesV1AndRetainsExistingTaskData(t *testing.T) {
 	}
 	defer db.Close()
 	var version int
-	if err = db.QueryRow("PRAGMA user_version").Scan(&version); err != nil || version != 18 {
-		t.Fatalf("upgraded database schema version = %d, want 18 (error: %v)", version, err)
+	if err = db.QueryRow("PRAGMA user_version").Scan(&version); err != nil || version != 19 {
+		t.Fatalf("upgraded database schema version = %d, want 19 (error: %v)", version, err)
 	}
 }
 
@@ -337,8 +337,8 @@ func TestSQLiteUpgradesV8AndPersistsDeadlines(t *testing.T) {
 	if err := db.QueryRow(`SELECT count(*) FROM pragma_table_info('tasks') WHERE name IN ('deadline', 'deadline_clock', 'reminder_anchor')`).Scan(&taskColumns); err != nil {
 		t.Fatal(err)
 	}
-	if version != 18 || receiptTables != 1 || taskColumns != 3 {
-		t.Fatalf("v8 upgrade schema version = %d (want 18), receipt tables = %d, deadline columns = %d", version, receiptTables, taskColumns)
+	if version != 19 || receiptTables != 1 || taskColumns != 3 {
+		t.Fatalf("v8 upgrade schema version = %d (want 19), receipt tables = %d, deadline columns = %d", version, receiptTables, taskColumns)
 	}
 }
 
@@ -472,6 +472,36 @@ func TestSQLiteUpgradesV16AndPersistsThemeAccent(t *testing.T) {
 	}
 	if err := store.Close(); err != nil {
 		t.Fatal(err)
+	}
+}
+
+func TestSQLiteUpgradesV18AndRemembersCalendarWheel(t *testing.T) {
+	path := filepath.Join(t.TempDir(), tasks.DatabaseName)
+	want := seedSQLiteV1(t, path)
+	execSQL(t, path, sqliteV2Migration+sqliteV3Migration+sqliteV4Migration+sqliteV5Migration+
+		sqliteV6Migration+sqliteV7Migration+sqliteV8Migration+sqliteV9Migration+sqliteV10Migration+
+		sqliteV11Migration+sqliteV12Migration+sqliteV13Migration+sqliteV14Migration)
+	store := openDB(t, path, "") // Applies v15-v19, including the wheel column.
+	got := store.Snapshot()
+	if !got.Settings.CalendarWheel {
+		t.Fatal("existing databases should keep the calendar wheel enabled")
+	}
+	// The JSON fixture has no calendar switches; the migration stores the
+	// same defaults the rest of the calendar settings use.
+	want.Settings.Accent = tasks.DefaultAccent
+	want.Settings.CalendarWheel = true
+	if !reflect.DeepEqual(got, want) {
+		t.Fatal("wheel migration changed existing data")
+	}
+	want.Settings.CalendarWheel = false
+	if err := store.Update(func(s *tasks.State) error { s.Settings.CalendarWheel = false; return nil }); err != nil {
+		t.Fatal(err)
+	}
+	if err := store.Close(); err != nil {
+		t.Fatal(err)
+	}
+	if got := openDB(t, path, "").Snapshot(); !reflect.DeepEqual(got, want) {
+		t.Fatal("reopening did not retain the disabled calendar wheel with existing data")
 	}
 }
 

@@ -63,23 +63,26 @@ func TestBlankAreaActionsAreValidated(t *testing.T) {
 	}
 }
 
-// Old JSON has no calendar switches; they default to lunar and work/rest on,
-// festivals off, while an explicit false is preserved.
+// Old JSON has no calendar switches; they default to lunar, work/rest and
+// wheel on, festivals off, while an explicit false is preserved.
 func TestSettingsJSONDefaultsCalendarMarks(t *testing.T) {
 	for _, test := range []struct {
-		settings                 string
-		lunar, festival, workday bool
+		settings                        string
+		lunar, festival, workday, wheel bool
 	}{
-		{`{}`, true, false, true},
-		{`{"calendarLunar":false,"calendarFestival":true,"calendarWorkday":false}`, false, true, false},
+		{`{}`, true, false, true, true},
+		{`{"calendarLunar":false,"calendarFestival":true,"calendarWorkday":false}`, false, true, false, true},
+		{`{"calendarWheel":false}`, true, false, true, false},
 	} {
 		var s tasks.Settings
 		if err := json.Unmarshal([]byte(test.settings), &s); err != nil {
 			t.Fatal(err)
 		}
-		if s.CalendarLunar != test.lunar || s.CalendarFestival != test.festival || s.CalendarWorkday != test.workday {
-			t.Fatalf("%s calendar marks = %t/%t/%t, want %t/%t/%t", test.settings,
-				s.CalendarLunar, s.CalendarFestival, s.CalendarWorkday, test.lunar, test.festival, test.workday)
+		if s.CalendarLunar != test.lunar || s.CalendarFestival != test.festival ||
+			s.CalendarWorkday != test.workday || s.CalendarWheel != test.wheel {
+			t.Fatalf("%s calendar marks = %t/%t/%t/%t, want %t/%t/%t/%t", test.settings,
+				s.CalendarLunar, s.CalendarFestival, s.CalendarWorkday, s.CalendarWheel,
+				test.lunar, test.festival, test.workday, test.wheel)
 		}
 	}
 }

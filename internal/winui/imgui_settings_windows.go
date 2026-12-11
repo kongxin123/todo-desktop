@@ -228,6 +228,8 @@ func (v *imguiView) settingsEditor() {
 				imguiSettingsCheck(mark.key, mark.checked, markWidth)
 			}
 			ui.Wrap(tr("settings.calendar.marks_hint"), ui.TextSmall)
+			imguiSettingsCheck("settings.calendar.wheel", &next.CalendarWheel, ui.Available().X)
+			ui.Wrap(tr("settings.calendar.wheel_hint"), ui.TextSmall)
 			v.drawHolidaySettings(&next, &holidayYears)
 			ui.Line()
 			ui.Text(tr("settings.tasks.title"), ui.TextTitle)

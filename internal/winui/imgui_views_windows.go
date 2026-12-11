@@ -379,7 +379,9 @@ func (v *imguiView) drawBoardMonth(r imguiBoardRect) *imguiBoardMonth {
 	if ui.Button(viewLabel+"###calendar-view", viewWidth, ui.Plain) {
 		v.calendarYear = !v.calendarYear
 	}
-	ui.Tip(tr("calendar.viewHint"))
+	if v.a.state.Settings.CalendarWheel {
+		ui.Tip(tr("calendar.viewHint"))
+	}
 	labelWidth := max(0, viewX-gap-r.x-pad)
 	imguiBoardRect{r.x + pad, r.y, labelWidth, headerHeight}.text(monthText(first), ui.Ink, epFontSize, 0)
 	v.calendarWheel(imguiBoardRect{r.x, r.y, r.w, r.h})
@@ -435,9 +437,12 @@ func (v *imguiView) drawMonthGrid(grid imguiBoardRect, m *imguiBoardMonth, month
 // and into year changes while the year view is open. Scrolling down advances,
 // the same direction as scrolling a page, and scrolling up goes back. The
 // card has no scrollbar of its own, so the wheel is free; over a column that
-// scrolls, the column keeps the wheel.
+// scrolls, the column keeps the wheel. The setting can turn this off for
+// users who want the wheel to do nothing over the calendar.
 func (v *imguiView) calendarWheel(card imguiBoardRect) {
-	if v.mode != imguiCalendar || len(v.modals) != 0 || v.alert != nil {
+	if !v.a.state.Settings.CalendarWheel || v.mode != imguiCalendar || len(v.modals) != 0 || v.alert != nil {
+		// Drop any half notch so re-enabling never consumes an old one.
+		v.wheelAccum = 0
 		return
 	}
 	if !card.contains(ui.MousePos()) || ui.WheelOverScrolledWindow() {
@@ -522,7 +527,9 @@ func (v *imguiView) drawBoardYear(r imguiBoardRect) {
 	if ui.Button(tr("calendar.view.month")+"###calendar-view", viewWidth, ui.Plain) {
 		v.calendarYear = false
 	}
-	ui.Tip(tr("calendar.viewHint"))
+	if v.a.state.Settings.CalendarWheel {
+		ui.Tip(tr("calendar.viewHint"))
+	}
 	labelWidth := max(0, viewX-gap-r.x-pad)
 	imguiBoardRect{r.x + pad, r.y, labelWidth, headerHeight}.text(tr("calendar.yearHeading", first.Year()), ui.Ink, epFontSize, 0)
 	v.calendarWheel(r)

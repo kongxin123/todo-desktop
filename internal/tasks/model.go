@@ -186,6 +186,7 @@ type Settings struct {
 	CalendarLunar        bool            `json:"calendarLunar"`
 	CalendarFestival     bool            `json:"calendarFestival"`
 	CalendarWorkday      bool            `json:"calendarWorkday"`
+	CalendarWheel        bool            `json:"calendarWheel"`
 	CalendarHolidaySync  bool            `json:"calendarHolidaySync,omitempty"`
 	CalendarHolidayYears HolidayYears    `json:"calendarHolidayYears,omitzero"`
 	ChecklistMinColumns  int             `json:"checklistMinColumns,omitempty"`
@@ -280,11 +281,13 @@ func (s *Settings) UnmarshalJSON(data []byte) error {
 		s.BlankDoubleClick = BlankNewTask
 	}
 	// Old JSON has no calendar switches; keep the same defaults as the
-	// database migration: lunar dates and work/rest marks on, festivals off.
+	// database migration: lunar dates and work/rest marks on, festivals off,
+	// and the wheel enabled.
 	var calendar struct {
 		Lunar    *bool `json:"calendarLunar"`
 		Festival *bool `json:"calendarFestival"`
 		Workday  *bool `json:"calendarWorkday"`
+		Wheel    *bool `json:"calendarWheel"`
 	}
 	if err := json.Unmarshal(data, &calendar); err != nil {
 		return err
@@ -294,6 +297,9 @@ func (s *Settings) UnmarshalJSON(data []byte) error {
 	}
 	if calendar.Workday == nil {
 		s.CalendarWorkday = true
+	}
+	if calendar.Wheel == nil {
+		s.CalendarWheel = true
 	}
 	return nil
 }
@@ -310,7 +316,7 @@ func DefaultState() State {
 	return State{Version: 1, Settings: Settings{
 		SingleClick: ViewTask, RightClick: EditTask, DoubleClick: FinishTask,
 		BlankClick: BlankNewTask, BlankDoubleClick: BlankNewTask, ScheduleDays: DefaultScheduleDays,
-		CalendarLunar: true, CalendarWorkday: true,
+		CalendarLunar: true, CalendarWorkday: true, CalendarWheel: true,
 	}}
 }
 

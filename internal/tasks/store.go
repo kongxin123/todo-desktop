@@ -19,8 +19,11 @@ const (
 	DatabaseName  = "tasks.sqlite3"
 	LegacyName    = "data.json"
 	applicationID = 0x54434c44
-	schemaVersion = 18
+	schemaVersion = 19
 )
+
+//go:embed schema_calendar_wheel.sql
+var schemaCalendarWheel string
 
 //go:embed schema_accent.sql
 var schemaAccent string
@@ -240,6 +243,11 @@ func openSnapshot(db *sql.DB, seed *State, initial func() (State, error)) (*Stor
 				return nil, i18n.Wrap("storage.migrate.accent", err)
 			}
 		}
+		if version < 19 {
+			if _, err = tx.Exec(schemaCalendarWheel); err != nil {
+				return nil, i18n.Wrap("storage.migrate.calendarWheel", err)
+			}
+		}
 		s.state, s.revision, err = readSnapshot(tx)
 		if err != nil {
 			return nil, err
@@ -266,7 +274,7 @@ func openSnapshot(db *sql.DB, seed *State, initial func() (State, error)) (*Stor
 		schema := strings.Join([]string{schemaV1, schemaSubtasks, schemaSchedule, schemaBlankDoubleClick,
 			schemaTheme, schemaReminderClock, schemaReminderDelivery, schemaFontPreferences, schemaDeadline,
 			schemaBlankActions, schemaCalendarMarks, schemaColumnWidths, schemaCalendarHolidaySync, schemaCalendarHolidayYears,
-			schemaChecklistMinColumns, schemaLanguage, schemaAutoCheckUpdates, schemaAccent}, "\n")
+			schemaChecklistMinColumns, schemaLanguage, schemaAutoCheckUpdates, schemaAccent, schemaCalendarWheel}, "\n")
 		if _, err = tx.Exec(schema); err != nil {
 			return nil, err
 		}
@@ -297,7 +305,7 @@ func importJSON(paths ...string) (State, error) {
 		// Older JSON may not include the right-click or schedule display settings.
 		state := State{Settings: Settings{RightClick: EditTask, BlankClick: BlankNewTask,
 			BlankDoubleClick: BlankNewTask, ScheduleDays: DefaultScheduleDays,
-			CalendarLunar: true, CalendarWorkday: true}}
+			CalendarLunar: true, CalendarWorkday: true, CalendarWheel: true}}
 		// The same defaults apply when the JSON has no settings object at all,
 		// which skips Settings.UnmarshalJSON.
 		if json.Unmarshal(data, &state) != nil {
