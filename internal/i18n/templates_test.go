@@ -14,7 +14,7 @@ func TestExportTemplatesWritesBuiltInPacks(t *testing.T) {
 	if err := i18n.ExportTemplates(dir); err != nil {
 		t.Fatal(err)
 	}
-	for _, name := range []string{"en.json", "zh-cn.json"} {
+	for _, name := range []string{"en.json", "zh-cn.json", "zh-tw.json"} {
 		want, err := os.ReadFile(filepath.Join("packs", name))
 		if err != nil {
 			t.Fatal(err)
@@ -50,7 +50,9 @@ func TestExportTemplatesPreservesEditsAndFillsMissingFiles(t *testing.T) {
 	if !bytes.Equal(got, edited) {
 		t.Error("export overwrote an existing template")
 	}
-	if _, err := os.Stat(filepath.Join(templates, "zh-cn.json")); err != nil {
-		t.Errorf("missing template was not restored: %v", err)
+	for _, name := range []string{"zh-cn.json", "zh-tw.json"} {
+		if _, err := os.Stat(filepath.Join(templates, name)); err != nil {
+			t.Errorf("missing template was not restored: %v", err)
+		}
 	}
 }

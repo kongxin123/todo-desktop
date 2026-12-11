@@ -30,6 +30,9 @@ var embeddedEnglish []byte
 //go:embed packs/zh-cn.json
 var embeddedChinese []byte
 
+//go:embed packs/zh-tw.json
+var embeddedTaiwanese []byte
+
 var localeCode = regexp.MustCompile(`^[A-Za-z]{2,8}(-[A-Za-z0-9]{1,8})*$`)
 
 // ValidLocale reports whether id is a supported language-tag spelling. An
@@ -49,18 +52,27 @@ func (c *Catalog) Name() string { return c.name }
 
 func Default() *Catalog { return chinese }
 
-var english, chinese = builtins()
+var english, chinese, taiwanese = builtins()
 
-func builtins() (*Catalog, *Catalog) {
+func builtins() (*Catalog, *Catalog, *Catalog) {
 	en, err := decodePack(embeddedEnglish, nil)
 	if err != nil || en.id != "en" {
 		panic(fmt.Sprintf("invalid embedded English language pack: %v", err))
 	}
 	zh, err := decodePack(embeddedChinese, en)
 	if err != nil || zh.id != DefaultLocale || len(zh.messages) != len(en.messages) {
-		panic(fmt.Sprintf("invalid or incomplete embedded Chinese language pack: %v", err))
+		panic(fmt.Sprintf("invalid or incomplete embedded Simplified Chinese language pack: %v", err))
 	}
-	return en, zh
+	tw, err := decodePack(embeddedTaiwanese, en)
+	if err != nil || tw.id != "zh-tw" || len(tw.messages) != len(en.messages) {
+		panic(fmt.Sprintf("invalid or incomplete embedded Traditional Chinese language pack: %v", err))
+	}
+	for key, m := range zh.messages {
+		if tw.messages[key].slots != m.slots {
+			panic(fmt.Sprintf("Traditional Chinese pack has mismatched placeholders for %q", key))
+		}
+	}
+	return en, zh, tw
 }
 
 // Set lists the built-in and successfully loaded external translations.
@@ -90,8 +102,8 @@ func (s Set) Resolve(id string) *Catalog {
 // Load reads only regular JSON files in dir. A bad file does not affect other
 // packs or startup. Packs cannot replace the built-ins or an earlier valid pack.
 func Load(dir string) (Set, []error) {
-	set := Set{choices: []*Catalog{chinese, english}, byID: map[string]*Catalog{
-		chinese.id: chinese, english.id: english,
+	set := Set{choices: []*Catalog{chinese, english, taiwanese}, byID: map[string]*Catalog{
+		chinese.id: chinese, english.id: english, taiwanese.id: taiwanese,
 	}}
 	entries, err := os.ReadDir(dir)
 	if err != nil {

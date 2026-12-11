@@ -19,6 +19,7 @@ func ExportTemplates(languageDir string) error {
 	}{
 		{"en.json", embeddedEnglish},
 		{"zh-cn.json", embeddedChinese},
+		{"zh-tw.json", embeddedTaiwanese},
 	} {
 		if err := writeTemplate(filepath.Join(dir, pack.name), pack.data); err != nil {
 			return err
