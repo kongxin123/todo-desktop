@@ -64,8 +64,8 @@ func TestSQLiteUpgradesV1AndRetainsExistingTaskData(t *testing.T) {
 	}
 	defer db.Close()
 	var version int
-	if err = db.QueryRow("PRAGMA user_version").Scan(&version); err != nil || version != 20 {
-		t.Fatalf("upgraded database schema version = %d, want 20 (error: %v)", version, err)
+	if err = db.QueryRow("PRAGMA user_version").Scan(&version); err != nil || version != 21 {
+		t.Fatalf("upgraded database schema version = %d, want 21 (error: %v)", version, err)
 	}
 }
 
@@ -336,8 +336,8 @@ func TestSQLiteUpgradesV8AndPersistsDeadlines(t *testing.T) {
 	if err := db.QueryRow(`SELECT count(*) FROM pragma_table_info('tasks') WHERE name IN ('deadline', 'deadline_clock', 'reminder_anchor')`).Scan(&taskColumns); err != nil {
 		t.Fatal(err)
 	}
-	if version != 20 || receiptTables != 1 || taskColumns != 3 {
-		t.Fatalf("v8 upgrade schema version = %d (want 20), receipt tables = %d, deadline columns = %d", version, receiptTables, taskColumns)
+	if version != 21 || receiptTables != 1 || taskColumns != 3 {
+		t.Fatalf("v8 upgrade schema version = %d (want 21), receipt tables = %d, deadline columns = %d", version, receiptTables, taskColumns)
 	}
 }
 
@@ -572,5 +572,43 @@ func TestSQLiteRollsBackSchemaUpgradeOnInvalidV1Data(t *testing.T) {
 	}
 	if version != 1 || added != 0 || settingsColumns != 0 || taskColumns != 0 {
 		t.Fatalf("failed upgrade left schema at version %d with %d new tables, %d settings columns and %d task columns", version, added, settingsColumns, taskColumns)
+	}
+}
+
+//go:embed schema_custom_themes.sql
+var sqliteV20Migration string
+
+func TestSQLiteUpgradesV20AndPersistsLunarDateFlags(t *testing.T) {
+	path := filepath.Join(t.TempDir(), tasks.DatabaseName)
+	want := seedSQLiteV18(t, path)
+	execSQL(t, path, sqliteV19Migration+sqliteV20Migration+`
+		INSERT INTO custom_themes (id, position, name, background, panel, text_color, accent) VALUES
+			('night', 1, 'Night', 0x101216, 0x191c23, 0xedf0f6, 0xfada5e),
+			('day', 0, 'Day', 0xf1f4f8, 0xffffff, 0x202632, 0x16805a);
+		UPDATE settings SET calendar_wheel = 0, theme_id = 'night';
+		UPDATE tasks SET deadline = '2026-12-23' WHERE id = 'single';
+	`)
+	want.Settings.CalendarWheel, want.Settings.ThemeID = false, "night"
+	want.Settings.CustomThemes = []tasks.Theme{
+		{ID: "day", Name: "Day", Colors: theme.Colors{Background: 0xf1f4f8, Panel: 0xffffff, Text: 0x202632, Accent: 0x16805a}},
+		{ID: "night", Name: "Night", Colors: theme.Colors{Background: 0x101216, Panel: 0x191c23, Text: 0xedf0f6, Accent: 0xfada5e}},
+	}
+	want.Tasks[1].Deadline = "2026-12-23"
+	store := openDB(t, path, "")
+	if got := store.Snapshot(); !reflect.DeepEqual(got, want) {
+		t.Fatal("lunar migration did not preserve settings, themes and tasks with their original dates")
+	}
+	if err := store.Update(func(s *tasks.State) error {
+		s.Tasks[0].LunarStart, s.Tasks[1].LunarDeadline = true, true
+		return nil
+	}); err != nil {
+		t.Fatal(err)
+	}
+	want.Tasks[0].LunarStart, want.Tasks[1].LunarDeadline = true, true
+	if err := store.Close(); err != nil {
+		t.Fatal(err)
+	}
+	if got := openDB(t, path, "").Snapshot(); !reflect.DeepEqual(got, want) {
+		t.Fatal("reopening did not preserve the lunar choices alongside the existing data")
 	}
 }

@@ -172,6 +172,9 @@ func (v *imguiView) taskEditor(original tasks.Task) {
 	start, until := string(original.Start), string(original.Repeat.Until)
 	deadline, deadlineClock := string(original.Deadline), original.DeadlineClock
 	bounded := original.Repeat.Until != ""
+	// The end date has no stored calendar flag of its own; it follows the
+	// start date, which is the date the range is anchored to.
+	untilLunar := original.LunarStart
 	every := strconv.Itoa(max(1, original.Repeat.Every))
 	reminder := newTaskReminderDraft(original)
 	reminder.syncDeadline(original)
@@ -284,9 +287,13 @@ func (v *imguiView) taskEditor(original tasks.Task) {
 		next.Clock = strings.TrimSpace(next.Clock)
 		next.Deadline = tasks.Day(strings.TrimSpace(deadline))
 		next.DeadlineClock = strings.TrimSpace(deadlineClock)
+		// A cleared field has no calendar to remember.
+		next.LunarStart = next.LunarStart && next.Start != ""
+		next.LunarDeadline = next.LunarDeadline && next.Deadline != ""
 		next.Repeat = tasks.Repeat{Unit: repeatOptions[repeat].unit}
 		if next.Repeats() {
 			next.Deadline, next.DeadlineClock = "", ""
+			next.LunarDeadline = false
 		}
 		if next.Repeats() {
 			interval, err := strconv.Atoi(strings.TrimSpace(every))
@@ -373,7 +380,7 @@ func (v *imguiView) taskEditor(original tasks.Task) {
 
 			ui.Text(tr("task.field.startDate"), ui.TextRegular)
 			ui.SameLine()
-			v.imguiDateField("start", &start, 136, "task-start-picker", tr("datePicker.title.start"), v.a.today, true)
+			v.imguiDateField("start", &start, 136, "task-start-picker", tr("datePicker.title.start"), v.a.today, &draft.LunarStart, true)
 			if width >= 600 {
 				ui.SameLine()
 			}
@@ -389,6 +396,9 @@ func (v *imguiView) taskEditor(original tasks.Task) {
 				dateHelpKey = "task.editor.repeatingDateHelp"
 			}
 			ui.Wrap(tr(dateHelpKey, imguiTaskDateFormat, imguiTaskTimeFormat), ui.TextMuted)
+			if lunar := lunarValueText(start); draft.LunarStart && lunar != "" {
+				ui.Wrap(tr("task.editor.lunarDateHint", lunar), ui.TextMuted)
+			}
 			ui.Space(4)
 
 			// A deadline only makes sense for a one-off task. The fields stay
@@ -405,7 +415,7 @@ func (v *imguiView) taskEditor(original tasks.Task) {
 			ui.Tip(tr("task.editor.setDeadlineToday"))
 			ui.SameLine()
 			if ui.Button(tr("datePicker.choose")+"###task-deadline-picker", 96, ui.Plain) {
-				v.chooseDate(tr("datePicker.title.deadline"), deadline, v.a.today, func(day tasks.Day) { deadline = string(day) })
+				v.chooseDate(tr("datePicker.title.deadline"), deadline, v.a.today, &draft.LunarDeadline, func(day tasks.Day) { deadline = string(day) })
 			}
 			ui.Text(tr("task.field.deadlineTime"), ui.TextRegular)
 			ui.SameLine()
@@ -417,6 +427,9 @@ func (v *imguiView) taskEditor(original tasks.Task) {
 				deadlineHelpKey = "task.editor.repeatingDeadlineHelp"
 			}
 			ui.Wrap(tr(deadlineHelpKey), ui.TextMuted)
+			if lunar := lunarValueText(deadline); draft.LunarDeadline && lunar != "" {
+				ui.Wrap(tr("task.editor.lunarDateHint", lunar), ui.TextMuted)
+			}
 			reminder.syncDeadline(tasks.Task{Deadline: tasks.Day(strings.TrimSpace(deadline)), DeadlineClock: strings.TrimSpace(deadlineClock)})
 			if repeating && reminder.enabled && reminder.mode == reminderModeDeadline {
 				ui.Wrap(tr("task.editor.repeatingDeadlineReminderWarning"), ui.TextDanger)
@@ -455,7 +468,7 @@ func (v *imguiView) taskEditor(original tasks.Task) {
 						imguiTaskDialogCheck("repeat-weekday/"+strconv.Itoa(i), tr("task.repeat.weekday", shortWeekday(i)), &weekdays[i], weekdayWidth)
 					}
 				}
-				v.drawRepeatValidity(width, start, &until, &bounded)
+				v.drawRepeatValidity(width, start, &until, &bounded, &untilLunar)
 			}
 			ui.Space(4)
 			ui.Text(tr("subtask.count", len(draft.Subtasks)), ui.TextRegular)
@@ -474,7 +487,7 @@ func (v *imguiView) taskEditor(original tasks.Task) {
 	})
 }
 
-func (v *imguiView) drawRepeatValidity(width float32, start string, until *string, bounded *bool) {
+func (v *imguiView) drawRepeatValidity(width float32, start string, until *string, bounded, lunar *bool) {
 	unlimited, custom := tr("task.repeat.unlimited"), tr("task.repeat.dateRange")
 	ui.Text(tr("task.repeat.validity"), ui.TextRegular)
 	ui.SameLine()
@@ -504,8 +517,11 @@ func (v *imguiView) drawRepeatValidity(width float32, start string, until *strin
 	if !ok {
 		initial = v.a.today
 	}
-	v.imguiDateField("until", until, 136, "task-end-picker", tr("datePicker.title.end"), initial, true)
+	v.imguiDateField("until", until, 136, "task-end-picker", tr("datePicker.title.end"), initial, lunar, true)
 	ui.Wrap(tr("task.repeat.dateRangeHelp"), ui.TextMuted)
+	if text := lunarValueText(*until); *lunar && text != "" {
+		ui.Wrap(tr("task.editor.lunarDateHint", text), ui.TextMuted)
+	}
 }
 
 func (v *imguiView) taskViewer(row tasks.Occurrence) {

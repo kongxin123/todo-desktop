@@ -101,14 +101,20 @@ type Category struct {
 const DefaultCategoryName = "未分类"
 
 type Task struct {
-	ID            string          `json:"id"`
-	Title         string          `json:"title"`
-	Notes         string          `json:"notes,omitempty"`
-	CategoryID    string          `json:"categoryId,omitempty"`
-	Start         Day             `json:"start,omitempty"`
-	Clock         string          `json:"time,omitempty"`
-	Deadline      Day             `json:"deadline,omitempty"`
-	DeadlineClock string          `json:"deadlineTime,omitempty"`
+	ID            string `json:"id"`
+	Title         string `json:"title"`
+	Notes         string `json:"notes,omitempty"`
+	CategoryID    string `json:"categoryId,omitempty"`
+	Start         Day    `json:"start,omitempty"`
+	Clock         string `json:"time,omitempty"`
+	Deadline      Day    `json:"deadline,omitempty"`
+	DeadlineClock string `json:"deadlineTime,omitempty"`
+	// LunarStart and LunarDeadline record that the user entered the date on
+	// the lunar calendar. The stored Start and Deadline are always Gregorian,
+	// so scheduling, reminders and sorting are unchanged; the flags only keep
+	// the form showing the lunar spelling the user typed.
+	LunarStart    bool            `json:"lunarStart,omitempty"`
+	LunarDeadline bool            `json:"lunarDeadline,omitempty"`
 	ColorID       string          `json:"color"`
 	Repeat        Repeat          `json:"repeat"`
 	Reminder      ReminderOptions `json:"reminder"`
