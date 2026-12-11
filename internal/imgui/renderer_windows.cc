@@ -48,9 +48,11 @@ template<typename T> static void release(T*& object) {
 
 static void close_device(tc_surface* s) {
     if (s->renderer) { ImGui_ImplDX11_Shutdown(); s->renderer = false; }
-    if (s->gpu) s->gpu->OMSetRenderTargets(0, nullptr, nullptr);
+    if (s->gpu) s->gpu->ClearState();
     release(s->target);
     release(s->chain);
+    // Finish deferred destruction before a later frame creates a new swap chain.
+    if (s->gpu) s->gpu->Flush();
     release(s->gpu);
     release(s->device);
     s->width = s->height = 0;
@@ -208,7 +210,7 @@ static void close_surface(tc_surface* s) {
     delete s;
 }
 
-tc_surface* tc_create(uintptr_t window, int32_t* error) {
+tc_surface* tc_create(uintptr_t window, int eager_renderer, int32_t* error) {
     auto* s = new tc_surface;
     s->window = reinterpret_cast<HWND>(window);
     auto* previous = ImGui::GetCurrentContext();
@@ -224,13 +226,19 @@ tc_surface* tc_create(uintptr_t window, int32_t* error) {
     io.MouseDoubleClickMaxDist = float(GetSystemMetrics(SM_CXDOUBLECLK)) * 0.5f;
 
     s->platform = ImGui_ImplWin32_Init(s->window);
-    *error = s->platform ? open_device(s) : E_FAIL;
+    *error = E_FAIL;
+    if (s->platform) *error = eager_renderer ? open_device(s) : S_OK;
     ImGui::SetCurrentContext(previous);
     if (*error < 0) { close_surface(s); return nullptr; }
     return s;
 }
 
 void tc_destroy(tc_surface* s) { if (s) close_surface(s); }
+
+void tc_release_renderer(tc_surface* s) {
+    context_guard guard(s->context);
+    close_device(s);
+}
 
 intptr_t tc_message(tc_surface* s, uint32_t message, uintptr_t w, uintptr_t l) {
     context_guard guard(s->context);
@@ -254,9 +262,13 @@ int32_t tc_begin_frame(tc_surface* s, int dark, int font, float scale, uint32_t 
     RECT client{};
     if (!GetClientRect(s->window, &client) || client.right <= 0 || client.bottom <= 0) return 0;
     context_guard guard(s->context);
-    HRESULT hr = s->renderer ? fit_device(s, client.right, client.bottom) : open_device(s);
-    if (device_lost(hr)) { close_device(s); hr = open_device(s); }
+    HRESULT hr = s->renderer ? S_OK : open_device(s);
     if (SUCCEEDED(hr)) hr = fit_device(s, client.right, client.bottom);
+    if (device_lost(hr)) {
+        close_device(s);
+        hr = open_device(s);
+        if (SUCCEEDED(hr)) hr = fit_device(s, client.right, client.bottom);
+    }
     if (FAILED(hr)) return hr;
     apply_appearance(s, dark != 0, font, scale, accent);
     ImGui_ImplDX11_NewFrame();

@@ -75,9 +75,10 @@ type app struct {
 	startup                                        autoStart
 	imgui                                          *imguiView
 
-	languageDir    string
-	languages      i18n.Set
-	languageIssues []error
+	languageDir         string
+	languages           i18n.Set
+	languageIssues      []error
+	languageTemplateErr error
 }
 
 type LaunchOptions struct {

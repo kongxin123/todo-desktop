@@ -36,6 +36,9 @@ func (v *imguiView) drawLanguageSettings(next *tasks.Settings) {
 		a.reloadLanguages()
 	}
 	ui.Wrap(tr("settings.language.hint"), ui.TextSmall)
+	if a.languageTemplateErr != nil {
+		ui.Wrap(tr("settings.language.templateError", a.languageTemplateErr), ui.TextDanger)
+	}
 	if n := len(a.languageIssues); n != 0 {
 		ui.Wrap(tr("settings.language.invalid", n), ui.TextDanger)
 		for _, issue := range a.languageIssues[:min(n, 5)] {

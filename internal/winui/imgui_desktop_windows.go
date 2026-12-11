@@ -11,6 +11,7 @@ import (
 
 const (
 	frameTimer        = 2 // independent of the 1s reminder timer
+	trayRendererIdle  = 30 * time.Second
 	wmShowWindow      = 0x0018
 	wmEnterSizeMove   = 0x0231
 	wmExitSizeMove    = 0x0232
@@ -24,6 +25,7 @@ type imguiView struct {
 	main           imguiWindow
 	alert          *imguiWindow
 	alertAt        time.Time
+	trayReleaseAt  time.Time
 	frameErr       error
 	board          imguiBoard
 	mode           imguiBoardMode
@@ -110,8 +112,10 @@ func (w *imguiWindow) init(v *imguiView, h hwnd, main bool, draw func()) error {
 		w.chrome.edgeX, w.chrome.edgeY = int32(x+padding), int32(y+padding)
 		w.chrome.captionTargets = 3
 	}
+	// The main window may start hidden. Reminders still check that their
+	// renderer is available before taking over the screen.
 	var err error
-	if w.surface, err = ui.New(uintptr(h)); err != nil {
+	if w.surface, err = ui.New(uintptr(h), !main); err != nil {
 		return err
 	}
 	if main {
@@ -270,6 +274,12 @@ func (v *imguiView) message(m uint32, w, l uintptr) (uintptr, bool) {
 		switch w {
 		case clockTimer:
 			now := time.Now()
+			if !v.trayReleaseAt.IsZero() && !now.Before(v.trayReleaseAt) {
+				v.trayReleaseAt = time.Time{}
+				if !visible(a.h) {
+					v.main.surface.ReleaseRenderer()
+				}
+			}
 			a.tickUpdates(now)
 			a.tick(now)
 			return 0, true
@@ -288,13 +298,20 @@ func (v *imguiView) message(m uint32, w, l uintptr) (uintptr, bool) {
 			v.cancelClick()
 		}
 		v.blankDouble = ""
+	case wmShowWindow:
+		if w != 0 {
+			v.trayReleaseAt = time.Time{}
+		}
 	case wmClose:
 		if !a.canClose() {
 			return 0, true
 		}
 		if a.addTray() {
 			v.cancelClick()
-			show(a.h, false)
+			if visible(a.h) {
+				show(a.h, false)
+				v.trayReleaseAt = time.Now().Add(trayRendererIdle)
+			}
 			return 0, true
 		}
 		return 0, false // OS destroys the window when the tray isn't usable.

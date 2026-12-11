@@ -26,6 +26,7 @@ func trError(err error) string          { return language().Describe(err) }
 
 func (a *app) readLanguages(dataDir string) {
 	a.languageDir = filepath.Join(dataDir, i18n.DirectoryName)
+	a.languageTemplateErr = i18n.ExportTemplates(a.languageDir)
 	a.reloadLanguages()
 	selectedLanguage.Store(a.languages.Resolve(a.state.Settings.Language))
 }

@@ -38,9 +38,9 @@ type Appearance struct {
 
 type Surface struct{ native *C.tc_surface }
 
-func New(window uintptr) (*Surface, error) {
+func New(window uintptr, eagerRenderer bool) (*Surface, error) {
 	var status C.int32_t
-	p := C.tc_create(C.uintptr_t(window), &status)
+	p := C.tc_create(C.uintptr_t(window), cbool(eagerRenderer), &status)
 	if p == nil {
 		return nil, dxError("初始化", status)
 	}
@@ -51,6 +51,14 @@ func (s *Surface) Close() {
 	if s != nil && s.native != nil {
 		C.tc_destroy(s.native)
 		s.native = nil
+	}
+}
+
+// ReleaseRenderer frees Direct3D resources without discarding ImGui state.
+// The next visible frame recreates the renderer.
+func (s *Surface) ReleaseRenderer() {
+	if s != nil && s.native != nil {
+		C.tc_release_renderer(s.native)
 	}
 }
 

@@ -22,8 +22,9 @@ enum tc_font_style {
     TC_FONT_SYSTEM, TC_FONT_YAHEI, TC_FONT_YAHEI_BOLD, TC_FONT_DENGXIAN, TC_FONT_SIMSUN, TC_FONT_COUNT
 };
 int tc_font_available(int font);
-tc_surface* tc_create(uintptr_t window, int32_t* error);
+tc_surface* tc_create(uintptr_t window, int eager_renderer, int32_t* error);
 void tc_destroy(tc_surface*);
+void tc_release_renderer(tc_surface*);
 intptr_t tc_message(tc_surface*, uint32_t message, uintptr_t w, uintptr_t l);
 // 1 for a new frame, 0 for a hidden/empty window, negative HRESULT on failure.
 int32_t tc_begin_frame(tc_surface*, int dark, int font, float scale, uint32_t accent);
