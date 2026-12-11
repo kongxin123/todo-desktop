@@ -364,7 +364,9 @@ func (v *imguiView) drawBoardCalendar(r imguiBoardRect) int {
 	card := imguiBoardRect{r.x, r.y, r.w - sideWidth - gap, r.h}
 	side := imguiBoardRect{r.x + r.w - sideWidth, r.y, sideWidth, r.h}
 	if card.w > 24 && card.h >= headerHeight {
-		v.calendarWheel(card)
+		if step := v.boardWheelStep(card); step != 0 {
+			v.setBoardDay(v.calendarView.adjacentPage(v.a.day, step))
+		}
 		card.box(ui.Panel, ui.Divider, epRadius)
 		header := imguiBoardRect{card.x, card.y, card.w, headerHeight}
 		header.inset(1, 0).bottomRule(ui.Divider)
@@ -548,34 +550,23 @@ func (v *imguiView) drawMonthGrid(grid imguiBoardRect, m *imguiBoardMonth, month
 	}
 }
 
-// calendarWheel turns the wheel over the calendar card into page changes
-// at the current granularity. Scrolling down advances, and scrolling up
-// goes back. Scrollable panels keep their own wheel input.
-func (v *imguiView) calendarWheel(card imguiBoardRect) {
-	if !v.a.state.Settings.CalendarWheel || v.mode != imguiCalendar || len(v.modals) != 0 || v.alert != nil {
-		// Drop any half notch so re-enabling never consumes an old one.
+// boardWheelStep pages forward on a downward scroll and backward on an
+// upward scroll. A partial trackpad notch must reach one unit to turn a page.
+func (v *imguiView) boardWheelStep(area imguiBoardRect) int {
+	if !v.a.state.Settings.CalendarWheel || len(v.modals) != 0 || v.alert != nil || !area.contains(ui.MousePos()) {
 		v.wheelAccum = 0
-		return
+		return 0
 	}
-	if !card.contains(ui.MousePos()) || ui.WheelOverScrolledWindow() {
-		return
+	v.wheelAccum += ui.PageWheel()
+	if v.wheelAccum <= -1 {
+		v.wheelAccum = 0
+		return 1
 	}
-	// ImGui reports positive deltas when scrolling up. Accumulate trackpad
-	// fractions so one physical notch changes exactly one page.
-	delta := ui.Wheel()
-	if delta == 0 {
-		return
+	if v.wheelAccum >= 1 {
+		v.wheelAccum = 0
+		return -1
 	}
-	v.wheelAccum += delta
-	if v.wheelAccum > -1 && v.wheelAccum < 1 {
-		return
-	}
-	step := -1 // scrolling up goes back in time
-	if v.wheelAccum < 0 {
-		step = 1 // scrolling down advances
-	}
-	v.wheelAccum = 0
-	v.setBoardDay(v.calendarView.adjacentPage(v.a.day, step))
+	return 0
 }
 
 // shiftDay moves day by whole months or years, keeping the day number when

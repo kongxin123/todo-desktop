@@ -88,9 +88,19 @@ func (v *imguiView) setSchedulePage(first tasks.Day) {
 	if first == "" {
 		return
 	}
+	v.wheelAccum = 0
 	v.selected = tasks.Ref{}
 	v.scheduleStart, v.scheduleReveal = first, first
 	v.setBoardDay(first)
+}
+
+func (v *imguiView) adjacentSchedulePage(direction int) tasks.Day {
+	first := v.scheduleStart.Add(direction * v.a.state.Settings.ScheduleDays)
+	const earliest tasks.Day = "1900-01-01"
+	if first == "" && direction < 0 && v.scheduleStart > earliest {
+		return earliest
+	}
+	return first
 }
 
 func (v *imguiView) drawBoardSchedule(r imguiBoardRect) int {
@@ -104,14 +114,13 @@ func (v *imguiView) drawBoardSchedule(r imguiBoardRect) int {
 	if !v.scheduleIncludes(v.a.day) {
 		v.setSchedulePage(v.scheduleStart)
 	}
+	if step := v.boardWheelStep(grid); step != 0 {
+		v.setSchedulePage(v.adjacentSchedulePage(step))
+	}
 	v.drawScheduleControls(imguiBoardRect{r.x, r.y, r.w, epControlHeight})
 	y = grid.y + (grid.h-epControlHeight)/2
 	days := v.a.state.Settings.ScheduleDays
-	previous, next := v.scheduleStart.Add(-days), v.scheduleStart.Add(days)
-	const earliest tasks.Day = "1900-01-01"
-	if previous == "" && v.scheduleStart > earliest {
-		previous = earliest
-	}
+	previous, next := v.adjacentSchedulePage(-1), v.adjacentSchedulePage(1)
 	for _, button := range [...]struct {
 		x, direction float32
 		label, tip   string

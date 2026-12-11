@@ -438,13 +438,9 @@ func Hit(id string, size Vec) HitState {
 // LeftPressCount is the click count of a new left press, or zero this frame.
 func LeftPressCount() int { return int(C.tc_left_press_count()) }
 
-// Wheel is this frame's vertical wheel delta, positive when scrolling up.
-// WheelOverScrolledWindow reports that a window under the pointer scrolls with
-// the wheel itself, so the wheel was not free for the caller.
-func Wheel() float32 { return float32(C.tc_wheel()) }
-func WheelOverScrolledWindow() bool {
-	return C.tc_window_scrolled() != 0
-}
+// PageWheel is this frame's unused vertical wheel delta over this window and
+// its children, positive when scrolling up.
+func PageWheel() float32 { return float32(C.tc_page_wheel()) }
 
 // PickerInput reserves the vertical wheel while the last item is hovered and
 // the up/down keys while it is focused. Positive deltas select later options.

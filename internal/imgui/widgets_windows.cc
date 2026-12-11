@@ -481,13 +481,20 @@ unsigned tc_hit(const char* id, tc_vec size) {
 
 int tc_left_press_count() { return ImGui::GetMouseClickedCount(ImGuiMouseButton_Left); }
 
-// The wheel delta of this frame, signed toward positive scrolling (up/right).
-// A window whose content has its own scrollbar consumes the wheel itself; a
-// caller that turns the wheel into a date change must not also scroll it.
-float tc_wheel() { return ImGui::GetIO().MouseWheel; }
-int tc_window_scrolled() {
+// Normal scrolling runs before drawing. Only expose unused vertical wheel
+// input over this window; a scrollable task column keeps it even at its edge.
+float tc_page_wheel() {
     const auto& g = *ImGui::GetCurrentContext();
-    return g.WheelingWindow != nullptr && g.WheelingWindow->ScrollMax.y > 0 ? 1 : 0;
+    const auto& io = g.IO;
+    if (io.MouseWheel == 0 || io.KeyCtrl || io.MouseWheelRequestAxisSwap || io.MouseWheelH != 0 ||
+        g.WheelingWindowScrolledFrame == g.FrameCount || g.OpenPopupStack.Size != 0 ||
+        !ImGui::TestKeyOwner(ImGuiKey_MouseWheelY, ImGuiKeyOwner_NoOwner) ||
+        !ImGui::IsWindowHovered(ImGuiHoveredFlags_ChildWindows)) return 0;
+    return io.MouseWheel;
+}
+static bool tc_window_scrolled() {
+    const auto& g = *ImGui::GetCurrentContext();
+    return g.WheelingWindow != nullptr && g.WheelingWindow->ScrollMax.y > 0;
 }
 float tc_picker_input(int* key_step) {
     const ImGuiID id = ImGui::GetItemID();
