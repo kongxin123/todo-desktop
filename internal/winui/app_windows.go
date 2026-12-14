@@ -84,6 +84,11 @@ type app struct {
 	themeDir    string
 	presets     []theme.Preset
 	themeIssues []error
+
+	// The Windows app mode a following install last observed. Nil means it
+	// has not been read yet; manual theme selection leaves it unused.
+	systemDark    *bool
+	systemThemeAt time.Time
 }
 
 type LaunchOptions struct {

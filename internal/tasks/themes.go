@@ -39,7 +39,14 @@ func (s Settings) SelectedPreset(presets []theme.Preset) theme.Preset {
 	return theme.ClassicPreset(s.DarkMode)
 }
 
+// EffectiveTheme resolves the manual selection. Following the Windows app
+// mode goes through EffectiveThemeFor, which takes the mode as an argument.
 func (s Settings) EffectiveTheme(presets []theme.Preset) theme.Scheme {
+	if s.EffectiveThemeMode() == ThemeModeSystem {
+		// Callers without a Windows mode keep the classic light/dark choice
+		// rather than an arbitrary one of the two saved themes.
+		return s.EffectiveThemeFor(presets, s.DarkMode)
+	}
 	if t, ok := s.SelectedTheme(); ok {
 		return theme.Custom(t.Colors)
 	}
@@ -48,6 +55,7 @@ func (s Settings) EffectiveTheme(presets []theme.Preset) theme.Scheme {
 
 func (s *Settings) UseBuiltInTheme(dark bool) {
 	s.ThemeID, s.ThemePreset, s.DarkMode = "", "", dark
+	s.ThemeMode = ThemeModeManual
 }
 
 func (s *Settings) UsePreset(presets []theme.Preset, id string) {
@@ -103,6 +111,14 @@ func (s *Settings) DeleteTheme(id string) error {
 	if id == s.ThemeID {
 		s.UseBuiltInTheme(theme.Custom(s.CustomThemes[i].Colors).Dark)
 	}
+	// A removed theme cannot stay selected for a system mode; that mode
+	// returns to its built-in classic.
+	if s.SystemLight.ID == id {
+		s.SystemLight = ThemeChoice{}
+	}
+	if s.SystemDark.ID == id {
+		s.SystemDark = ThemeChoice{}
+	}
 	s.CustomThemes = slices.Delete(slices.Clone(s.CustomThemes), i, i+1)
 	return nil
 }
@@ -127,6 +143,9 @@ func (s Settings) validateTheme(t Theme) error {
 }
 
 func (s Settings) validateThemes() error {
+	if err := s.validateThemeModes(); err != nil {
+		return err
+	}
 	ids := make(map[string]bool, len(s.CustomThemes))
 	for _, t := range s.CustomThemes {
 		id := t.ID

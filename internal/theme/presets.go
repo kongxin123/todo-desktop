@@ -33,6 +33,11 @@ const DirectoryName = "themes"
 
 var presetID = regexp.MustCompile(`^[a-z][a-z0-9-]{0,31}$`)
 
+// ValidPresetID reports whether id has the same spelling a theme file name
+// must have. Settings may save a preset that is no longer installed; the app
+// then falls back to the built-in classic.
+func ValidPresetID(id string) bool { return presetID.MatchString(id) }
+
 func ClassicPreset(dark bool) Preset {
 	if dark {
 		return Preset{ID: "dark", Scheme: BuiltIn(true)}

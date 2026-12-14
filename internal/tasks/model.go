@@ -184,6 +184,9 @@ type Settings struct {
 	DarkMode             bool            `json:"darkMode,omitempty"` // Classic fallback when no preset is selected.
 	ThemePreset          string          `json:"themePreset,omitempty"`
 	ThemeID              string          `json:"themeId,omitempty"`
+	ThemeMode            ThemeMode       `json:"themeMode,omitempty"`
+	SystemLight          ThemeChoice     `json:"systemLight,omitzero"` // Theme used while Windows is in light mode.
+	SystemDark           ThemeChoice     `json:"systemDark,omitzero"`  // Theme used while Windows is in dark mode.
 	CustomThemes         []Theme         `json:"customThemes,omitempty"`
 	FontSize             int             `json:"fontSize,omitempty"`
 	FontStyle            FontStyle       `json:"fontStyle,omitempty"`

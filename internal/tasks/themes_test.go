@@ -185,3 +185,95 @@ func TestThemeEditsRejectInvalidNamesColorsAndSelections(t *testing.T) {
 		t.Fatal("a rejected edit changed saved settings")
 	}
 }
+
+func TestSystemThemeModeUsesTheThemeForEachWindowsMode(t *testing.T) {
+	presets := theme.BuiltInPresets()
+	cfg := tasks.DefaultState().Settings
+	// Before any choice, following Windows uses the built-in classic of each mode.
+	cfg.UseThemeMode(tasks.ThemeModeSystem)
+	if got := cfg.EffectiveThemeFor(presets, false); got != theme.BuiltIn(false) {
+		t.Fatal("system light mode did not start from the built-in light theme")
+	}
+	if got := cfg.EffectiveThemeFor(presets, true); got != theme.BuiltIn(true) {
+		t.Fatal("system dark mode did not start from the built-in dark theme")
+	}
+
+	// A preset pair: sage while Windows is light, midnight while it is dark.
+	cfg.SetSystemTheme(false, tasks.ThemeChoice{Preset: "sage"})
+	cfg.SetSystemTheme(true, tasks.ThemeChoice{Preset: "midnight"})
+	if got := cfg.EffectiveThemeFor(presets, false); got != findPreset(t, presets, "sage").Scheme {
+		t.Fatal("system light mode did not resolve the sage preset")
+	}
+	if got := cfg.EffectiveThemeFor(presets, true); got != findPreset(t, presets, "midnight").Scheme {
+		t.Fatal("system dark mode did not resolve the midnight preset")
+	}
+
+	// The manual selection stays untouched, so switching back restores it.
+	cfg.UseBuiltInTheme(true)
+	if cfg.EffectiveThemeMode() != tasks.ThemeModeManual {
+		t.Fatal("choosing a manual theme did not leave the follow-system mode")
+	}
+	cfg.UseThemeMode(tasks.ThemeModeSystem)
+	if cfg.SystemLight.Preset != "sage" || cfg.SystemDark.Preset != "midnight" {
+		t.Fatalf("system choices were lost: %+v", cfg)
+	}
+}
+
+func TestSystemThemeModeFallsBackWhenTheSavedThemeIsGone(t *testing.T) {
+	presets := theme.BuiltInPresets()
+	cfg := tasks.DefaultState().Settings
+	entry := tasks.Theme{Name: "Paper", Colors: theme.BuiltIn(false).Colors()}
+	id, err := cfg.PutTheme(entry)
+	if err != nil {
+		t.Fatal(err)
+	}
+	cfg.UseThemeMode(tasks.ThemeModeSystem)
+	cfg.SetSystemTheme(true, tasks.ThemeChoice{ID: id})
+	if got := cfg.EffectiveThemeFor(presets, true); got.Colors() != entry.Colors {
+		t.Fatal("system dark mode did not use the saved custom theme")
+	}
+	if err := cfg.DeleteTheme(id); err != nil {
+		t.Fatal(err)
+	}
+	if cfg.SystemDark != (tasks.ThemeChoice{}) {
+		t.Fatal("deleting a theme left it selected for a system mode")
+	}
+	if got := cfg.EffectiveThemeFor(presets, true); got != theme.BuiltIn(true) {
+		t.Fatal("system dark mode did not fall back to the built-in dark theme")
+	}
+	// A preset that is not installed also falls back instead of failing to save.
+	cfg.SetSystemTheme(false, tasks.ThemeChoice{Preset: "removed-preset"})
+	if got := cfg.EffectiveThemeFor(presets, false); got != theme.BuiltIn(false) {
+		t.Fatal("a removed preset did not fall back to the built-in light theme")
+	}
+}
+
+func TestSystemThemeModeSurvivesRestart(t *testing.T) {
+	path := filepath.Join(t.TempDir(), tasks.DatabaseName)
+	store := openDB(t, path, "")
+	cfg := store.Snapshot().Settings
+	cfg.UseThemeMode(tasks.ThemeModeSystem)
+	cfg.SetSystemTheme(false, tasks.ThemeChoice{Preset: "lavender"})
+	cfg.SetSystemTheme(true, tasks.ThemeChoice{Preset: "graphite"})
+	if err := store.Update(func(s *tasks.State) error { s.Settings = cfg; return nil }); err != nil {
+		t.Fatal(err)
+	}
+	if err := store.Close(); err != nil {
+		t.Fatal(err)
+	}
+	got := openDB(t, path, "").Snapshot().Settings
+	if got.EffectiveThemeMode() != tasks.ThemeModeSystem || got.SystemLight.Preset != "lavender" || got.SystemDark.Preset != "graphite" {
+		t.Fatalf("system theme settings were not restored: %+v", got)
+	}
+}
+
+func findPreset(t *testing.T, presets []theme.Preset, id string) theme.Preset {
+	t.Helper()
+	for _, p := range presets {
+		if p.ID == id {
+			return p
+		}
+	}
+	t.Fatalf("preset %q is missing", id)
+	return theme.Preset{}
+}

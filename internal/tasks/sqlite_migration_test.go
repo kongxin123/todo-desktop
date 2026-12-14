@@ -64,8 +64,8 @@ func TestSQLiteUpgradesV1AndRetainsExistingTaskData(t *testing.T) {
 	}
 	defer db.Close()
 	var version int
-	if err = db.QueryRow("PRAGMA user_version").Scan(&version); err != nil || version != 23 {
-		t.Fatalf("upgraded database schema version = %d, want 23 (error: %v)", version, err)
+	if err = db.QueryRow("PRAGMA user_version").Scan(&version); err != nil || version != 24 {
+		t.Fatalf("upgraded database schema version = %d, want 24 (error: %v)", version, err)
 	}
 }
 
@@ -336,8 +336,8 @@ func TestSQLiteUpgradesV8AndPersistsDeadlines(t *testing.T) {
 	if err := db.QueryRow(`SELECT count(*) FROM pragma_table_info('tasks') WHERE name IN ('deadline', 'deadline_clock', 'reminder_anchor')`).Scan(&taskColumns); err != nil {
 		t.Fatal(err)
 	}
-	if version != 23 || receiptTables != 1 || taskColumns != 3 {
-		t.Fatalf("v8 upgrade schema version = %d (want 23), receipt tables = %d, deadline columns = %d", version, receiptTables, taskColumns)
+	if version != 24 || receiptTables != 1 || taskColumns != 3 {
+		t.Fatalf("v8 upgrade schema version = %d (want 24), receipt tables = %d, deadline columns = %d", version, receiptTables, taskColumns)
 	}
 }
 
@@ -610,5 +610,46 @@ func TestSQLiteUpgradesV20AndPersistsLunarDateFlags(t *testing.T) {
 	}
 	if got := openDB(t, path, "").Snapshot(); !reflect.DeepEqual(got, want) {
 		t.Fatal("reopening did not preserve the lunar choices alongside the existing data")
+	}
+}
+
+func TestSQLiteUpgradesV23AndDefaultsToTheManualTheme(t *testing.T) {
+	path := filepath.Join(t.TempDir(), tasks.DatabaseName)
+	want := seedSQLiteV1(t, path)
+	execSQL(t, path, sqliteV2Migration+sqliteV3Migration+sqliteV4Migration+sqliteV5Migration+
+		sqliteV6Migration+sqliteV7Migration+sqliteV8Migration+sqliteV9Migration+sqliteV10Migration+
+		sqliteV11Migration+sqliteV12Migration+sqliteV13Migration+sqliteV14Migration+sqliteV15Migration+sqliteV16Migration+
+		sqliteV17Migration+sqliteV18Migration+sqliteV19Migration+sqliteV20Migration+`
+		UPDATE settings SET dark_mode = 1;
+	`)
+	want.Settings.DarkMode = true
+	store := openDB(t, path, "")
+	got := store.Snapshot()
+	if got.Settings.EffectiveThemeMode() != tasks.ThemeModeManual {
+		t.Fatal("an existing database did not keep choosing its theme manually")
+	}
+	if got.Settings.SystemLight != (tasks.ThemeChoice{}) || got.Settings.SystemDark != (tasks.ThemeChoice{}) {
+		t.Fatalf("the new system theme choices were not empty: %+v", got.Settings)
+	}
+	if !reflect.DeepEqual(got, want) {
+		t.Fatal("the theme mode migration changed existing data")
+	}
+	// Following Windows saves through the same upgrade and survives reopening.
+	if err := store.Update(func(s *tasks.State) error {
+		s.Settings.UseThemeMode(tasks.ThemeModeSystem)
+		s.Settings.SetSystemTheme(false, tasks.ThemeChoice{Preset: "sage"})
+		s.Settings.SetSystemTheme(true, tasks.ThemeChoice{Preset: "graphite"})
+		return nil
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if err := store.Close(); err != nil {
+		t.Fatal(err)
+	}
+	want.Settings.UseThemeMode(tasks.ThemeModeSystem)
+	want.Settings.SetSystemTheme(false, tasks.ThemeChoice{Preset: "sage"})
+	want.Settings.SetSystemTheme(true, tasks.ThemeChoice{Preset: "graphite"})
+	if got := openDB(t, path, "").Snapshot(); !reflect.DeepEqual(got, want) {
+		t.Fatal("reopening did not retain the system theme choices")
 	}
 }

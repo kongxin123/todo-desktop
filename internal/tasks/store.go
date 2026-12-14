@@ -19,8 +19,11 @@ const (
 	DatabaseName  = "tasks.sqlite3"
 	LegacyName    = "data.json"
 	applicationID = 0x54434c44
-	schemaVersion = 23
+	schemaVersion = 24
 )
+
+//go:embed schema_theme_mode.sql
+var schemaThemeMode string
 
 //go:embed schema_theme_presets.sql
 var schemaThemePresets string
@@ -280,6 +283,11 @@ func openSnapshot(db *sql.DB, seed *State, initial func() (State, error)) (*Stor
 				return nil, i18n.Wrap("storage.migrate.themes", err)
 			}
 		}
+		if version < 24 {
+			if _, err = tx.Exec(schemaThemeMode); err != nil {
+				return nil, i18n.Wrap("storage.migrate.themeMode", err)
+			}
+		}
 		s.state, s.revision, err = readSnapshot(tx)
 		if err != nil {
 			return nil, err
@@ -307,7 +315,7 @@ func openSnapshot(db *sql.DB, seed *State, initial func() (State, error)) (*Stor
 			schemaTheme, schemaReminderClock, schemaReminderDelivery, schemaFontPreferences, schemaDeadline,
 			schemaBlankActions, schemaCalendarMarks, schemaColumnWidths, schemaCalendarHolidaySync, schemaCalendarHolidayYears,
 			schemaChecklistMinColumns, schemaLanguage, schemaAutoCheckUpdates, schemaAccent, schemaCalendarWheel,
-			schemaCustomThemes, schemaLunarDates, schemaThemeColors, schemaThemePresets}, "\n")
+			schemaCustomThemes, schemaLunarDates, schemaThemeColors, schemaThemePresets, schemaThemeMode}, "\n")
 		if _, err = tx.Exec(schema); err != nil {
 			return nil, err
 		}

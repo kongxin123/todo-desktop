@@ -193,7 +193,7 @@ func (v *imguiView) settingsEditor() {
 				ui.Line()
 				drawFontSettings(&next, fontAvailable)
 				ui.Line()
-				drawThemePreview(next.EffectiveTheme(a.presets).Palette(), &themePreview)
+				drawThemePreview(next.EffectiveThemeFor(a.presets, a.darkMode()).Palette(), &themePreview)
 			case settingsCalendar:
 				v.drawCalendarSettings(&next, &holidayYears)
 			case settingsTasks:
@@ -402,6 +402,10 @@ func (v *imguiView) saveSettings(next tasks.Settings) {
 	}
 	if previous.Robot != next.Robot {
 		a.robotChanged()
+	}
+	if previous.ThemeMode != next.ThemeMode || previous.SystemLight != next.SystemLight ||
+		previous.SystemDark != next.SystemDark {
+		a.resetSystemThemeCache()
 	}
 	if previous.CalendarHolidaySync != next.CalendarHolidaySync || previous.CalendarHolidayYears != next.CalendarHolidayYears {
 		a.tickHolidays(time.Now())

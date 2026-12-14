@@ -164,7 +164,8 @@ func (w *imguiWindow) paint() {
 	w.painting = true
 	settings := w.view.a.state.Settings
 	appearance := ui.Appearance{
-		Theme: settings.EffectiveTheme(w.view.a.presets), Font: imguiFontChoices[imguiFontIndex(settings.FontStyle)].font,
+		Theme: settings.EffectiveThemeFor(w.view.a.presets, w.view.a.darkMode()),
+		Font:  imguiFontChoices[imguiFontIndex(settings.FontStyle)].font,
 		Scale: w.view.a.imguiScale(),
 	}
 	err := w.surface.Render(appearance, func() {
@@ -281,6 +282,7 @@ func (v *imguiView) message(m uint32, w, l uintptr) (uintptr, bool) {
 				}
 			}
 			a.tickUpdates(now)
+			a.tickSystemTheme(now)
 			a.tick(now)
 			return 0, true
 		case v.clickID:
