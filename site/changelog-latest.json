@@ -1,6 +1,32 @@
 {
-  "version": "v0.15.1",
+  "version": "v0.15.2",
   "entries": [
+    {
+      "version": "v0.15.2",
+      "date": "2026-12-14",
+      "sections": [
+        {
+          "kind": "added",
+          "title": "新增",
+          "items": []
+        },
+        {
+          "kind": "improved",
+          "title": "改进",
+          "items": [
+            "官网静态资源引用的版本号查询参数在每次发布时正确更新，避免新版上线后浏览器继续使用旧缓存。"
+          ]
+        },
+        {
+          "kind": "fixed",
+          "title": "修复",
+          "items": [
+            "修复更新日志页在部分浏览器上因缓存了旧脚本导致首次打开不显示版本列表的问题。"
+          ]
+        }
+      ],
+      "download": "https://github.com/kongxin123/todo-desktop/releases/download/v0.15.2/TaskCalendar-ImGui-v0.15.2-windows-x64.zip"
+    },
     {
       "version": "v0.15.1",
       "date": "2026-12-14",
@@ -18,7 +44,7 @@
           "title": "改进",
           "items": [
             "更新日志的每个版本都带「下载此版本」按钮，直接指向该版本的 Windows x64 ZIP。",
-            "官网静态资源引用加上版本号查询参数，新版本上线后浏览器不会再用旧的 CSS/JS 缓存。",
+            "官网静态资源引用采用版本号查询参数。",
             "官网说明补充语言规则：首次访问按浏览器默认语言在简体中文、繁體中文、英文中自动选择，用户手动选择后会被记住，不被刷新覆盖。"
           ]
         },
@@ -60,35 +86,6 @@
         }
       ],
       "download": "https://github.com/kongxin123/todo-desktop/releases/download/v0.15.0/TaskCalendar-ImGui-v0.15.0-windows-x64.zip"
-    },
-    {
-      "version": "v0.14.2",
-      "date": "2026-12-14",
-      "sections": [
-        {
-          "kind": "added",
-          "title": "新增",
-          "items": [
-            "官网顶栏新增「跟随系统 / 浅色 / 深色」三档外观切换，替换原来的单个月亮/太阳按钮。默认跟随系统，系统切换明暗时页面实时更新；手动选择浅色或深色后会记住，刷新和下次访问都保持。按钮带图标与提示文字，支持左右方向键、Home、End 操作，简体、繁体、英文三种界面同步生效。"
-          ]
-        },
-        {
-          "kind": "improved",
-          "title": "改进",
-          "items": [
-            "官网的界面截图、外观预览和浏览器主题色跟随新的外观模式：选择「跟随系统」时按系统偏好显示对应明暗截图，手动选择后固定为所选配色。极窄屏幕下顶栏收紧语言与外观按钮，避免横向溢出。",
-            "官网说明文档同步更新外观模式的行为与存储方式，便于后续维护。"
-          ]
-        },
-        {
-          "kind": "fixed",
-          "title": "修复",
-          "items": [
-            "修复官网外观按钮只有「亮/暗」两态、无法回到跟随系统的问题；此前手动切换后只能按页面记住的选择显示，系统偏好变化不再生效。"
-          ]
-        }
-      ],
-      "download": "https://github.com/kongxin123/todo-desktop/releases/download/v0.14.2/TaskCalendar-ImGui-v0.14.2-windows-x64.zip"
     }
   ]
 }

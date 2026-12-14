@@ -88,7 +88,8 @@ updated, links = re.subn(r'href="' + re.escape(download_prefix) + r'[^"]+"', f'h
 # Cache-bust local CSS/JS so a release's changed assets are always fetched.
 asset_version = version.lstrip('v').replace('.', '')
 def bust(asset_html):
-    return re.sub(r'(assets/(?:css/style\.css|js/(?:site|i18n)\.js))"',
+    # Replace the extension and any previous ?v= query string.
+    return re.sub(r'(assets/(?:css/style\.css|js/(?:site|i18n)\.js))(\?v=[0-9]+)?"',
                   lambda m: m.group(1) + '?v=' + asset_version + '"', asset_html)
 updated = bust(updated)
 changelog_html = (root / 'site/changelog.html').read_text(encoding='utf-8')
