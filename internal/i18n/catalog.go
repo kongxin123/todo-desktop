@@ -100,11 +100,15 @@ func (s Set) Resolve(id string) *Catalog {
 }
 
 // Load reads only regular JSON files in dir. A bad file does not affect other
-// packs or startup. Packs cannot replace the built-ins or an earlier valid pack.
+// packs or startup. A file whose locale matches a built-in replaces that
+// built-in for this run, so editing data/languages/zh-cn.json takes effect
+// without a rebuild. Other packs cannot replace an earlier valid pack.
 func Load(dir string) (Set, []error) {
 	set := Set{choices: []*Catalog{chinese, english, taiwanese}, byID: map[string]*Catalog{
 		chinese.id: chinese, english.id: english, taiwanese.id: taiwanese,
 	}}
+	external := make(map[string]*Catalog)
+	var order []string
 	entries, err := os.ReadDir(dir)
 	if err != nil {
 		if os.IsNotExist(err) {
@@ -119,15 +123,32 @@ func Load(dir string) (Set, []error) {
 			continue
 		}
 		pack, err := loadFile(filepath.Join(dir, name))
-		if err == nil {
-			if set.byID[pack.id] == nil {
-				set.byID[pack.id] = pack
-				set.choices = append(set.choices, pack)
-				continue
-			}
-			err = fmt.Errorf("duplicate locale %q", pack.id)
+		if err != nil {
+			problems = append(problems, fmt.Errorf("%s: %w", name, err))
+			continue
 		}
-		problems = append(problems, fmt.Errorf("%s: %w", name, err))
+		if _, seen := external[pack.id]; seen {
+			problems = append(problems, fmt.Errorf("%s: duplicate locale %q", name, pack.id))
+			continue
+		}
+		external[pack.id] = pack
+		order = append(order, pack.id)
+	}
+	for _, id := range order {
+		pack := external[id]
+		if set.byID[id] != nil {
+			// Keep the built-in's position in the language picker so the list
+			// does not reorder when a file is edited.
+			for i, choice := range set.choices {
+				if choice.id == id {
+					set.choices[i] = pack
+					break
+				}
+			}
+		} else {
+			set.choices = append(set.choices, pack)
+		}
+		set.byID[id] = pack
 	}
 	return set, problems
 }

@@ -58,23 +58,24 @@ func TestSavedThemesSurviveRestartAndSwitchingBuiltIns(t *testing.T) {
 	if got, ok := cfg.SelectedTheme(); !ok || got != linen {
 		t.Fatalf("selected theme after restart = %+v, want %+v", got, linen)
 	}
-	if p := cfg.EffectiveTheme().Palette(); p.AccentFill != 0 || p.OnAccent != 0xffffff {
+	if p := cfg.EffectiveTheme(theme.BuiltInPresets()).Palette(); p.AccentFill != 0 || p.OnAccent != 0xffffff {
 		t.Fatalf("literal black accent and contrasting label = #%06X, #%06X", p.AccentFill, p.OnAccent)
 	}
 
+	presets := theme.BuiltInPresets()
 	for _, tt := range []struct {
 		id    string
 		panel uint32
 		dark  bool
 	}{{"lavender", 0xfcfbff, false}, {"midnight", 0x22334a, true}} {
-		cfg.UseBuiltInPreset(tt.id)
+		cfg.UsePreset(presets, tt.id)
 		save(cfg)
 		reopen()
 		cfg = assertLibrary(linen, navy)
-		if _, custom := cfg.SelectedTheme(); custom || cfg.SelectedPreset().ID != tt.id {
+		if _, custom := cfg.SelectedTheme(); custom || cfg.SelectedPreset(presets).ID != tt.id {
 			t.Fatalf("did not restore the %s preset after switching from a custom theme", tt.id)
 		}
-		scheme := cfg.EffectiveTheme()
+		scheme := cfg.EffectiveTheme(presets)
 		if scheme.Palette().Panel != tt.panel || scheme.Dark != tt.dark {
 			t.Errorf("restored the wrong palette for %s", tt.id)
 		}
@@ -85,7 +86,7 @@ func TestSavedThemesSurviveRestartAndSwitchingBuiltIns(t *testing.T) {
 		save(cfg)
 		reopen()
 		cfg = assertLibrary(linen, navy)
-		if _, custom := cfg.SelectedTheme(); custom || cfg.EffectiveTheme() != theme.BuiltIn(dark) {
+		if _, custom := cfg.SelectedTheme(); custom || cfg.EffectiveTheme(presets) != theme.BuiltIn(dark) {
 			t.Fatalf("built-in selection not restored (dark=%t)", dark)
 		}
 	}
@@ -98,7 +99,7 @@ func TestSavedThemesSurviveRestartAndSwitchingBuiltIns(t *testing.T) {
 	save(cfg)
 	reopen()
 	cfg = assertLibrary(linen, navy)
-	if got, ok := cfg.SelectedTheme(); !ok || got != navy || cfg.EffectiveTheme().Colors() != navy.Colors {
+	if got, ok := cfg.SelectedTheme(); !ok || got != navy || cfg.EffectiveTheme(presets).Colors() != navy.Colors {
 		t.Fatalf("renamed theme did not retain its new colors or selection: %+v", got)
 	}
 	if err := cfg.DeleteTheme(navy.ID); err != nil {
@@ -107,7 +108,7 @@ func TestSavedThemesSurviveRestartAndSwitchingBuiltIns(t *testing.T) {
 	save(cfg)
 	reopen()
 	cfg = assertLibrary(linen)
-	if cfg.ThemeID != "" || cfg.EffectiveTheme() != theme.BuiltIn(true) {
+	if cfg.ThemeID != "" || cfg.EffectiveTheme(presets) != theme.BuiltIn(true) {
 		t.Fatal("deleting the selected dark theme did not return to built-in dark")
 	}
 }
@@ -133,7 +134,7 @@ func TestThemeDraftDoesNotChangeLiveSettingsOnCancel(t *testing.T) {
 	if _, err := draft.PutTheme(tasks.Theme{Name: "Another", Colors: theme.BuiltIn(true).Colors()}); err != nil {
 		t.Fatal(err)
 	}
-	draft.UseBuiltInPreset("lavender")
+	draft.UsePreset(theme.BuiltInPresets(), "lavender")
 	if got, ok := live.SelectedTheme(); !ok || got != entry || !slices.Equal(live.CustomThemes, []tasks.Theme{entry}) {
 		t.Fatalf("unsaved draft altered live selection or library: %+v", live)
 	}

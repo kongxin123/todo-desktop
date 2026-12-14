@@ -29,6 +29,10 @@ func main() {
 	}
 }
 
+// releaseFiles lists the files a release ships. Language packs and theme
+// presets live under data/ so the app reads one path: the same folder a user
+// edits. The three built-in locales are overridable there; the classic light
+// and dark themes stay in the executable.
 func releaseFiles(root, exePath string) (map[string][]byte, error) {
 	files := make(map[string][]byte)
 	for name, path := range map[string]string{
@@ -45,15 +49,18 @@ func releaseFiles(root, exePath string) (map[string][]byte, error) {
 		files[name] = data
 	}
 	for name, contents := range i18n.BuiltInTemplates() {
-		files["languages/"+name] = contents
+		files["data/languages/"+name] = contents
 	}
 	for _, preset := range theme.BuiltInPresets() {
-		// Export the same complete palette the renderer uses for this choice.
-		contents, err := json.MarshalIndent(preset.Scheme.Palette(), "", "  ")
+		if preset.ID == "light" || preset.ID == "dark" {
+			continue // Classic themes are generated in code, not from a file.
+		}
+		// Export the editable Colors form the app reads from data/themes.
+		contents, err := json.MarshalIndent(preset.Scheme.Colors(), "", "  ")
 		if err != nil {
 			return nil, err
 		}
-		files["themes/"+preset.ID+".json"] = append(contents, '\n')
+		files["data/themes/"+preset.ID+".json"] = append(contents, '\n')
 	}
 	return files, nil
 }

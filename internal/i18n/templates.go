@@ -22,15 +22,16 @@ func BuiltInTemplates() map[string][]byte {
 	return files
 }
 
-// ExportTemplates writes missing copies of the built-in packs without replacing
-// existing files. Load ignores the templates subdirectory.
+// ExportTemplates writes missing copies of the built-in packs directly into
+// languageDir without replacing existing files. The three built-in locales
+// therefore live in the same folder as user packs, and editing one takes
+// effect after Rescan.
 func ExportTemplates(languageDir string) error {
-	dir := filepath.Join(languageDir, "templates")
-	if err := os.MkdirAll(dir, 0700); err != nil {
+	if err := os.MkdirAll(languageDir, 0700); err != nil {
 		return err
 	}
 	for name, data := range builtInTemplates {
-		if err := writeTemplate(filepath.Join(dir, name), data); err != nil {
+		if err := writeTemplate(filepath.Join(languageDir, name), data); err != nil {
 			return err
 		}
 	}

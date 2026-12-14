@@ -7,7 +7,6 @@ import (
 	"io"
 	"os"
 	"path/filepath"
-	"reflect"
 	"strings"
 	"testing"
 
@@ -36,15 +35,16 @@ func TestPackageContainsCompleteReleaseFiles(t *testing.T) {
 	if err != nil || len(packs) < 3 {
 		t.Fatalf("expected at least the three built-in packs, got %v: %v", packs, err)
 	}
-	presets, err := filepath.Glob(filepath.Join("internal", "theme", "presets", "*.json"))
-	if err != nil || len(presets) < 10 {
-		t.Fatalf("expected at least ten additional built-in presets, got %v: %v", presets, err)
+	var presets []theme.Preset
+	for _, preset := range theme.BuiltInPresets() {
+		if preset.ID != "light" && preset.ID != "dark" {
+			presets = append(presets, preset)
+		}
 	}
-	names := []string{"light", "dark"}
-	for _, path := range presets {
-		names = append(names, strings.TrimSuffix(filepath.Base(path), ".json"))
+	if len(presets) < 10 {
+		t.Fatalf("expected at least ten named presets, got %d", len(presets))
 	}
-	if got, want := len(archive.File), 2+len(packs)+len(names); got != want {
+	if got, want := len(archive.File), 2+len(packs)+len(presets); got != want {
 		t.Errorf("ZIP contains %d entries, want %d", got, want)
 	}
 	if got := readZIPEntry(t, archive, "TaskCalendar-ImGui.exe"); !bytes.Equal(got, exeContents) {
@@ -58,32 +58,35 @@ func TestPackageContainsCompleteReleaseFiles(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		if got := readZIPEntry(t, archive, "languages/"+filepath.Base(pack)); !bytes.Equal(got, want) {
+		if got := readZIPEntry(t, archive, "data/languages/"+filepath.Base(pack)); !bytes.Equal(got, want) {
 			t.Errorf("ZIP does not contain the complete source pack %s", pack)
 		}
 	}
-	for _, name := range names {
-		preset, ok := theme.FindPreset(name)
-		if !ok {
-			t.Fatalf("%s theme is not available in the app", name)
-		}
-		data := readZIPEntry(t, archive, "themes/"+name+".json")
-		var fields map[string]uint32
-		if err := json.Unmarshal(data, &fields); err != nil {
-			t.Fatal(err)
-		}
-		paletteType := reflect.TypeFor[theme.Palette]()
-		for field := range paletteType.Fields() {
-			if _, ok := fields[field.Name]; !ok {
-				t.Errorf("%s theme is missing palette field %s", name, field.Name)
-			}
-		}
-		var got theme.Palette
+	themeDir := t.TempDir()
+	for _, preset := range presets {
+		data := readZIPEntry(t, archive, "data/themes/"+preset.ID+".json")
+		var got theme.Colors
 		if err := json.Unmarshal(data, &got); err != nil {
+			t.Fatalf("%s: %v", preset.ID, err)
+		}
+		if got != preset.Scheme.Colors() {
+			t.Errorf("%s theme differs from the built-in palette", preset.ID)
+		}
+		if err := os.WriteFile(filepath.Join(themeDir, preset.ID+".json"), data, 0600); err != nil {
 			t.Fatal(err)
 		}
-		if got != preset.Scheme.Palette() {
-			t.Errorf("%s theme differs from the built-in palette", name)
+	}
+	// The app must read the exported folder as the same set of presets.
+	loaded, problems := theme.LoadPresets(themeDir)
+	if len(problems) != 0 {
+		t.Fatalf("exported themes have errors: %v", problems)
+	}
+	if got, want := len(loaded), len(theme.BuiltInPresets()); got != want {
+		t.Errorf("loaded %d themes, want %d", got, want)
+	}
+	for i, preset := range loaded {
+		if preset.Scheme.Colors() != theme.BuiltInPresets()[i].Scheme.Colors() {
+			t.Errorf("theme %d (%s) changed when read back from data/themes", i, preset.ID)
 		}
 	}
 }
@@ -103,7 +106,7 @@ func readZIPEntry(t *testing.T, archive *zip.ReadCloser, name string) []byte {
 }
 
 func TestVerifyZIPRejectsIncompleteOrUnexpectedContents(t *testing.T) {
-	const language, palette, database = "languages/zh-tw.json", "themes/dark.json", "data/tasks.sqlite3"
+	const language, palette, database = "data/languages/zh-tw.json", "data/themes/dark.json", "data/tasks.sqlite3"
 	want := map[string][]byte{language: []byte("language"), palette: []byte("palette")}
 	for _, tt := range []struct {
 		name      string

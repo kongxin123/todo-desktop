@@ -29,28 +29,29 @@ func (s Settings) SelectedTheme() (Theme, bool) {
 	return Theme{}, false
 }
 
-// SelectedPreset resolves a built-in selection, falling back to the classic
-// light or dark choice for older settings or an unavailable preset.
-func (s Settings) SelectedPreset() theme.Preset {
-	if p, ok := theme.FindPreset(s.ThemePreset); ok {
+// SelectedPreset resolves a preset ID against the presets available to the
+// running app, falling back to the classic light or dark choice for older
+// settings or a preset whose theme file was removed.
+func (s Settings) SelectedPreset(presets []theme.Preset) theme.Preset {
+	if p, ok := findPreset(presets, s.ThemePreset); ok {
 		return p
 	}
 	return theme.ClassicPreset(s.DarkMode)
 }
 
-func (s Settings) EffectiveTheme() theme.Scheme {
+func (s Settings) EffectiveTheme(presets []theme.Preset) theme.Scheme {
 	if t, ok := s.SelectedTheme(); ok {
 		return theme.Custom(t.Colors)
 	}
-	return s.SelectedPreset().Scheme
+	return s.SelectedPreset(presets).Scheme
 }
 
 func (s *Settings) UseBuiltInTheme(dark bool) {
 	s.ThemeID, s.ThemePreset, s.DarkMode = "", "", dark
 }
 
-func (s *Settings) UseBuiltInPreset(id string) {
-	p, ok := theme.FindPreset(id)
+func (s *Settings) UsePreset(presets []theme.Preset, id string) {
+	p, ok := findPreset(presets, id)
 	if !ok {
 		return
 	}
@@ -58,6 +59,15 @@ func (s *Settings) UseBuiltInPreset(id string) {
 	if p.ID != theme.ClassicPreset(p.Scheme.Dark).ID {
 		s.ThemePreset = p.ID
 	}
+}
+
+func findPreset(presets []theme.Preset, id string) (theme.Preset, bool) {
+	for _, p := range presets {
+		if p.ID == id {
+			return p, true
+		}
+	}
+	return theme.Preset{}, false
 }
 
 // PutTheme creates a theme when ID is empty, or edits the named record in

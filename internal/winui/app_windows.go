@@ -11,6 +11,7 @@ import (
 	"todo-desktop/internal/dingtalk"
 	"todo-desktop/internal/i18n"
 	"todo-desktop/internal/tasks"
+	"todo-desktop/internal/theme"
 )
 
 const (
@@ -79,6 +80,10 @@ type app struct {
 	languages           i18n.Set
 	languageIssues      []error
 	languageTemplateErr error
+
+	themeDir    string
+	presets     []theme.Preset
+	themeIssues []error
 }
 
 type LaunchOptions struct {
@@ -129,6 +134,7 @@ func Run(options LaunchOptions) error {
 		day: today, today: today, ctx: ctx, startup: startup, sendRobot: dingtalk.Send,
 		holidays: tasks.OpenHolidayCalendar(options.DataDir, nil), version: options.Version}
 	a.readLanguages(options.DataDir)
+	a.readThemes(options.DataDir)
 	area := workArea(0)
 	x, y, w, h := center(0, min(area.width()-a.px(24), a.imguiPx(1180)), min(area.height()-a.px(50), a.imguiPx(760)))
 	a.h, err = createWindow(0, wsOverlapped, windowClass, tr("app.name"), x, y, w, h, 0, 0)

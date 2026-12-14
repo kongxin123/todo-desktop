@@ -164,7 +164,7 @@ func (w *imguiWindow) paint() {
 	w.painting = true
 	settings := w.view.a.state.Settings
 	appearance := ui.Appearance{
-		Theme: settings.EffectiveTheme(), Font: imguiFontChoices[imguiFontIndex(settings.FontStyle)].font,
+		Theme: settings.EffectiveTheme(w.view.a.presets), Font: imguiFontChoices[imguiFontIndex(settings.FontStyle)].font,
 		Scale: w.view.a.imguiScale(),
 	}
 	err := w.surface.Render(appearance, func() {

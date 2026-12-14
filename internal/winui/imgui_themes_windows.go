@@ -1,32 +1,40 @@
 package winui
 
 import (
+	"os"
+
 	ui "todo-desktop/internal/imgui"
 	"todo-desktop/internal/tasks"
 	"todo-desktop/internal/theme"
 )
 
-func presetThemeLabel(id string) string {
-	switch id {
+func presetThemeLabel(p theme.Preset) string {
+	switch p.ID {
 	case "light", "dark":
-		return tr("settings.theme." + id)
-	default:
-		return tr("settings.theme.preset." + id)
+		return tr("settings.theme." + p.ID)
 	}
+	if key := "settings.theme.preset." + p.ID; tr(key) != key {
+		return tr(key)
+	}
+	if p.Name != "" {
+		return p.Name
+	}
+	return p.ID
 }
 
 func (v *imguiView) drawThemeSettings(next *tasks.Settings) {
+	a := v.a
 	selected, custom := next.SelectedTheme()
-	preset := next.SelectedPreset()
-	label := presetThemeLabel(preset.ID)
+	preset := next.SelectedPreset(a.presets)
+	label := presetThemeLabel(preset)
 	if custom {
 		label = tr("settings.theme.custom", selected.Name)
 	}
 	ui.Text(tr("settings.theme.label"), ui.TextRegular)
 	if ui.Combo("appearance-theme", label, min(360, max(1, ui.Available().X))) {
-		for _, p := range theme.BuiltInPresets() {
-			if imguiBoardOption("preset/"+p.ID, presetThemeLabel(p.ID), !custom && p.ID == preset.ID) {
-				next.UseBuiltInPreset(p.ID)
+		for _, p := range a.presets {
+			if imguiBoardOption("preset/"+p.ID, presetThemeLabel(p), !custom && p.ID == preset.ID) {
+				next.UsePreset(a.presets, p.ID)
 			}
 		}
 		for _, t := range next.CustomThemes {
@@ -38,7 +46,21 @@ func (v *imguiView) drawThemeSettings(next *tasks.Settings) {
 	}
 	selected, custom = next.SelectedTheme()
 	if ui.Button(tr("settings.theme.new")+"###theme-new", 0, ui.Plain) {
-		v.themeEditor(next, tasks.Theme{Colors: next.EffectiveTheme().Colors()})
+		v.themeEditor(next, tasks.Theme{Colors: next.EffectiveTheme(a.presets).Colors()})
+	}
+	ui.SameLine()
+	if ui.Button(tr("settings.theme.folder")+"###theme-folder", 0, ui.Plain) {
+		v.onFrame(func() {
+			if err := os.MkdirAll(a.themeDir, 0700); err != nil {
+				v.warn(tr("settings.theme.mkdirError", err))
+			} else if !openShellTarget(a.themeDir) {
+				v.warn(tr("settings.theme.openError", a.themeDir))
+			}
+		})
+	}
+	ui.SameLine()
+	if ui.Button(tr("settings.theme.reload")+"###theme-reload", 0, ui.Plain) {
+		v.onFrame(a.reloadThemes)
 	}
 	if custom {
 		if ui.Available().X >= 360 {
@@ -54,6 +76,12 @@ func (v *imguiView) drawThemeSettings(next *tasks.Settings) {
 					v.warn(trError(err))
 				}
 			})
+		}
+	}
+	if n := len(a.themeIssues); n != 0 {
+		ui.Wrap(tr("settings.theme.invalid", n), ui.TextDanger)
+		for _, issue := range a.themeIssues[:min(n, 5)] {
+			ui.Wrap(issue.Error(), ui.TextSmall)
 		}
 	}
 	ui.Wrap(tr("settings.theme.save_hint"), ui.TextSmall)

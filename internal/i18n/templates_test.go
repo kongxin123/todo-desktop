@@ -19,7 +19,7 @@ func TestExportTemplatesWritesBuiltInPacks(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		got, err := os.ReadFile(filepath.Join(dir, "templates", name))
+		got, err := os.ReadFile(filepath.Join(dir, name))
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -27,15 +27,22 @@ func TestExportTemplatesWritesBuiltInPacks(t *testing.T) {
 			t.Errorf("%s is not a complete copy of the built-in pack", name)
 		}
 	}
+	// The exported folder must load cleanly and keep the built-in order.
+	set, problems := i18n.Load(dir)
+	if len(problems) != 0 {
+		t.Fatalf("exported packs have errors: %v", problems)
+	}
+	if got := set.Choices(); len(got) != 3 {
+		t.Fatalf("loaded %d languages, want 3", len(got))
+	}
 }
 
 func TestExportTemplatesPreservesEditsAndFillsMissingFiles(t *testing.T) {
 	dir := filepath.Join(t.TempDir(), "languages")
-	templates := filepath.Join(dir, "templates")
-	if err := os.MkdirAll(templates, 0700); err != nil {
+	if err := os.MkdirAll(dir, 0700); err != nil {
 		t.Fatal(err)
 	}
-	path := filepath.Join(templates, "en.json")
+	path := filepath.Join(dir, "en.json")
 	edited := []byte("translation in progress\n")
 	if err := os.WriteFile(path, edited, 0600); err != nil {
 		t.Fatal(err)
@@ -48,11 +55,11 @@ func TestExportTemplatesPreservesEditsAndFillsMissingFiles(t *testing.T) {
 		t.Fatal(err)
 	}
 	if !bytes.Equal(got, edited) {
-		t.Error("export overwrote an existing template")
+		t.Error("export overwrote an existing pack")
 	}
 	for _, name := range []string{"zh-cn.json", "zh-tw.json"} {
-		if _, err := os.Stat(filepath.Join(templates, name)); err != nil {
-			t.Errorf("missing template was not restored: %v", err)
+		if _, err := os.Stat(filepath.Join(dir, name)); err != nil {
+			t.Errorf("missing pack was not restored: %v", err)
 		}
 	}
 }

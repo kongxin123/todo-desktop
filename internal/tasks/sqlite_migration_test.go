@@ -465,11 +465,11 @@ func TestSQLiteUpgradesV19WithoutLosingAccentOrOtherData(t *testing.T) {
 			if tc.accent > 0 {
 				selected, ok := got.Settings.SelectedTheme()
 				wantColors := theme.Colors{Background: 0x101216, Panel: 0x191c23, Text: 0xedf0f6, Accent: 0x16805a}
-				if !ok || selected.Name == "" || selected.Colors != wantColors || got.Settings.EffectiveTheme().Palette().AccentFill != 0x16805a {
+				if !ok || selected.Name == "" || selected.Colors != wantColors || got.Settings.EffectiveTheme(theme.BuiltInPresets()).Palette().AccentFill != 0x16805a {
 					t.Fatalf("migration did not select a theme with the previously visible colors: %+v", selected)
 				}
 				want.Settings.ThemeID, want.Settings.CustomThemes = selected.ID, []tasks.Theme{selected}
-			} else if got.Settings.EffectiveTheme() != theme.BuiltIn(true) {
+			} else if got.Settings.EffectiveTheme(theme.BuiltInPresets()) != theme.BuiltIn(true) {
 				t.Fatal("default accent should keep the built-in dark theme")
 			}
 			if !reflect.DeepEqual(got, want) {

@@ -8,6 +8,7 @@ import (
 
 	"todo-desktop/internal/i18n"
 	"todo-desktop/internal/tasks"
+	"todo-desktop/internal/theme"
 )
 
 // Windows runs one UI instance per process. An immutable catalog also lets
@@ -29,6 +30,18 @@ func (a *app) readLanguages(dataDir string) {
 	a.languageTemplateErr = i18n.ExportTemplates(a.languageDir)
 	a.reloadLanguages()
 	selectedLanguage.Store(a.languages.Resolve(a.state.Settings.Language))
+}
+
+// readThemes loads data/themes and writes the bundled presets there when the
+// folder is missing, so every install has the same editable copies.
+func (a *app) readThemes(dataDir string) {
+	a.themeDir = filepath.Join(dataDir, theme.DirectoryName)
+	_ = theme.WritePresets(a.themeDir)
+	a.reloadThemes()
+}
+
+func (a *app) reloadThemes() {
+	a.presets, a.themeIssues = theme.LoadPresets(a.themeDir)
 }
 
 func (a *app) reloadLanguages() {

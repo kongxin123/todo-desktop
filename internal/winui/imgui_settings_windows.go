@@ -193,7 +193,7 @@ func (v *imguiView) settingsEditor() {
 				ui.Line()
 				drawFontSettings(&next, fontAvailable)
 				ui.Line()
-				drawThemePreview(next.EffectiveTheme().Palette(), &themePreview)
+				drawThemePreview(next.EffectiveTheme(a.presets).Palette(), &themePreview)
 			case settingsCalendar:
 				v.drawCalendarSettings(&next, &holidayYears)
 			case settingsTasks:
