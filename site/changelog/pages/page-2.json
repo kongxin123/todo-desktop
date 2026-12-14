@@ -1,0 +1,139 @@
+{
+  "page": 2,
+  "pages": 5,
+  "total": 21,
+  "entries": [
+    {
+      "version": "v0.13.2",
+      "date": "2026-12-11",
+      "sections": [
+        {
+          "kind": "added",
+          "title": "新增",
+          "items": [
+            "周期日程支持滚轮翻页：在日期区向下滚动看下一段，向上看上一段，每次翻动当前显示的天数（默认 7 天）。当天任务较多时，列内滚轮优先滚动任务列表，不会同时翻页。"
+          ]
+        },
+        {
+          "kind": "improved",
+          "title": "改进",
+          "items": [
+            "「设置 → 日历」的滚轮翻页开关同时控制任务日历和周期日程，保留已有设置。关闭后仍可用左右箭头翻页，任务列表滚动和宽日程的横向滚动不受影响。"
+          ]
+        },
+        {
+          "kind": "fixed",
+          "title": "修复",
+          "items": []
+        }
+      ],
+      "download": "https://github.com/kongxin123/todo-desktop/releases/download/v0.13.2/TaskCalendar-ImGui-v0.13.2-windows-x64.zip"
+    },
+    {
+      "version": "v0.13.1",
+      "date": "2026-12-11",
+      "sections": [
+        {
+          "kind": "added",
+          "title": "新增",
+          "items": []
+        },
+        {
+          "kind": "improved",
+          "title": "改进",
+          "items": [
+            "Windows x64 发布包现在附带简体中文、繁體中文、英文三份完整语言包，以及浅色、夜间两套完整主题配色。解压后即可离线查看，不影响已保存的任务、语言或主题设置。",
+            "正式 Windows ZIP 由 GitHub Actions 构建和发布。发布前校验 ZIP 文件清单、内容和 SHA-256，缺少语言包、主题或其他必需文件时停止发布。"
+          ]
+        },
+        {
+          "kind": "fixed",
+          "title": "修复",
+          "items": []
+        }
+      ],
+      "download": "https://github.com/kongxin123/todo-desktop/releases/download/v0.13.1/TaskCalendar-ImGui-v0.13.1-windows-x64.zip"
+    },
+    {
+      "version": "v0.13.0",
+      "date": "2026-12-11",
+      "sections": [
+        {
+          "kind": "added",
+          "title": "新增",
+          "items": [
+            "「设置 → 通用 → 界面语言」新增内置「繁體中文」，选择并保存后立即切换整套界面，无需下载语言包；简体中文、英文和旧数据保持不变。繁体文案由 Windows 简繁转换接口生成，并按台湾用语习惯校正了「設定」「檔案」「儲存」「程式」「日曆」等词汇；语言包模板同步补齐繁体版。"
+          ]
+        },
+        {
+          "kind": "improved",
+          "title": "改进",
+          "items": [
+            "语言包模板现在包含简体中文、繁體中文和英文三份完整 JSON；制作新语言时可以直接复制繁体模板作为起点。内置繁体包额外校正了农历月日名称和重复、提醒等界面用语，避免逐字转换产生的地区差异。"
+          ]
+        },
+        {
+          "kind": "fixed",
+          "title": "修复",
+          "items": [
+            "取色面板打开时按 Esc 只关闭面板，不会一起取消编辑；危险按钮根据底色选取可读的文字颜色，接近背景色的任务色块也会显示清晰边线。"
+          ]
+        }
+      ],
+      "download": "https://github.com/kongxin123/todo-desktop/releases/download/v0.13.0/TaskCalendar-ImGui-v0.13.0-windows-x64.zip"
+    },
+    {
+      "version": "v0.12.0",
+      "date": "2026-12-11",
+      "sections": [
+        {
+          "kind": "added",
+          "title": "新增",
+          "items": [
+            "自定义主题新增标题栏、弹窗、输入框、正文与次要文字、边框和分隔线、悬停、选中、焦点、滚动条、完成、逾期、危险操作以及日历今天、节休和调班的配色。旧主题保留原有颜色，新项默认自动搭配，随时可单独恢复自动。"
+          ]
+        },
+        {
+          "kind": "improved",
+          "title": "改进",
+          "items": [
+            "主题颜色和自定义任务颜色统一使用参考 Vue Color Picker Demo 的取色面板：默认／恢复选项、分组色卡与深浅色阶，点「更多颜色」可精细取色，也可直接输入 `#RRGGBB`。任务编辑的颜色选择改用同款分组色卡，不改变已有任务的颜色。",
+            "新建和编辑主题时可实时切换清单、日历和编辑对话框三种预览，查看选中、悬停、焦点、输入框、按钮及状态颜色。草稿不会改变正在使用的界面，点击「保存设置」才会生效。"
+          ]
+        },
+        {
+          "kind": "fixed",
+          "title": "修复",
+          "items": [
+            "取色面板打开时按 Esc 只关闭面板，不会一起取消编辑；危险按钮根据底色选取可读的文字颜色，接近背景色的任务色块也会显示清晰边线。"
+          ]
+        }
+      ],
+      "download": "https://github.com/kongxin123/todo-desktop/releases/download/v0.12.0/TaskCalendar-ImGui-v0.12.0-windows-x64.zip"
+    },
+    {
+      "version": "v0.11.2",
+      "date": "2026-12-11",
+      "sections": [
+        {
+          "kind": "added",
+          "title": "新增",
+          "items": []
+        },
+        {
+          "kind": "improved",
+          "title": "改进",
+          "items": []
+        },
+        {
+          "kind": "fixed",
+          "title": "修复",
+          "items": [
+            "修复「设置 → 日历」中缓存年份的排版：标题单独成行，起始年和结束年的标签分别放在等宽输入框上方；空间不足时自动改为上下排列，避免标签错位或结束年输入框被裁切。已缓存的年份和班休更新规则不变。"
+          ]
+        }
+      ],
+      "download": "https://github.com/kongxin123/todo-desktop/releases/download/v0.11.2/TaskCalendar-ImGui-v0.11.2-windows-x64.zip"
+    }
+  ]
+}

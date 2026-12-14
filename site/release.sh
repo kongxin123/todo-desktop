@@ -1,5 +1,5 @@
 #!/bin/sh
-# Keep the site's download and changelog in sync with VERSION and the release notes.
+# Keep the site's download, changelog and generated changelog pages in sync.
 set -eu
 root=$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd)
 if ! command -v python >/dev/null 2>&1 && ! command -v python3 >/dev/null 2>&1; then
@@ -45,18 +45,77 @@ try:
 except (OSError, ValueError, IndexError, KeyError, TypeError) as e:
     sys.exit(str(e))
 
+download_prefix = 'https://github.com/kongxin123/todo-desktop/releases/download/'
+zip_url = download_prefix + f'{version}/TaskCalendar-ImGui-{version}-windows-x64.zip'
+
+# The homepage shows only the newest few entries; the full list lives on its
+# own page and is fetched one batch at a time.
+LATEST_COUNT = 3
+PAGE_SIZE = 5
+seen = set()
+derived = []
+for entry in entries:
+    item = dict(entry)
+    tag = item.get('version', '')
+    if not re.fullmatch(r'v(?:0|[1-9][0-9]*)(?:\.(?:0|[1-9][0-9]*)){2}', tag) or tag in seen:
+        sys.exit('更新日志版本无效或重复：' + str(tag))
+    seen.add(tag)
+    item['download'] = download_prefix + f'{tag}/TaskCalendar-ImGui-{tag}-windows-x64.zip'
+    derived.append(item)
+
+latest_doc = {'version': version, 'entries': derived[:LATEST_COUNT]}
+chunks = [derived[i:i + PAGE_SIZE] for i in range(0, len(derived), PAGE_SIZE)]
+page_docs = {
+    f'page-{i + 1}.json': {'page': i + 1, 'pages': len(chunks), 'total': len(derived), 'entries': chunk}
+    for i, chunk in enumerate(chunks)
+}
+
+def render(doc):
+    return json.dumps(doc, ensure_ascii=False, indent=2) + '\n'
+
+expected = {'changelog-latest.json': render(latest_doc)}
+expected.update({f'changelog/pages/{name}': render(doc) for name, doc in page_docs.items()})
+stale = sorted(
+    path.relative_to(root / 'site').as_posix()
+    for path in (root / 'site/changelog/pages').glob('*.json')
+    if path.relative_to(root / 'site').as_posix() not in expected
+) if (root / 'site/changelog/pages').is_dir() else []
+
 index = root / 'site/index.html'
 html = index.read_text(encoding='utf-8')
 updated, badges = re.subn(r'(<span class="version">)v[0-9.]+(</span>)', r'\g<1>' + version + r'\g<2>', html)
-download_prefix = 'https://github.com/kongxin123/todo-desktop/releases/download/'
-zip_url = download_prefix + f'{version}/TaskCalendar-ImGui-{version}-windows-x64.zip'
 updated, links = re.subn(r'href="' + re.escape(download_prefix) + r'[^"]+"', f'href="{zip_url}"', updated)
+# Cache-bust local CSS/JS so a release's changed assets are always fetched.
+asset_version = version.lstrip('v').replace('.', '')
+def bust(asset_html):
+    return re.sub(r'(assets/(?:css/style\.css|js/(?:site|i18n)\.js))"',
+                  lambda m: m.group(1) + '?v=' + asset_version + '"', asset_html)
+updated = bust(updated)
+changelog_html = (root / 'site/changelog.html').read_text(encoding='utf-8')
+busted_changelog = bust(changelog_html)
 if not badges or not links:
     sys.exit('官网缺少版本标记或下载链接')
+
 if mode == '--check':
-    if updated != html:
+    if updated != html or busted_changelog != changelog_html:
         sys.exit('官网版本或下载链接不一致，请运行 sh site/release.sh')
-elif updated != html:
-    index.write_text(updated, encoding='utf-8', newline='\n')
-print('官网版本、下载地址和更新日志与 ' + version + ' 一致')
+    changed = [name for name, content in expected.items()
+               if not (root / 'site' / name).is_file() or (root / 'site' / name).read_text(encoding='utf-8') != content]
+    if stale:
+        changed.extend(stale)
+    if changed:
+        sys.exit('更新日志数据未同步（' + '、'.join(changed) + '），请运行 sh site/release.sh')
+else:
+    if updated != html:
+        index.write_text(updated, encoding='utf-8', newline='\n')
+    if busted_changelog != changelog_html:
+        (root / 'site/changelog.html').write_text(busted_changelog, encoding='utf-8', newline='\n')
+    for name, content in expected.items():
+        path = root / 'site' / name
+        path.parent.mkdir(parents=True, exist_ok=True)
+        if not path.is_file() or path.read_text(encoding='utf-8') != content:
+            path.write_text(content, encoding='utf-8', newline='\n')
+    for name in stale:
+        (root / 'site' / name).unlink()
+print('官网版本、下载地址、首页摘要和更新日志分页与 ' + version + ' 一致')
 PY

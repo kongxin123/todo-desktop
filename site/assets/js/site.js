@@ -162,87 +162,174 @@
     syncPreview();
   }
 
-    /* ---------- 更新日志 ---------- */
+  /* ---------- 更新日志：首页最近三个版本 + 分页页按需加载 ---------- */
 
-  var changelogRoot = document.querySelector('[data-changelog]');
-  if (changelogRoot) {
-    var changelogFallback = document.querySelector('.changelog-fallback');
-    var changelogEntries = null;
+  // 更新日志条目由 site/release.sh 从 changelog.json 生成：
+  // changelog-latest.json 是首页摘要，changelog/pages/page-N.json 每页 5 条。
+  function changelogText(key) {
+    if (window.siteI18n && typeof window.siteI18n.t === 'function') {
+      return window.siteI18n.t(key);
+    }
+    return '';
+  }
 
-    function renderChangelog(entries) {
-      changelogRoot.innerHTML = '';
-      if (!entries || !entries.length) {
-        if (changelogFallback) changelogFallback.hidden = false;
-        return;
-      }
-      if (changelogFallback) changelogFallback.hidden = true;
+  function changelogItem(entry, lang) {
+    var item = document.createElement('article');
+    item.className = 'changelog-entry';
 
-      entries.forEach(function (entry) {
-        var item = document.createElement('article');
-        item.className = 'changelog-entry';
+    var head = document.createElement('header');
+    head.className = 'changelog-head';
 
-        var head = document.createElement('header');
-        head.className = 'changelog-head';
+    var versionEl = document.createElement('span');
+    versionEl.className = 'version';
+    versionEl.textContent = entry.version || '';
+    head.appendChild(versionEl);
 
-        var versionEl = document.createElement('span');
-        versionEl.className = 'version';
-        versionEl.textContent = entry.version || '';
-        head.appendChild(versionEl);
-
-        if (entry.date) {
-          var dateEl = document.createElement('time');
-          dateEl.className = 'changelog-date';
-          dateEl.setAttribute('datetime', entry.date);
-          dateEl.textContent = entry.date;
-          head.appendChild(dateEl);
-        }
-        item.appendChild(head);
-
-        var body = document.createElement('div');
-        body.className = 'changelog-body';
-
-        (entry.sections || []).forEach(function (section) {
-          var items = section.items || [];
-          if (!items.length) return;
-
-          var group = document.createElement('div');
-          group.className = 'changelog-group';
-
-          var title = document.createElement('h3');
-          title.className = 'changelog-kind changelog-kind-' + (section.kind || 'added');
-          title.textContent = t('changelog.' + (section.kind || 'added')) || section.title || '';
-          group.appendChild(title);
-
-          var list = document.createElement('ul');
-          items.forEach(function (text) {
-            var li = document.createElement('li');
-            li.textContent = text;
-            list.appendChild(li);
-          });
-          group.appendChild(list);
-          body.appendChild(group);
-        });
-
-        item.appendChild(body);
-        changelogRoot.appendChild(item);
-      });
+    if (entry.date) {
+      var dateEl = document.createElement('time');
+      dateEl.className = 'changelog-date';
+      dateEl.setAttribute('datetime', entry.date);
+      dateEl.textContent = entry.date;
+      head.appendChild(dateEl);
     }
 
-    fetch('changelog.json')
-      .then(function (response) {
-        if (!response.ok) throw new Error('changelog.json ' + response.status);
-        return response.json();
-      })
-      .then(function (entries) {
-        changelogEntries = entries;
-        renderChangelog(entries);
+    if (entry.download) {
+      var download = document.createElement('a');
+      download.className = 'changelog-download';
+      download.href = entry.download;
+      download.setAttribute('rel', 'noopener');
+      download.textContent = changelogText('changelog.downloadVersion') || '下载此版本';
+      download.title = changelogText('changelog.downloadVersionTitle') || download.textContent;
+      head.appendChild(download);
+    }
+    item.appendChild(head);
+
+    var body = document.createElement('div');
+    body.className = 'changelog-body';
+
+    (entry.sections || []).forEach(function (section) {
+      var items = section.items || [];
+      if (!items.length) return;
+
+      var group = document.createElement('div');
+      group.className = 'changelog-group';
+
+      var title = document.createElement('h3');
+      title.className = 'changelog-kind changelog-kind-' + (section.kind || 'added');
+      title.textContent = changelogText('changelog.' + (section.kind || 'added')) || section.title || '';
+      group.appendChild(title);
+
+      var list = document.createElement('ul');
+      items.forEach(function (text) {
+        var li = document.createElement('li');
+        li.textContent = text;
+        list.appendChild(li);
+      });
+      group.appendChild(list);
+      body.appendChild(group);
+    });
+
+    item.appendChild(body);
+    return item;
+  }
+
+  function fetchJSON(path) {
+    return fetch(path).then(function (response) {
+      if (!response.ok) throw new Error(path + ' ' + response.status);
+      return response.json();
+    });
+  }
+
+  function currentLang() {
+    return document.documentElement.lang === 'zh-Hant-TW' ? 'zh-TW' : document.documentElement.lang;
+  }
+
+  // 首页：只取摘要文件，保持首屏轻量。
+  var latestRoot = document.querySelector('[data-changelog-latest]');
+  if (latestRoot) {
+    var latestFallback = document.querySelector('.changelog-fallback');
+    var latestEntries = null;
+    var showLatest = function () {
+      latestRoot.innerHTML = '';
+      if (!latestEntries || !latestEntries.length) {
+        if (latestFallback) latestFallback.hidden = false;
+        return;
+      }
+      if (latestFallback) latestFallback.hidden = true;
+      latestEntries.forEach(function (entry) {
+        latestRoot.appendChild(changelogItem(entry, currentLang()));
+      });
+    };
+    fetchJSON('changelog-latest.json')
+      .then(function (doc) {
+        latestEntries = (doc && doc.entries) || [];
+        showLatest();
       })
       .catch(function () {
-        if (changelogFallback) changelogFallback.hidden = false;
+        if (latestFallback) latestFallback.hidden = false;
       });
+    document.addEventListener('site:langchange', showLatest);
+  }
 
+  // 更新日志页：首屏取第 1 页，点「加载更早的版本」再取下一页。
+  var listRoot = document.querySelector('[data-changelog-list]');
+  if (listRoot) {
+    var listFallback = document.querySelector('.changelog-fallback');
+    var loadMore = document.querySelector('[data-changelog-more]');
+    var progress = document.querySelector('[data-changelog-progress]');
+    var loaded = [];
+    var page = 0;
+    var pages = 0;
+    var loading = false;
+
+    var renderList = function () {
+      listRoot.innerHTML = '';
+      loaded.forEach(function (entry) {
+        listRoot.appendChild(changelogItem(entry, currentLang()));
+      });
+      if (listFallback) listFallback.hidden = loaded.length !== 0;
+    };
+
+    var syncMore = function () {
+      if (!loadMore) return;
+      loadMore.hidden = page >= pages;
+      loadMore.disabled = loading;
+      if (progress) {
+        progress.hidden = pages === 0;
+        progress.textContent = (changelogText('changelog.progress') || '{1} / {2}')
+          .replace('{1}', String(Math.min(page, pages)))
+          .replace('{2}', String(pages));
+      }
+    };
+
+    var loadNext = function () {
+      if (loading || (pages > 0 && page >= pages)) return;
+      loading = true;
+      if (loadMore) loadMore.disabled = true;
+      var next = page + 1;
+      fetchJSON('changelog/pages/page-' + next + '.json')
+        .then(function (doc) {
+          loaded = loaded.concat(doc.entries || []);
+          page = next;
+          pages = doc.pages || next;
+          renderList();
+          syncMore();
+        })
+        .catch(function () {
+          if (listFallback) listFallback.hidden = loaded.length !== 0;
+          if (loadMore) loadMore.hidden = page >= pages;
+        })
+        .then(function () {
+          loading = false;
+          if (loadMore) loadMore.disabled = false;
+        });
+    };
+
+    loadNext();
+    if (loadMore) loadMore.addEventListener('click', loadNext);
     document.addEventListener('site:langchange', function () {
-      if (changelogEntries) renderChangelog(changelogEntries);
+      renderList();
+      syncMore();
     });
   }
 

@@ -167,6 +167,16 @@
       'changelog.improved': '改进',
       'changelog.fixed': '修复',
       'changelog.empty': '暂无更新记录。',
+      'changelog.downloadVersion': '下载此版本',
+      'changelog.downloadVersionTitle': '下载该版本的 Windows x64 ZIP',
+      'changelog.more': '查看全部更新日志',
+      'changelog.moreHint': '首页只显示最近三个版本，完整记录在更新日志页。',
+      'changelog.loadMore': '加载更早的版本',
+      'changelog.progress': '已显示 {1} / {2} 页',
+      'changelog.back': '返回首页',
+      'changelog.pageTitle': '更新日志 · {1}',
+      'changelog.pageLede': '按版本记录新增、改进与修复，每个版本都可直接下载对应的 Windows x64 ZIP。',
+      'changelog.pageEmpty': '暂无更新记录。',
       'footer.tagline': '一个把任务留在本机的 Windows 待办应用。',
       'footer.linksLabel': '页脚链接',
       'footer.source': '源代码',
@@ -336,6 +346,16 @@
       'changelog.improved': '改進',
       'changelog.fixed': '修正',
       'changelog.empty': '暫無更新記錄。',
+      'changelog.downloadVersion': '下載此版本',
+      'changelog.downloadVersionTitle': '下載該版本的 Windows x64 ZIP',
+      'changelog.more': '查看全部更新記錄',
+      'changelog.moreHint': '首頁只顯示最近三個版本，完整記錄在更新記錄頁。',
+      'changelog.loadMore': '載入更早的版本',
+      'changelog.progress': '已顯示 {1} / {2} 頁',
+      'changelog.back': '返回首頁',
+      'changelog.pageTitle': '更新記錄 · {1}',
+      'changelog.pageLede': '依版本記錄新增、改進與修正，每個版本都可直接下載對應的 Windows x64 ZIP。',
+      'changelog.pageEmpty': '暫無更新記錄。',
       'footer.tagline': '一個把任務留在本機的 Windows 待辦應用程式。',
       'footer.linksLabel': '頁尾連結',
       'footer.source': '原始碼',
@@ -505,6 +525,16 @@
       'changelog.improved': 'Improved',
       'changelog.fixed': 'Fixed',
       'changelog.empty': 'No release notes yet.',
+      'changelog.downloadVersion': 'Download this version',
+      'changelog.downloadVersionTitle': 'Download the Windows x64 ZIP for this version',
+      'changelog.more': 'View the full changelog',
+      'changelog.moreHint': 'The homepage lists the three newest versions; the full history has its own page.',
+      'changelog.loadMore': 'Load older versions',
+      'changelog.progress': 'Showing {1} of {2} pages',
+      'changelog.back': 'Back to home',
+      'changelog.pageTitle': 'Changelog · {1}',
+      'changelog.pageLede': 'Added, improved and fixed, version by version. Each version links straight to its Windows x64 ZIP.',
+      'changelog.pageEmpty': 'No release notes yet.',
       'footer.tagline': 'A Windows to-do app that keeps your tasks on your machine.',
       'footer.linksLabel': 'Footer links',
       'footer.source': 'Source code',
@@ -566,6 +596,12 @@
       var key = el.getAttribute('data-i18n');
       var value = dict[key] != null ? dict[key] : fallback[key];
       if (value == null) return;
+      // data-i18n-arg 指向另一个键，用于「更新日志 · 任务日程」这类标题。
+      var argKey = el.getAttribute('data-i18n-arg');
+      if (argKey) {
+        var arg = dict[argKey] != null ? dict[argKey] : fallback[argKey];
+        if (arg != null) value = value.replace('{1}', arg);
+      }
       // 字典是站点自己的常量，允许其中少量 <code> / <br> 标记。
       el.innerHTML = value;
     });
@@ -597,9 +633,11 @@
       button.setAttribute('aria-pressed', button.getAttribute('data-lang') === lang ? 'true' : 'false');
     });
 
-    var canonical = 'https://todo.52safe.top/' + (lang === 'zh-CN' ? '' : '?lang=' + lang);
+    // 子页面（如 changelog.html）用 <link rel="canonical" data-canonical> 声明自己的地址。
     var link = document.querySelector('link[rel="canonical"]');
-    if (link) link.setAttribute('href', canonical);
+    var page = link && link.getAttribute('data-canonical');
+    var suffix = lang === 'zh-CN' ? '' : '?lang=' + lang;
+    if (link) link.setAttribute('href', (page || 'https://todo.52safe.top/') + suffix);
 
     document.dispatchEvent(new CustomEvent('site:langchange', { detail: { lang: lang } }));
   }
@@ -628,6 +666,8 @@
     apply: apply,
     choose: choose,
     current: initialLang,
+    // 子页面可据此读取文案；缺键回退到简体中文。
+    dict: dictionary,
     t: function (key) {
       var lang = document.documentElement.lang === 'zh-Hant-TW' ? 'zh-TW' : document.documentElement.lang;
       var dict = dictionary(lang);

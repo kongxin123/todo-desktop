@@ -1,0 +1,139 @@
+{
+  "page": 4,
+  "pages": 5,
+  "total": 21,
+  "entries": [
+    {
+      "version": "v0.10.3",
+      "date": "2026-12-11",
+      "sections": [
+        {
+          "kind": "added",
+          "title": "新增",
+          "items": [
+            "任务日历新增日视图，可在日、月、年三个视图之间直接切换。日视图显示当月日历；年视图每页列出十个年份，点年份即可查看该年的月份。"
+          ]
+        },
+        {
+          "kind": "improved",
+          "title": "改进",
+          "items": [
+            "月视图显示所选年份的 12 个月，保留每月任务数和农历预览。点月份打开当月日历，保留原来的日号，遇到短月时选中月末。",
+            "左右箭头和滚轮随当前视图按月、按年或按十年翻页。仍可在设置中关闭滚轮翻页，不影响按钮操作。"
+          ]
+        },
+        {
+          "kind": "fixed",
+          "title": "修复",
+          "items": [
+            "在任一视图点击「今天」，都会直接切回日视图、选中并高亮当天，右侧同步显示当天的任务。"
+          ]
+        }
+      ],
+      "download": "https://github.com/kongxin123/todo-desktop/releases/download/v0.10.3/TaskCalendar-ImGui-v0.10.3-windows-x64.zip"
+    },
+    {
+      "version": "v0.10.2",
+      "date": "2026-12-11",
+      "sections": [
+        {
+          "kind": "added",
+          "title": "新增",
+          "items": []
+        },
+        {
+          "kind": "improved",
+          "title": "改进",
+          "items": []
+        },
+        {
+          "kind": "fixed",
+          "title": "修复",
+          "items": [
+            "修复官网「外观」预览：未手动选择时跟随网站配色，夜间模式默认显示夜间截图。点击「浅色」后可正常查看浅色截图，不改变网站配色；选中按钮和说明始终与截图一致。"
+          ]
+        }
+      ],
+      "download": "https://github.com/kongxin123/todo-desktop/releases/download/v0.10.2/TaskCalendar-ImGui-v0.10.2-windows-x64.zip"
+    },
+    {
+      "version": "v0.10.1",
+      "date": "2026-12-11",
+      "sections": [
+        {
+          "kind": "added",
+          "title": "新增",
+          "items": [
+            "「设置 → 任务日历显示」新增「滚轮切换月份」开关，默认开启。关闭后，鼠标滚轮在任务日历上不再切换月份或年份，适合容易误触滚轮的用户；「上月 / 下月」「上一年 / 下一年」等按钮不受影响，仍可正常翻页。"
+          ]
+        },
+        {
+          "kind": "improved",
+          "title": "改进",
+          "items": [
+            "数据库升级到 v19，新增滚轮开关设置；升级保留任务、分类、颜色、设置和历史记录。不支持 v19 的旧版程序不能打开升级后的数据库。"
+          ]
+        },
+        {
+          "kind": "fixed",
+          "title": "修复",
+          "items": []
+        }
+      ],
+      "download": "https://github.com/kongxin123/todo-desktop/releases/download/v0.10.1/TaskCalendar-ImGui-v0.10.1-windows-x64.zip"
+    },
+    {
+      "version": "v0.10.0",
+      "date": "2026-12-11",
+      "sections": [
+        {
+          "kind": "added",
+          "title": "新增",
+          "items": [
+            "「设置 → 外观 → 主题强调色」可自定义按钮、选中项、焦点框和主按钮的颜色。取消勾选「默认」后，可直接用拾色器选色，或输入 `#RRGGBB`；浅色与夜间主题各自按背景推导浅色底、描边、悬停和按下色，同一个颜色在两种主题下都保持可读。未设置时沿用主题自带的蓝色。",
+            "任务日历支持用鼠标滚轮切换月份：向下滚动前进、向上回退，改用触控板时累积到一格才切换，不会一次跳过多月。",
+            "任务日历新增「月视图 / 年视图」切换。年视图用 12 个格子列出全年各月，每格显示该月 1 日的农历或节日，以及按当前分类、状态筛选统计的任务数；点某个月即回到该月，并保留原来的日号（该月没有这一天时取月末）。年视图下滚轮切换年份，「上一年 / 今天 / 下一年」按钮同样可用。"
+          ]
+        },
+        {
+          "kind": "improved",
+          "title": "改进",
+          "items": [
+            "「已完成」「已逾期」等状态色保持红绿语义，不随自定义强调色改变。",
+            "数据库升级到 v18，新增强调色设置；升级保留任务、分类、颜色、设置和历史记录。不支持 v18 的旧版程序不能打开升级后的数据库。"
+          ]
+        },
+        {
+          "kind": "fixed",
+          "title": "修复",
+          "items": []
+        }
+      ],
+      "download": "https://github.com/kongxin123/todo-desktop/releases/download/v0.10.0/TaskCalendar-ImGui-v0.10.0-windows-x64.zip"
+    },
+    {
+      "version": "v0.9.1",
+      "date": "2026-12-10",
+      "sections": [
+        {
+          "kind": "added",
+          "title": "新增",
+          "items": []
+        },
+        {
+          "kind": "improved",
+          "title": "改进",
+          "items": [
+            "降低 Windows 内存占用：直接按需读取系统字体，不再将整份字体复制到进程私有内存。窗口打开和后台驻留时都更省内存，原有字体选项、中文显示和多语言支持不变。"
+          ]
+        },
+        {
+          "kind": "fixed",
+          "title": "修复",
+          "items": []
+        }
+      ],
+      "download": "https://github.com/kongxin123/todo-desktop/releases/download/v0.9.1/TaskCalendar-ImGui-v0.9.1-windows-x64.zip"
+    }
+  ]
+}

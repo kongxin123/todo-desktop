@@ -558,6 +558,33 @@ html:not([data-theme="dark"]) .shot-dark { display: none; }
   background: var(--line-strong);
 }
 .changelog-fallback { font-size: 14.5px; color: var(--faint); }
+.changelog-download {
+  margin-left: auto;
+  font-size: 13px; font-weight: 550;
+  color: var(--accent);
+  padding: 4px 10px;
+  border: 1px solid var(--line);
+  border-radius: 7px;
+  background: var(--panel);
+  transition: border-color .2s var(--ease), color .2s var(--ease), background .2s var(--ease);
+}
+.changelog-download:hover { color: var(--accent-deep); border-color: var(--line-strong); background: var(--paper-2); }
+.changelog-more {
+  margin-top: 26px;
+  display: flex; align-items: center; gap: 16px; flex-wrap: wrap;
+}
+.changelog-more span { font-size: 13px; color: var(--faint); }
+
+/* 更新日志页 */
+.changelog-page { padding-top: 72px; }
+.page-title { font-size: clamp(30px, 3.6vw, 42px); letter-spacing: -.025em; }
+.changelog-actions {
+  margin-top: 28px;
+  display: flex; align-items: center; gap: 14px; flex-wrap: wrap;
+}
+.changelog-actions [data-changelog-more][disabled] { opacity: .55; cursor: progress; }
+.changelog-progress { font-size: 13px; color: var(--faint); font-family: var(--mono); }
+.site-nav a[aria-current="page"] { color: var(--ink); background: var(--nav-hover); }
 
 /* ---------- 页脚 ---------- */
 
