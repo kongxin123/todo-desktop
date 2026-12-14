@@ -333,6 +333,133 @@
     });
   }
 
+  /* ---------- 截图放大查看 ---------- */
+
+  // 只对「当前可见」的截图生效：明暗配对的图由 CSS 按主题只显示一张，
+  // 外观预览的两张图也只显示一张，避免灯箱里混入隐藏的那一半。
+  var shots = Array.prototype.slice.call(document.querySelectorAll(
+    '.window-frame img, .theme-images img'
+  )).filter(function (img) {
+    return !img.hidden && !img.closest('[hidden]') && img.getAttribute('aria-hidden') !== 'true';
+  });
+
+  if (shots.length) {
+    var lightbox = document.createElement('div');
+    lightbox.className = 'lightbox';
+    lightbox.setAttribute('role', 'dialog');
+    lightbox.setAttribute('aria-modal', 'true');
+    lightbox.setAttribute('aria-label', t('ui.lightboxOpen') || '查看大图');
+    lightbox.hidden = true;
+    lightbox.innerHTML =
+      '<button class="lightbox-backdrop" type="button" tabindex="-1"></button>' +
+      '<div class="lightbox-inner">' +
+      '<img class="lightbox-image" alt="">' +
+      '<div class="lightbox-bar">' +
+      '<button class="lightbox-prev" type="button"></button>' +
+      '<span class="lightbox-counter"></span>' +
+      '<button class="lightbox-next" type="button"></button>' +
+      '<button class="lightbox-close" type="button"></button>' +
+      '</div></div>';
+    document.body.appendChild(lightbox);
+
+    var boxImage = lightbox.querySelector('.lightbox-image');
+    var counter = lightbox.querySelector('.lightbox-counter');
+    var prevBtn = lightbox.querySelector('.lightbox-prev');
+    var nextBtn = lightbox.querySelector('.lightbox-next');
+    var closeBtn = lightbox.querySelector('.lightbox-close');
+    var backdrop = lightbox.querySelector('.lightbox-backdrop');
+    var active = -1;
+    var lastFocus = null;
+
+    function visibleShots() {
+      return shots.filter(function (img) {
+        if (img.closest('[hidden]') || img.hidden) return false;
+        // CSS 用 display:none 切换明暗图；只取仍占据布局的那一半。
+        return img.getClientRects().length > 0;
+      });
+    }
+
+    function show(index) {
+      var list = visibleShots();
+      if (!list.length) return;
+      active = (index + list.length) % list.length;
+      var img = list[active];
+      boxImage.src = img.src;
+      boxImage.alt = img.alt || '';
+      counter.textContent = (t('ui.lightboxCounter') || '{1} / {2}')
+        .replace('{1}', String(active + 1)).replace('{2}', String(list.length));
+      prevBtn.setAttribute('aria-label', t('ui.lightboxPrev') || '上一张');
+      nextBtn.setAttribute('aria-label', t('ui.lightboxNext') || '下一张');
+      closeBtn.setAttribute('aria-label', t('ui.lightboxClose') || '关闭');
+      closeBtn.title = closeBtn.getAttribute('aria-label');
+    }
+
+    function open(img) {
+      var list = visibleShots();
+      var index = list.indexOf(img);
+      if (index < 0) return;
+      lastFocus = document.activeElement;
+      lightbox.hidden = false;
+      show(index);
+      document.body.style.overflow = 'hidden';
+      closeBtn.focus();
+    }
+
+    function close() {
+      if (lightbox.hidden) return;
+      lightbox.hidden = true;
+      boxImage.removeAttribute('src');
+      document.body.style.overflow = '';
+      if (lastFocus && lastFocus.focus) lastFocus.focus();
+    }
+
+    function labelShots() {
+      var label = t('ui.lightboxOpen') || '点击放大查看';
+      shots.forEach(function (img) {
+        // 有 data-i18n-alt 的图，以当前语言的 alt 为准重新取一次。
+        var alt = img.alt || '';
+        img.setAttribute('aria-label', alt ? alt + '（' + label + '）' : label);
+      });
+    }
+    labelShots();
+    shots.forEach(function (img) {
+      img.classList.add('is-zoomable');
+      img.setAttribute('tabindex', '0');
+      img.setAttribute('role', 'button');
+      img.addEventListener('click', function () { open(img); });
+      img.addEventListener('keydown', function (event) {
+        if (event.key === 'Enter' || event.key === ' ') {
+          event.preventDefault();
+          open(img);
+        }
+      });
+    });
+
+    prevBtn.addEventListener('click', function () { show(active - 1); });
+    nextBtn.addEventListener('click', function () { show(active + 1); });
+    closeBtn.addEventListener('click', close);
+    backdrop.addEventListener('click', close);
+    document.addEventListener('keydown', function (event) {
+      if (lightbox.hidden) return;
+      if (event.key === 'Escape') close();
+      else if (event.key === 'ArrowLeft') show(active - 1);
+      else if (event.key === 'ArrowRight') show(active + 1);
+      else if (event.key === 'Tab') {
+        // 把焦点留在灯箱内，避免背景页面被键盘操作。
+        event.preventDefault();
+        closeBtn.focus();
+      }
+    });
+    document.addEventListener('site:themechange', function () {
+      if (!lightbox.hidden) close();
+    });
+    document.addEventListener('site:langchange', function () {
+      lightbox.setAttribute('aria-label', t('ui.lightboxOpen') || '查看大图');
+      labelShots();
+      if (!lightbox.hidden) show(active);
+    });
+  }
+
   /* ---------- 滚动入场 ---------- */
 
   var targets = Array.prototype.slice.call(document.querySelectorAll('.reveal'));

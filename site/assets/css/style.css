@@ -586,6 +586,65 @@ html:not([data-theme="dark"]) .shot-dark { display: none; }
 .changelog-progress { font-size: 13px; color: var(--faint); font-family: var(--mono); }
 .site-nav a[aria-current="page"] { color: var(--ink); background: var(--nav-hover); }
 
+/* ---------- 截图放大查看 ---------- */
+
+img.is-zoomable { cursor: zoom-in; }
+
+.lightbox {
+  position: fixed; inset: 0; z-index: 100;
+  display: grid; place-items: center;
+  padding: 32px;
+}
+.lightbox[hidden] { display: none !important; }
+.lightbox-backdrop {
+  position: absolute; inset: 0;
+  border: 0; padding: 0; cursor: zoom-out;
+  background: rgba(8, 10, 16, .88);
+  backdrop-filter: blur(6px);
+  -webkit-backdrop-filter: blur(6px);
+}
+.lightbox-inner {
+  position: relative;
+  display: grid; gap: 14px;
+  max-width: min(100%, 1400px);
+  max-height: 100%;
+  justify-items: center;
+}
+.lightbox-image {
+  display: block;
+  max-width: 100%; max-height: calc(100vh - 128px);
+  width: auto; height: auto;
+  object-fit: contain;
+  border-radius: 10px;
+  background: var(--panel);
+  box-shadow: 0 24px 80px -20px rgba(0, 0, 0, .8);
+}
+.lightbox-bar {
+  display: flex; align-items: center; gap: 10px;
+  color: #eef1f7;
+}
+.lightbox-bar button {
+  appearance: none; cursor: pointer;
+  width: 36px; height: 36px;
+  border: 1px solid rgba(255, 255, 255, .28);
+  border-radius: 9px;
+  background: rgba(255, 255, 255, .08);
+  color: #fff;
+  font: inherit; font-size: 18px; line-height: 1;
+  display: grid; place-items: center;
+  transition: background .2s var(--ease), border-color .2s var(--ease);
+}
+.lightbox-bar button:hover { background: rgba(255, 255, 255, .2); border-color: rgba(255, 255, 255, .55); }
+.lightbox-prev::before { content: "‹"; }
+.lightbox-next::before { content: "›"; }
+.lightbox-close::before { content: "×"; font-size: 22px; }
+.lightbox-counter { font-family: var(--mono); font-size: 13px; min-width: 62px; text-align: center; }
+
+@media (max-width: 560px) {
+  .lightbox { padding: 16px; }
+  .lightbox-image { max-height: calc(100vh - 112px); }
+}
+
 /* ---------- 页脚 ---------- */
 
 .site-footer { padding: 56px 0 64px; border-top: 1px solid var(--line-soft); }
