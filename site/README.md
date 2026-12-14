@@ -11,7 +11,7 @@ site/
   assets/
     css/style.css       含浅色与夜间两套 CSS 变量（html[data-theme="dark"]）
     js/i18n.js          三语文案字典与语言切换
-    js/site.js          站点明暗主题、视图切换、外观对比、滚动入场
+    js/site.js          站点外观模式（跟随系统 / 浅色 / 深色）、视图切换、外观对比、滚动入场
     app-icon.png        应用图标（来源 winres/app-icon.png）
     favicon.png         32×32
     favicon-64.png      64×64
@@ -64,7 +64,8 @@ sh site/release.sh --check  # 只检查，不一致时以非零状态退出
 
 站点为夜间时，页面上的界面截图也会换成夜间主题版本（`shot-light` / `shot-dark` 成对出现，由 CSS 按 `html[data-theme]` 切换）。「外观」预览默认跟随站点配色；手动点选浅色或夜间后，仅此处的预览会保留所选配色，刷新页面后恢复跟随。
 
-- 优先级：localStorage（`taskcalendar.site.theme`）→ 系统偏好（`prefers-color-scheme`）→ 浅色。选择在 `<head>` 内联脚本中完成，深色模式下不会闪白屏。
-- 顶栏月亮/太阳按钮手动切换并记忆；未手动选择时跟随系统变化。
+- 外观模式：跟随系统 / 浅色 / 深色，由顶栏的三段图标按钮切换，默认跟随系统。`html[data-theme-mode]` 保存模式，`html[data-theme]` 保存最终解析出的明暗。
+- 优先级：localStorage（`taskcalendar.site.theme`，值为 `system` / `light` / `dark`）→ 默认 `system`。选择在 `<head>` 内联脚本中完成，深色模式下不会闪白屏。
+- 手动选择浅色或深色后不受系统影响；切回「跟随系统」时按 `prefers-color-scheme` 显示，并在系统切换时实时更新。按钮支持左右方向键、Home、End，提示文字随语言切换。
 - 两套配色都满足 WCAG AA 对比度（正文 ≥ 7:1，辅助文字 ≥ 5:1）。
 

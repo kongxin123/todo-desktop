@@ -16,56 +16,68 @@
     return '';
   }
 
-  /* ---------- 明暗主题 ---------- */
+  /* ---------- 明暗主题：跟随系统 / 浅色 / 深色 ---------- */
 
-  function readSavedTheme() {
+  function readSavedMode() {
     try {
       var saved = localStorage.getItem(themeStorageKey);
-      if (saved === 'light' || saved === 'dark') return saved;
+      if (saved === 'system' || saved === 'light' || saved === 'dark') return saved;
     } catch (e) {}
-    return null;
+    return 'system';
   }
 
-  function applyTheme(theme, persist) {
-    var dark = theme === 'dark';
-    document.documentElement.dataset.theme = dark ? 'dark' : 'light';
-    if (themeMeta) themeMeta.setAttribute('content', themeColors[dark ? 'dark' : 'light']);
+  // mode 是用户的选择，theme 是最终解析出的明暗；两者分开，跟随系统时随系统实时变化。
+  function applyTheme(mode, persist) {
+    if (mode !== 'system' && mode !== 'light' && mode !== 'dark') mode = 'system';
+    var dark = mode === 'dark' || (mode === 'system' && darkQuery.matches);
+    var theme = dark ? 'dark' : 'light';
 
-    var toggle = document.querySelector('[data-theme-toggle]');
-    if (toggle) {
-      var label = dark ? t('ui.themeToLight') || '切换到浅色配色' : t('ui.themeToDark') || '切换到夜间配色';
-      toggle.setAttribute('aria-pressed', dark ? 'true' : 'false');
-      toggle.setAttribute('aria-label', label);
-      toggle.setAttribute('title', label);
-    }
+    document.documentElement.dataset.themeMode = mode;
+    document.documentElement.dataset.theme = theme;
+    if (themeMeta) themeMeta.setAttribute('content', themeColors[theme]);
+
+    var buttons = document.querySelectorAll('[data-theme-value]');
+    Array.prototype.forEach.call(buttons, function (button) {
+      var on = button.getAttribute('data-theme-value') === mode;
+      button.setAttribute('aria-pressed', on ? 'true' : 'false');
+      button.setAttribute('tabindex', on ? '0' : '-1');
+    });
 
     if (persist) {
-      try { localStorage.setItem(themeStorageKey, dark ? 'dark' : 'light'); } catch (e) {}
+      try { localStorage.setItem(themeStorageKey, mode); } catch (e) {}
     }
 
-    document.dispatchEvent(new CustomEvent('site:themechange', { detail: { theme: dark ? 'dark' : 'light' } }));
+    document.dispatchEvent(new CustomEvent('site:themechange', { detail: { theme: theme, mode: mode } }));
   }
 
-  applyTheme(document.documentElement.dataset.theme === 'dark' ? 'dark' : 'light', false);
+  applyTheme(readSavedMode(), false);
 
-  // 没有手动选择时，跟随系统设置变化。
+  // 跟随系统时，系统切换明暗立即生效；手动选择后不受系统影响。
   if (typeof darkQuery.addEventListener === 'function') {
-    darkQuery.addEventListener('change', function (event) {
-      if (readSavedTheme()) return;
-      applyTheme(event.matches ? 'dark' : 'light', false);
+    darkQuery.addEventListener('change', function () {
+      if (readSavedMode() !== 'system') return;
+      applyTheme('system', false);
     });
   }
 
-  var themeToggle = document.querySelector('[data-theme-toggle]');
-  if (themeToggle) {
-    themeToggle.addEventListener('click', function () {
-      applyTheme(document.documentElement.dataset.theme === 'dark' ? 'light' : 'dark', true);
+  var themeButtons = Array.prototype.slice.call(document.querySelectorAll('[data-theme-value]'));
+  themeButtons.forEach(function (button, i) {
+    button.addEventListener('click', function () {
+      applyTheme(button.getAttribute('data-theme-value'), true);
     });
-  }
-
-  // 切换语言后，主题按钮的提示文字也要跟着换。
-  document.addEventListener('site:langchange', function () {
-    applyTheme(document.documentElement.dataset.theme === 'dark' ? 'dark' : 'light', false);
+    // 左右方向键在三个按钮之间移动，和分段控件一致。
+    button.addEventListener('keydown', function (event) {
+      var next = null;
+      if (event.key === 'ArrowRight') next = (i + 1) % themeButtons.length;
+      else if (event.key === 'ArrowLeft') next = (i - 1 + themeButtons.length) % themeButtons.length;
+      else if (event.key === 'Home') next = 0;
+      else if (event.key === 'End') next = themeButtons.length - 1;
+      if (next !== null) {
+        event.preventDefault();
+        themeButtons[next].focus();
+        applyTheme(themeButtons[next].getAttribute('data-theme-value'), true);
+      }
+    });
   });
 
   /* ---------- 顶栏：滚动后加分隔线 ---------- */
