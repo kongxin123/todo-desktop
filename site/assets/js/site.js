@@ -335,13 +335,10 @@
 
   /* ---------- 截图放大查看 ---------- */
 
-  // 只对「当前可见」的截图生效：明暗配对的图由 CSS 按主题只显示一张，
-  // 外观预览的两张图也只显示一张，避免灯箱里混入隐藏的那一半。
+  // 所有可放大的截图：首屏、细节、外观预览，以及 #views 四个标签页里的图。
   var shots = Array.prototype.slice.call(document.querySelectorAll(
-    '.window-frame img, .theme-images img'
-  )).filter(function (img) {
-    return !img.hidden && !img.closest('[hidden]') && img.getAttribute('aria-hidden') !== 'true';
-  });
+    '.window-frame img, .theme-images img, .viewer-panel img'
+  ));
 
   if (shots.length) {
     var lightbox = document.createElement('div');
@@ -353,54 +350,82 @@
     lightbox.innerHTML =
       '<button class="lightbox-backdrop" type="button" tabindex="-1"></button>' +
       '<div class="lightbox-inner">' +
+      '<div class="lightbox-stage">' +
+      '<button class="lightbox-nav lightbox-prev" type="button"></button>' +
       '<img class="lightbox-image" alt="">' +
+      '<button class="lightbox-nav lightbox-next" type="button"></button>' +
+      '</div>' +
+      '<div class="lightbox-caption"></div>' +
       '<div class="lightbox-bar">' +
-      '<button class="lightbox-prev" type="button"></button>' +
       '<span class="lightbox-counter"></span>' +
-      '<button class="lightbox-next" type="button"></button>' +
       '<button class="lightbox-close" type="button"></button>' +
       '</div></div>';
     document.body.appendChild(lightbox);
 
     var boxImage = lightbox.querySelector('.lightbox-image');
+    var boxCaption = lightbox.querySelector('.lightbox-caption');
     var counter = lightbox.querySelector('.lightbox-counter');
     var prevBtn = lightbox.querySelector('.lightbox-prev');
     var nextBtn = lightbox.querySelector('.lightbox-next');
     var closeBtn = lightbox.querySelector('.lightbox-close');
     var backdrop = lightbox.querySelector('.lightbox-backdrop');
-    var active = -1;
+    var activeImg = null;
     var lastFocus = null;
 
+    // 只列出此刻真正可见的截图：明暗配对的只显示当前主题那张，
+    // 外观预览两张择一，#views 里只显示当前标签页那张。
     function visibleShots() {
       return shots.filter(function (img) {
-        if (img.closest('[hidden]') || img.hidden) return false;
-        // CSS 用 display:none 切换明暗图；只取仍占据布局的那一半。
-        return img.getClientRects().length > 0;
+        if (img.hidden || img.closest('[hidden]')) return false;
+        // 明暗配对的另一半由 CSS display:none 隐藏，外观预览与 #views
+        // 标签页也如此；aria-hidden 只影响读屏器，不代表图片不可见。
+        var style = window.getComputedStyle(img);
+        return style.display !== 'none' && style.visibility !== 'hidden';
       });
     }
 
-    function show(index) {
+    function captionFor(img) {
+      // #views 的图片用同面板的说明文字作为大图说明。
+      var note = img.closest('.viewer-panel') && img.parentElement.querySelector('[data-view-caption]');
+      if (note) {
+        var keys = note.getAttribute('data-view-caption').split('|');
+        var heading = t(keys[0]) || '';
+        var body = t(keys[1]) || '';
+        if (heading || body) return heading + (body ? ' · ' + body : '');
+      }
+      return img.alt || '';
+    }
+
+    function show(img) {
       var list = visibleShots();
       if (!list.length) return;
-      active = (index + list.length) % list.length;
-      var img = list[active];
+      var index = list.indexOf(img);
+      if (index < 0) index = 0;
+      activeImg = img;
       boxImage.src = img.src;
       boxImage.alt = img.alt || '';
+      boxCaption.textContent = captionFor(img);
+      boxCaption.hidden = !boxCaption.textContent;
       counter.textContent = (t('ui.lightboxCounter') || '{1} / {2}')
-        .replace('{1}', String(active + 1)).replace('{2}', String(list.length));
+        .replace('{1}', String(index + 1)).replace('{2}', String(list.length));
       prevBtn.setAttribute('aria-label', t('ui.lightboxPrev') || '上一张');
       nextBtn.setAttribute('aria-label', t('ui.lightboxNext') || '下一张');
       closeBtn.setAttribute('aria-label', t('ui.lightboxClose') || '关闭');
       closeBtn.title = closeBtn.getAttribute('aria-label');
     }
 
-    function open(img) {
+    function step(dir) {
       var list = visibleShots();
-      var index = list.indexOf(img);
-      if (index < 0) return;
+      if (!list.length || !activeImg) return;
+      var index = list.indexOf(activeImg);
+      show(list[(index + dir + list.length) % list.length]);
+    }
+
+    function open(img) {
+      if (!visibleShots().length || visibleShots().indexOf(img) < 0) return;
       lastFocus = document.activeElement;
       lightbox.hidden = false;
-      show(index);
+      show(img);
       document.body.style.overflow = 'hidden';
       closeBtn.focus();
     }
@@ -416,7 +441,6 @@
     function labelShots() {
       var label = t('ui.lightboxOpen') || '点击放大查看';
       shots.forEach(function (img) {
-        // 有 data-i18n-alt 的图，以当前语言的 alt 为准重新取一次。
         var alt = img.alt || '';
         img.setAttribute('aria-label', alt ? alt + '（' + label + '）' : label);
       });
@@ -435,17 +459,16 @@
       });
     });
 
-    prevBtn.addEventListener('click', function () { show(active - 1); });
-    nextBtn.addEventListener('click', function () { show(active + 1); });
+    prevBtn.addEventListener('click', function () { step(-1); });
+    nextBtn.addEventListener('click', function () { step(1); });
     closeBtn.addEventListener('click', close);
     backdrop.addEventListener('click', close);
     document.addEventListener('keydown', function (event) {
       if (lightbox.hidden) return;
       if (event.key === 'Escape') close();
-      else if (event.key === 'ArrowLeft') show(active - 1);
-      else if (event.key === 'ArrowRight') show(active + 1);
+      else if (event.key === 'ArrowLeft') step(-1);
+      else if (event.key === 'ArrowRight') step(1);
       else if (event.key === 'Tab') {
-        // 把焦点留在灯箱内，避免背景页面被键盘操作。
         event.preventDefault();
         closeBtn.focus();
       }
@@ -456,7 +479,7 @@
     document.addEventListener('site:langchange', function () {
       lightbox.setAttribute('aria-label', t('ui.lightboxOpen') || '查看大图');
       labelShots();
-      if (!lightbox.hidden) show(active);
+      if (!lightbox.hidden && activeImg) show(activeImg);
     });
   }
 
