@@ -183,7 +183,7 @@ go vet ./...
 **正式 Windows x64 ZIP 只能由 [Windows release](.github/workflows/windows-release.yml) 在 GitHub Actions 上构建、验证并发布。** 本地构建只用于预检，不得手工创建 Release、上传本地 ZIP 或替换已发布的附件。
 
 1. 参照 [GitHub Releases](../../releases) 递增 [VERSION](VERSION)，在 `docs/releases/<版本号>.md` 写明相对上一个发布版本的实际新增、改进和修复。按[官网同步流程](site/README.md#同步新版本)同步更新日志、版本与下载链接，运行 `sh site/release.sh --check`。
-2. 在 Windows 上把 Go 和 Zig 加入 `PATH`，运行 `powershell -NoProfile -ExecutionPolicy Bypass -File .\scripts\package-windows.ps1`。脚本测试、静态检查、编译通用 x64 程序，再打包并逐项比对 ZIP 内容。任何文件缺失、重复、内容不同或出现未列出的文件，都不会生成可交付的 ZIP。同名包不会被覆盖。
+2. 在 Windows 上运行 `powershell -NoProfile -ExecutionPolicy Bypass -File .\scripts\package-windows.ps1`。脚本会从 `PATH` 及常见安装目录查找 Go 和 Zig，也可用 `-GoPath`、`-ZigPath` 明确指定；随后测试、静态检查、编译通用 x64 程序，再打包并逐项比对 ZIP 内容。任何文件缺失、重复、内容不同或出现未列出的文件，都不会生成可交付的 ZIP。同名包不会被覆盖。
 3. 只提交本次改动，按仓库规则合入 `main`。PR 上的工作流只构建和验证；版本变更进入 `main` 后才会正式发布，也可在 `main` 上手动运行该工作流重试。从当前工作流的 Windows 构建下载 ZIP 后，发布步骤验证 SHA-256、版本和官网数据，再将唯一 ZIP 附件发布到该提交对应的标签。旧版本和已发布版本不能被替换。
 4. 到 GitHub Releases 确认标签、正文和 ZIP，下载实际附件并核对 SHA-256 与文件清单。解压后用 `-version` 验证程序版本（不会打开界面或读取任务数据），再确认主窗口能打开。不要提交构建产物或用本地包代替正式版。
 
