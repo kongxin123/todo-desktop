@@ -431,16 +431,16 @@ func (a *app) settingsEditor() {
 			Secret: strings.TrimSpace(text(secret)), Keyword: strings.TrimSpace(text(keyword))}
 		if id == testID {
 			if a.reminders.testing != nil {
-				setText(result, "已有测试正在发送，请稍候")
+				setText(result, tr("settings.robot.test_busy"))
 				return
 			}
 			testCfg := cfg
 			testCfg.Enabled = true
 			if err := testCfg.Validate(); err != nil {
-				a.warn(d.h, err.Error())
+				a.warn(d.h, trError(err))
 				return
 			}
-			if a.confirm(d.h, "发送钉钉测试", "将向填写的钉钉群发送一条不包含任务内容的测试消息。确定发送吗？") {
+			if a.confirm(d.h, tr("settings.robot.test_title"), tr("settings.robot.test_confirm")) {
 				a.testRobot(d, test, result, testCfg)
 			}
 			return

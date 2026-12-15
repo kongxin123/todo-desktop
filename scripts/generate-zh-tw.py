@@ -31,6 +31,12 @@ TERM_OVERRIDES = {
     "文档": "文件",
     "保存": "儲存",
     "设置": "設定",
+    "数据": "資料",
+    "数据库": "資料庫",
+    "存储": "儲存",
+    "备注": "備註",
+    "冲突": "衝突",
+    "云同步": "雲端同步",
     "日历": "日曆",
     "日历年": "日曆年",
     "万年历": "萬年曆",
@@ -42,23 +48,29 @@ TERM_OVERRIDES = {
     "复制": "複製",
     "重复": "重複",
     "程序": "程式",
-    "應用程序": "應用程式",
+    "应用程序": "應用程式",
     "启动应用": "啟動應用程式",
+    "应用按": "應用依",
     "窗口": "視窗",
     "屏幕": "螢幕",
     "打印机": "印表機",
     "打印": "列印",
     "搜索": "搜尋",
     "查看": "檢視",
+    "视图": "檢視",
     "信息": "資訊",
+    "消息": "訊息",
     "默认": "預設",
     "软件": "軟體",
     "硬件": "硬體",
+    "字体": "字型",
+    "字符": "字元",
     "缓存": "快取",
     "内存": "記憶體",
     "网络": "網路",
     "在线": "線上",
     "离线": "離線",
+    "联网": "聯網",
     "后台": "背景",
     "国务院": "行政院",
     "托盘": "托盤",
@@ -68,13 +80,42 @@ TERM_OVERRIDES = {
     "光盘": "光碟",
     "优盘": "隨身碟",
     "网盘": "雲端硬碟",
+    "自定义": "自訂",
+    "创建": "建立",
+    "添加": "新增",
+    "打开任务": "開啟任務",
+    "鼠标": "滑鼠",
+    "键盘": "鍵盤",
+    "登录": "登入",
+    "导入": "匯入",
+    "支持": "支援",
+    "加载": "載入",
+    "内置": "內建",
+    "菜单": "選單",
+    "弹出菜单": "彈出式選單",
+    "控件": "控制項",
+    "交互": "互動",
+    "链接": "連結",
+    "标识": "代碼",
+    "示例": "範例",
+    "绘制": "繪製",
+    "滚动条": "捲軸",
+    "滚动": "捲動",
     "周": "週",
     "后天": "後天",
     "后": "後",
+    "于": "於",
     "里": "裡",
     "并": "並",
     "其余": "其餘",
     "谷雨": "穀雨",
+}
+
+# Phrases applied after character conversion. Windows maps 岩 to 巖 even in
+# place names and product names, so a few words need their Taiwan spelling
+# restored once the conversion is done.
+POST_TERMS = {
+    "霧巖灰": "霧岩灰",
 }
 
 # These values are literal Chinese lunar date names, not UI sentences. Force
@@ -126,13 +167,19 @@ def apply_terms(text: str) -> str:
     return "".join(out)
 
 
+def apply_post_terms(text: str) -> str:
+    for source, target in POST_TERMS.items():
+        text = text.replace(source, target)
+    return text
+
+
 def main() -> None:
     source = json.loads(SOURCE.read_text(encoding="utf-8"))
     target = dict(source)
     target["locale"] = "zh-tw"
     target["name"] = "繁體中文"
     target["messages"] = {
-        key: LUNAR_LABELS.get(text, traditional(apply_terms(text)))
+        key: LUNAR_LABELS.get(text, apply_post_terms(traditional(apply_terms(text))))
         for key, text in source["messages"].items()
     }
     TARGET.write_text(json.dumps(target, ensure_ascii=False, indent=2) + "\n", encoding="utf-8", newline="\n")

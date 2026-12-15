@@ -1,6 +1,39 @@
 {
-  "version": "v0.15.4",
+  "version": "v0.15.5",
   "entries": [
+    {
+      "version": "v0.15.5",
+      "date": "2026-12-15",
+      "sections": [
+        {
+          "kind": "added",
+          "title": "新增",
+          "items": [
+            "语言包为「语言标识无效」「已有测试正在发送」新增文案，钉钉测试消息也按界面语言生成，不再固定为中文。"
+          ]
+        },
+        {
+          "kind": "improved",
+          "title": "改进",
+          "items": [
+            "通知、提醒和历史记录现在在所有内置语言中都有对应文案：升级到本版后，程序会刷新旧版生成且未改动过内容的 `data/languages/*.json`，简体中文和繁體中文用户不必再手动删除语言包文件就能看到中文。",
+            "`data/languages` 中只翻译了部分条目的语言包不会因新版新增文案而显示英文：`zh-cn.json`、`zh-tw.json`、`en.json` 缺少的条目先用该语言的内置文案，只有其他语言缺少的条目才显示英文。自己改动过的文件不会被覆盖。",
+            "内置繁體中文包按台湾用语重新校对，例如「檔案」「資料」「資料夾」「設定」「儲存」「訊息」「帳」「匯入」「載入」「內建」「自訂」「建立」「新增」「滑鼠」「字型」「字元」「檢視」「連結」「代碼」「捲軸」「關於」「於」「霧岩灰」，界面用词与简体版一一对应。",
+            "「设置」中的界面语言说明和语言包制作指南按新的补齐规则更新，说明哪些文件会被刷新、哪些保持原样。"
+          ]
+        },
+        {
+          "kind": "fixed",
+          "title": "修复",
+          "items": [
+            "修复升级后通知面板、逾期与提前提醒设置、铃铛提示等新增界面仍显示英文的问题：旧版程序生成的语言包文件原先优先于内置文案，缺少的条目直接回退英文。",
+            "修复语言选择为空（旧版数据库的默认值）时忽略已编辑的 `data/languages/zh-cn.json` 的问题。",
+            "修复繁體中文下通知面板「打开任务」显示为「打開任務」等用语不一致的问题。"
+          ]
+        }
+      ],
+      "download": "https://github.com/kongxin123/todo-desktop/releases/download/v0.15.5/TaskCalendar-ImGui-v0.15.5-windows-x64.zip"
+    },
     {
       "version": "v0.15.4",
       "date": "2026-12-15",
@@ -66,32 +99,6 @@
         }
       ],
       "download": "https://github.com/kongxin123/todo-desktop/releases/download/v0.15.3/TaskCalendar-ImGui-v0.15.3-windows-x64.zip"
-    },
-    {
-      "version": "v0.15.2",
-      "date": "2026-12-14",
-      "sections": [
-        {
-          "kind": "added",
-          "title": "新增",
-          "items": []
-        },
-        {
-          "kind": "improved",
-          "title": "改进",
-          "items": [
-            "官网静态资源引用的版本号查询参数在每次发布时正确更新，避免新版上线后浏览器继续使用旧缓存。"
-          ]
-        },
-        {
-          "kind": "fixed",
-          "title": "修复",
-          "items": [
-            "修复更新日志页在部分浏览器上因缓存了旧脚本导致首次打开不显示版本列表的问题。"
-          ]
-        }
-      ],
-      "download": "https://github.com/kongxin123/todo-desktop/releases/download/v0.15.2/TaskCalendar-ImGui-v0.15.2-windows-x64.zip"
     }
   ]
 }

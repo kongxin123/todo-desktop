@@ -374,7 +374,7 @@ func (v *imguiView) drawRobotSettings(next *dingtalk.Config, showSecrets *bool, 
 			a.reminders.testing = ch
 			v.testModal = modalID
 			v.testResult = ""
-			go func() { ch <- a.sendRobot(a.ctx, cfg, "任务日程：这是一条钉钉机器人测试消息。") }()
+			go func() { ch <- a.sendRobot(a.ctx, cfg, tr("settings.robot.test_message", tr("app.name"))) }()
 		})
 	}
 }

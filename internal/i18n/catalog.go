@@ -84,10 +84,11 @@ type Set struct {
 func (s Set) Choices() []*Catalog { return append([]*Catalog(nil), s.choices...) }
 
 // Lookup returns nil if a saved locale is no longer present. The empty setting
-// means Simplified Chinese (including databases from before language selection).
+// means Simplified Chinese, including databases saved before language
+// selection, and uses an edited data/languages/zh-cn.json when one is loaded.
 func (s Set) Lookup(id string) *Catalog {
 	if id == "" {
-		return chinese
+		id = DefaultLocale
 	}
 	return s.byID[strings.ToLower(id)]
 }
@@ -102,7 +103,10 @@ func (s Set) Resolve(id string) *Catalog {
 // Load reads only regular JSON files in dir. A bad file does not affect other
 // packs or startup. A file whose locale matches a built-in replaces that
 // built-in for this run, so editing data/languages/zh-cn.json takes effect
-// without a rebuild. Other packs cannot replace an earlier valid pack.
+// without a rebuild. Entries the file leaves out keep the built-in text of the
+// same language, then English, so an older or partial copy never falls back to
+// another language just because a release added messages. Other packs cannot
+// replace an earlier valid pack.
 func Load(dir string) (Set, []error) {
 	set := Set{choices: []*Catalog{chinese, english, taiwanese}, byID: map[string]*Catalog{
 		chinese.id: chinese, english.id: english, taiwanese.id: taiwanese,
@@ -166,7 +170,27 @@ func loadFile(path string) (*Catalog, error) {
 	if len(data) > maxPackBytes {
 		return nil, fmt.Errorf("file exceeds %d KiB", maxPackBytes>>10)
 	}
-	return decodePack(data, english)
+	return decodePack(data, packFallback(data))
+}
+
+// packFallback picks the catalog a file's missing entries resolve to. A file
+// that overrides a built-in language falls back to that built-in, so a pack
+// installed by an older release keeps its language for messages added since;
+// only other locales use English.
+func packFallback(data []byte) *Catalog {
+	var header struct {
+		Locale string `json:"locale"`
+	}
+	if err := json.Unmarshal(bytes.TrimPrefix(data, []byte("\xef\xbb\xbf")), &header); err != nil {
+		return english
+	}
+	switch strings.ToLower(header.Locale) {
+	case chinese.id:
+		return chinese
+	case taiwanese.id:
+		return taiwanese
+	}
+	return english
 }
 
 func decodePack(data []byte, fallback *Catalog) (*Catalog, error) {

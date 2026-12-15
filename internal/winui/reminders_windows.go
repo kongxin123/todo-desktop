@@ -315,8 +315,10 @@ func (a *app) testRobot(d *dialog, button, status hwnd, cfg dingtalk.Config) {
 	ch := make(chan error, 1)
 	r.testing, r.testDialog, r.testButton, r.testStatus = ch, d, button, status
 	enable(button, false)
-	setText(status, "测试消息正在发送…")
-	go func() { ch <- a.sendRobot(a.ctx, cfg, "任务日程：这是一条钉钉机器人测试消息。") }()
+	setText(status, tr("settings.robot.testing"))
+	go func() {
+		ch <- a.sendRobot(a.ctx, cfg, tr("settings.robot.test_message", tr("app.name")))
+	}()
 }
 
 func (a *app) pollRobot(now time.Time) {
