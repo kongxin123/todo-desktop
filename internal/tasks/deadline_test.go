@@ -77,8 +77,13 @@ func TestDeadlineStrongReminderShowsOnceOnDeadlineDay(t *testing.T) {
 		t.Fatal(err)
 	}
 	expectNoReminder(t, s, reminderDate(12, 12, 0))
-	// The next day is past the deadline, so the alert does not repeat.
-	expectNoReminder(t, s, reminderDate(13, 9, 0))
+	// The next day is past the deadline, so the strong alert does not repeat.
+	// Only the configured overdue repeats remain, which are checked separately.
+	for _, item := range s.DueNotifications(reminderDate(13, 9, 0)) {
+		if item.Key.Kind == tasks.DeadlineStrong {
+			t.Fatal("the strong alert must not repeat the day after the deadline")
+		}
+	}
 }
 
 func TestDeadlineStrongUsesDeadlineTimeAndSkipsClosedTasks(t *testing.T) {
@@ -108,6 +113,8 @@ func TestDeadlineReminderHandlesLeadsAcrossDays(t *testing.T) {
 
 func TestMissedDeadlineAlertIsRecoveredOnce(t *testing.T) {
 	s := tasks.DefaultState()
+	// Keep the configured overdue repeats out of the way for this test.
+	s.Settings.OverdueReminder = &tasks.OverdueOptions{}
 	deadlineTask(t, &s, tasks.Task{Title: "隔天开机", Deadline: "2026-12-12"})
 	// The app was closed on the deadline day; the first run afterwards shows
 	// the alert once, and acknowledging it stops further repeats.

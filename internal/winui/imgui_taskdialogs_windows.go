@@ -158,6 +158,7 @@ func (v *imguiView) taskEditor(original tasks.Task) {
 	every := strconv.Itoa(max(1, original.Repeat.Every))
 	reminder := newTaskReminderDraft(original)
 	reminder.syncDeadline(original)
+	policies := newTaskReminderPolicyDraft(original, v.a.state.Settings)
 	var weekdays [7]bool
 	for i := range weekdays {
 		weekdays[i] = original.Repeat.Weekdays&(1<<i) != 0
@@ -320,6 +321,7 @@ func (v *imguiView) taskEditor(original tasks.Task) {
 			}
 			next.Reminder.Clock = clock
 		}
+		next.OverdueReminder, next.AdvanceReminder = policies.options(next.Deadline)
 		if original.Repeats() && (original.Repeat != next.Repeat || original.Start != next.Start) {
 			hasChecks := slices.ContainsFunc(original.Subtasks, func(item tasks.Subtask) bool { return len(item.Completed) > 0 })
 			if len(original.History) > 0 || hasChecks {
@@ -416,6 +418,7 @@ func (v *imguiView) taskEditor(original tasks.Task) {
 			}
 			ui.Space(4)
 			v.drawTaskReminder(&reminder, tasks.Day(strings.TrimSpace(deadline)))
+			v.drawTaskReminderPolicies(policies, tasks.Day(strings.TrimSpace(deadline)))
 			ui.Space(4)
 
 			ui.Text(tr("task.field.repeat"), ui.TextRegular)
@@ -542,6 +545,13 @@ func (v *imguiView) taskViewer(row tasks.Occurrence) {
 	if t.Deadline != "" {
 		height += 24
 	}
+	// The reminder summary lines are wrapped, so leave room for each one.
+	if v.a.state.OverdueReminderEnabled(t) {
+		height += 34
+	}
+	if v.a.state.AdvanceReminderEnabled(t) {
+		height += 34
+	}
 	v.openModal(tr("task.details.title"), ui.Vec{X: 600, Y: height}, true, func() {
 		if ui.Child("task-details", imguiTaskDialogBodySize(), ui.ChildPadding) {
 			ui.Text(tr("task.field.title"), ui.TextMuted)
@@ -580,6 +590,15 @@ func (v *imguiView) taskViewer(row tasks.Occurrence) {
 			}
 			if alert := deadlineAlertText(t); alert != "" {
 				ui.Text(tr("task.details.deadlineAlert", alert), ui.TextRegular)
+			}
+			if v.a.state.OverdueReminderEnabled(t) {
+				o := v.a.state.OverdueOptionsFor(t)
+				ui.Wrap(tr("task.details.overdueRepeat", reminderIntervalText(o.DesktopMinutes),
+					reminderIntervalText(o.DingTalkMinutes)), ui.TextRegular)
+			}
+			if v.a.state.AdvanceReminderEnabled(t) {
+				a := v.a.state.AdvanceOptionsFor(t)
+				ui.Wrap(tr("task.details.advanceReminder", advanceLeadSummary(a.Offsets)), ui.TextRegular)
 			}
 			if current, ok := v.a.state.Occurrence(row.Ref(), time.Now()); ok && len(current.Task.Subtasks) > 0 {
 				done, total := current.SubtaskProgress()

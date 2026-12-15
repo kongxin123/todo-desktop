@@ -206,6 +206,19 @@ func (v *imguiView) drawSidebar() {
 		}
 		v.taskEditor(draft)
 	}
+	notificationsAt := ui.Vec{X: p.X + 4, Y: ui.Cursor().Y}
+	ui.Place(notificationsAt)
+	if ui.IconButton(tr("board.notifications"), ui.NotificationIcon) {
+		v.notificationPanel()
+	}
+	unread := v.a.state.NotificationUnread()
+	if unread > 0 {
+		// A count badge, capped so it stays legible in the narrow sidebar.
+		ui.Box(ui.Vec{X: notificationsAt.X + 17, Y: notificationsAt.Y + 3},
+			ui.Vec{X: notificationsAt.X + 30, Y: notificationsAt.Y + 13}, ui.Accent, ui.NoColor, 5)
+		ui.TextAt(ui.Vec{X: notificationsAt.X + 17, Y: notificationsAt.Y + 2},
+			ui.Vec{X: notificationsAt.X + 30, Y: notificationsAt.Y + 13}, badgeText(unread), ui.OnAccent, 9, .5)
+	}
 	settingsAt := ui.Vec{X: p.X + 4, Y: ui.Cursor().Y}
 	ui.Place(settingsAt)
 	if ui.IconButton(tr("board.settings"), ui.SettingsIcon) {
@@ -219,6 +232,14 @@ func (v *imguiView) drawSidebar() {
 	if ui.IconButton(tr("board.about"), ui.InfoIcon) {
 		v.aboutEditor()
 	}
+}
+
+// badgeText keeps the unread badge readable: above 99 it shows 99+.
+func badgeText(n int) string {
+	if n > 99 {
+		return "99+"
+	}
+	return strconv.Itoa(n)
 }
 
 func (v *imguiView) setBoardMode(mode imguiBoardMode) {

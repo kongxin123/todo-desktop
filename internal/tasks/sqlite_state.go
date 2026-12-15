@@ -5,13 +5,59 @@ import (
 	"database/sql/driver"
 	"encoding/json"
 	"reflect"
+	"time"
 
 	"todo-desktop/internal/i18n"
 )
 
 const taskColumns = `id, position, title, notes, category_id, start_day, clock, deadline, deadline_clock, color_id,
 repeat_unit, repeat_every, repeat_weekdays, repeat_until, reminder_enabled, reminder_anchor, reminder_lead, reminder_clock, reminder_delivery, status,
-lunar_start, lunar_deadline`
+lunar_start, lunar_deadline, overdue_reminder, advance_reminder`
+
+// reminderOptionsJSON reads and writes the per-task or default reminder
+// policy as a JSON object. An empty column means "not configured", which the
+// nil pointer preserves so the task follows Settings and Settings follows the
+// built-in default.
+type reminderOptionsJSON[T any] struct{ value **T }
+
+func (o reminderOptionsJSON[T]) Scan(value any) error {
+	switch v := value.(type) {
+	case nil:
+		*o.value = nil
+		return nil
+	case string:
+		return o.decode(v)
+	case []byte:
+		return o.decode(string(v))
+	default:
+		return i18n.Error("storage.reminderOptions")
+	}
+}
+
+func (o reminderOptionsJSON[T]) decode(s string) error {
+	if s == "" {
+		*o.value = nil
+		return nil
+	}
+	item := new(T)
+	if err := json.Unmarshal([]byte(s), item); err != nil {
+		return err
+	}
+	*o.value = item
+	return nil
+}
+
+func (o reminderOptionsJSON[T]) Value() (driver.Value, error) {
+	v := *o.value
+	if v == nil {
+		return "", nil
+	}
+	data, err := json.Marshal(v)
+	if err != nil {
+		return nil, err
+	}
+	return string(data), nil
+}
 
 // themeChoiceJSON reads and writes one ThemeChoice column as a JSON object.
 // An empty column reads as the zero choice, which means the built-in classic.
@@ -55,14 +101,15 @@ func readSnapshot(tx *sql.Tx) (State, int64, error) {
 		robot_enabled, webhook, secret, keyword, schedule_days, dark_mode, font_size, font_style,
 		calendar_lunar, calendar_festival, calendar_workday, calendar_holiday_sync, calendar_holiday_from, calendar_holiday_to,
 		checklist_min_columns, language, auto_check_updates, calendar_wheel, COALESCE(theme_id, ''), theme_preset,
-		theme_mode, system_light, system_dark
+		theme_mode, system_light, system_dark, overdue_reminder, advance_reminder
 		FROM settings WHERE id = 1`).Scan(
 		&revision, &cfg.SingleClick, &cfg.RightClick, &cfg.DoubleClick, &cfg.BlankClick, &cfg.BlankDoubleClick,
 		&cfg.Robot.Enabled, &cfg.Robot.Webhook, &cfg.Robot.Secret, &cfg.Robot.Keyword, &cfg.ScheduleDays, &cfg.DarkMode,
 		&cfg.FontSize, &cfg.FontStyle, &cfg.CalendarLunar, &cfg.CalendarFestival, &cfg.CalendarWorkday, &cfg.CalendarHolidaySync,
 		&cfg.CalendarHolidayYears.From, &cfg.CalendarHolidayYears.To, &cfg.ChecklistMinColumns, &cfg.Language,
 		&cfg.AutoCheckUpdates, &cfg.CalendarWheel, &cfg.ThemeID, &cfg.ThemePreset, &cfg.ThemeMode,
-		&themeChoiceJSON{&cfg.SystemLight}, &themeChoiceJSON{&cfg.SystemDark})
+		&themeChoiceJSON{&cfg.SystemLight}, &themeChoiceJSON{&cfg.SystemDark},
+		&reminderOptionsJSON[OverdueOptions]{&cfg.OverdueReminder}, &reminderOptionsJSON[AdvanceOptions]{&cfg.AdvanceReminder})
 	if err != nil {
 		return State{}, 0, err
 	}
@@ -98,12 +145,13 @@ func readSnapshot(tx *sql.Tx) (State, int64, error) {
 	}
 	if err = eachRow(tx, `SELECT id, title, notes, COALESCE(category_id, ''), start_day, clock, deadline, deadline_clock, color_id,
 		repeat_unit, repeat_every, repeat_weekdays, repeat_until, reminder_enabled, reminder_anchor, reminder_lead, reminder_clock, reminder_delivery, status,
-		lunar_start, lunar_deadline
+		lunar_start, lunar_deadline, overdue_reminder, advance_reminder
 		FROM tasks ORDER BY position, id`, func(r *sql.Rows) error {
 		var t Task
 		err := r.Scan(&t.ID, &t.Title, &t.Notes, &t.CategoryID, &t.Start, &t.Clock, &t.Deadline, &t.DeadlineClock, &t.ColorID, &t.Repeat.Unit,
 			&t.Repeat.Every, &t.Repeat.Weekdays, &t.Repeat.Until, &t.Reminder.Enabled, &t.Reminder.Anchor, &t.Reminder.LeadMinutes,
-			&t.Reminder.Clock, &t.Reminder.Delivery, &t.Status, &t.LunarStart, &t.LunarDeadline)
+			&t.Reminder.Clock, &t.Reminder.Delivery, &t.Status, &t.LunarStart, &t.LunarDeadline,
+			&reminderOptionsJSON[OverdueOptions]{&t.OverdueReminder}, &reminderOptionsJSON[AdvanceOptions]{&t.AdvanceReminder})
 		s.Tasks = append(s.Tasks, t)
 		return err
 	}); err != nil {
@@ -168,6 +216,65 @@ func readSnapshot(tx *sql.Tx) (State, int64, error) {
 		return State{}, 0, err
 	}
 	if err = readSubtasks(tx, byID); err != nil {
+		return State{}, 0, err
+	}
+	if err = eachRow(tx, `SELECT task_id, day, lead_minutes, trigger_unix, acknowledged, pushed FROM advance_receipts`, func(r *sql.Rows) error {
+		var id string
+		var day Day
+		var lead int
+		var x AdvanceReceipt
+		if err := r.Scan(&id, &day, &lead, &x.TriggerUnix, &x.Acknowledged, &x.Pushed); err != nil {
+			return err
+		}
+		t := byID[id]
+		if t == nil {
+			return i18n.Error("storage.reminderMissingTask")
+		}
+		if t.AdvanceReceipts == nil {
+			t.AdvanceReceipts = make(AdvanceReceipts)
+		}
+		steps := t.AdvanceReceipts[day]
+		if steps == nil {
+			steps = make(map[int]*AdvanceReceipt)
+			t.AdvanceReceipts[day] = steps
+		}
+		receipt := x
+		steps[lead] = &receipt
+		return nil
+	}); err != nil {
+		return State{}, 0, err
+	}
+	if err = eachRow(tx, `SELECT task_id, slot_unix, acknowledged, pushed, ack_slot FROM overdue_receipts`, func(r *sql.Rows) error {
+		var id string
+		var slot int64
+		var x AdvanceReceipt
+		if err := r.Scan(&id, &slot, &x.Acknowledged, &x.Pushed, &x.AckSlot); err != nil {
+			return err
+		}
+		t := byID[id]
+		if t == nil {
+			return i18n.Error("storage.reminderMissingTask")
+		}
+		if t.OverdueReceipts == nil {
+			t.OverdueReceipts = make(map[int64]AdvanceReceipt)
+		}
+		t.OverdueReceipts[slot] = x
+		return nil
+	}); err != nil {
+		return State{}, 0, err
+	}
+	if err = eachRow(tx, `SELECT id, kind, task_id, task_title, body, at_unix, day, slot, desktop, pushed, read, pinned
+		FROM notifications ORDER BY position, id`, func(r *sql.Rows) error {
+		var n Notification
+		var at int64
+		if err := r.Scan(&n.ID, &n.Kind, &n.TaskID, &n.TaskTitle, &n.Body, &at, &n.Day, &n.Slot,
+			&n.Desktop, &n.Pushed, &n.Read, &n.Pinned); err != nil {
+			return err
+		}
+		n.At = time.Unix(at, 0)
+		s.Notifications = append(s.Notifications, n)
+		return nil
+	}); err != nil {
 		return State{}, 0, err
 	}
 	if err = eachRow(tx, `SELECT category_id, width FROM column_widths`, func(r *sql.Rows) error {
@@ -268,7 +375,7 @@ func writeSnapshot(tx *sql.Tx, before, after State, revision int64) error {
 	if err := syncOrdered(before.Tasks, after.Tasks, func(t Task) string { return t.ID },
 		func(id string) error { return exec(`DELETE FROM tasks WHERE id = ?`, id) },
 		func(pos int, old, t Task) error {
-			if err := exec(`INSERT INTO tasks (`+taskColumns+`) VALUES (?, ?, ?, ?, NULLIF(?, ''), ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+			if err := exec(`INSERT INTO tasks (`+taskColumns+`) VALUES (?, ?, ?, ?, NULLIF(?, ''), ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
 				ON CONFLICT(id) DO UPDATE SET position = excluded.position, title = excluded.title, notes = excluded.notes,
 				category_id = excluded.category_id, start_day = excluded.start_day, clock = excluded.clock,
 				deadline = excluded.deadline, deadline_clock = excluded.deadline_clock, color_id = excluded.color_id,
@@ -276,10 +383,13 @@ func writeSnapshot(tx *sql.Tx, before, after State, revision int64) error {
 				repeat_until = excluded.repeat_until, reminder_enabled = excluded.reminder_enabled, reminder_anchor = excluded.reminder_anchor,
 				reminder_lead = excluded.reminder_lead, reminder_clock = excluded.reminder_clock,
 				reminder_delivery = excluded.reminder_delivery, status = excluded.status,
-				lunar_start = excluded.lunar_start, lunar_deadline = excluded.lunar_deadline`,
+				lunar_start = excluded.lunar_start, lunar_deadline = excluded.lunar_deadline,
+				overdue_reminder = excluded.overdue_reminder, advance_reminder = excluded.advance_reminder`,
 				t.ID, pos, t.Title, t.Notes, t.CategoryID, t.Start, t.Clock, t.Deadline, t.DeadlineClock, t.ColorID, t.Repeat.Unit,
 				t.Repeat.Every, t.Repeat.Weekdays, t.Repeat.Until, t.Reminder.Enabled, t.Reminder.Anchor, t.Reminder.LeadMinutes,
-				t.Reminder.Clock, t.Reminder.Delivery, t.Status, t.LunarStart, t.LunarDeadline); err != nil {
+				t.Reminder.Clock, t.Reminder.Delivery, t.Status, t.LunarStart, t.LunarDeadline,
+				reminderOptionsJSON[OverdueOptions]{&t.OverdueReminder},
+				reminderOptionsJSON[AdvanceOptions]{&t.AdvanceReminder}); err != nil {
 				return err
 			}
 			if err := syncDays(old.History, t.History,
@@ -302,8 +412,17 @@ func writeSnapshot(tx *sql.Tx, before, after State, revision int64) error {
 			if err := writeDeadlineReceipt(exec, t.ID, old.DeadlineReceipt, t.DeadlineReceipt); err != nil {
 				return err
 			}
+			if err := writeAdvanceReceipts(exec, t.ID, old.AdvanceReceipts, t.AdvanceReceipts); err != nil {
+				return err
+			}
+			if err := writeOverdueReceipts(exec, t.ID, old.OverdueReceipts, t.OverdueReceipts); err != nil {
+				return err
+			}
 			return syncSubtasks(exec, t.ID, old.Subtasks, t.Subtasks)
 		}); err != nil {
+		return err
+	}
+	if err := writeNotifications(exec, before.Notifications, after.Notifications); err != nil {
 		return err
 	}
 	if err := syncColumnWidths(exec, before.Settings.ColumnWidths, after.Settings.ColumnWidths); err != nil {
@@ -314,8 +433,8 @@ func writeSnapshot(tx *sql.Tx, before, after State, revision int64) error {
 		robot_enabled, webhook, secret, keyword, schedule_days, dark_mode, font_size, font_style,
 		calendar_lunar, calendar_festival, calendar_workday, calendar_holiday_sync, calendar_holiday_from, calendar_holiday_to,
 		checklist_min_columns, language, auto_check_updates, calendar_wheel, theme_id, theme_preset,
-		theme_mode, system_light, system_dark)
-		VALUES (1, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, NULLIF(?, ''), ?, ?, ?, ?)
+		theme_mode, system_light, system_dark, overdue_reminder, advance_reminder)
+		VALUES (1, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, NULLIF(?, ''), ?, ?, ?, ?, ?, ?)
 		ON CONFLICT(id) DO UPDATE SET revision = excluded.revision, single_click = excluded.single_click,
 		right_click = excluded.right_click, double_click = excluded.double_click, blank_click = excluded.blank_click,
 		blank_double_click = excluded.blank_double_click, robot_enabled = excluded.robot_enabled,
@@ -327,13 +446,16 @@ func writeSnapshot(tx *sql.Tx, before, after State, revision int64) error {
 		checklist_min_columns = excluded.checklist_min_columns, language = excluded.language,
 		auto_check_updates = excluded.auto_check_updates, calendar_wheel = excluded.calendar_wheel,
 		theme_id = excluded.theme_id, theme_preset = excluded.theme_preset,
-		theme_mode = excluded.theme_mode, system_light = excluded.system_light, system_dark = excluded.system_dark`,
+		theme_mode = excluded.theme_mode, system_light = excluded.system_light, system_dark = excluded.system_dark,
+		overdue_reminder = excluded.overdue_reminder, advance_reminder = excluded.advance_reminder`,
 		revision, cfg.SingleClick, cfg.RightClick, cfg.DoubleClick, cfg.BlankClick, cfg.BlankDoubleClick, cfg.Robot.Enabled,
 		cfg.Robot.Webhook, cfg.Robot.Secret, cfg.Robot.Keyword, cfg.ScheduleDays, cfg.DarkMode, cfg.FontSize, cfg.FontStyle,
 		cfg.CalendarLunar, cfg.CalendarFestival, cfg.CalendarWorkday, cfg.CalendarHolidaySync,
 		cfg.CalendarHolidayYears.From, cfg.CalendarHolidayYears.To, cfg.ChecklistMinColumns, cfg.Language,
 		cfg.AutoCheckUpdates, cfg.CalendarWheel, cfg.ThemeID, cfg.ThemePreset,
-		string(cfg.ThemeMode), themeChoiceJSON{&cfg.SystemLight}, themeChoiceJSON{&cfg.SystemDark})
+		string(cfg.ThemeMode), themeChoiceJSON{&cfg.SystemLight}, themeChoiceJSON{&cfg.SystemDark},
+		reminderOptionsJSON[OverdueOptions]{&cfg.OverdueReminder},
+		reminderOptionsJSON[AdvanceOptions]{&cfg.AdvanceReminder})
 }
 
 // Persist only changed records, while retaining user-defined order on disk.
@@ -402,6 +524,111 @@ func writeDeadlineReceipt(exec func(string, ...any) error, taskID string, before
 		reminder_trigger_unix = excluded.reminder_trigger_unix, reminder_acknowledged = excluded.reminder_acknowledged,
 		reminder_pushed = excluded.reminder_pushed, strong_acknowledged = excluded.strong_acknowledged`,
 		taskID, after.AnchorUnix, after.ReminderTriggerUnix, after.ReminderAck, after.ReminderPushed, after.StrongAck)
+}
+
+// writeAdvanceReceipts persists one task's preparation receipts. Each
+// occurrence day holds one row per lead, so a missing row also cleans up a lead
+// the user removed from the task.
+func writeAdvanceReceipts(exec func(string, ...any) error, taskID string, before, after AdvanceReceipts) error {
+	for day, steps := range before {
+		for lead := range steps {
+			found := false
+			if current, ok := after[day]; ok {
+				_, found = current[lead]
+			}
+			if !found {
+				if err := exec(`DELETE FROM advance_receipts WHERE task_id = ? AND day = ? AND lead_minutes = ?`, taskID, day, lead); err != nil {
+					return err
+				}
+			}
+		}
+	}
+	for day, steps := range after {
+		for lead, x := range steps {
+			if x == nil {
+				continue
+			}
+			old, exists := before[day][lead]
+			if exists && old != nil && *old == *x {
+				continue
+			}
+			if err := exec(`INSERT INTO advance_receipts (task_id, day, lead_minutes, trigger_unix, acknowledged, pushed)
+				VALUES (?, ?, ?, ?, ?, ?)
+				ON CONFLICT(task_id, day, lead_minutes) DO UPDATE SET trigger_unix = excluded.trigger_unix,
+				acknowledged = excluded.acknowledged, pushed = excluded.pushed`,
+				taskID, day, lead, x.TriggerUnix, x.Acknowledged, x.Pushed); err != nil {
+				return err
+			}
+		}
+	}
+	return nil
+}
+
+// writeOverdueReceipts persists the repeat slots already handled for one task.
+func writeOverdueReceipts(exec func(string, ...any) error, taskID string, before, after map[int64]AdvanceReceipt) error {
+	for slot := range before {
+		if _, exists := after[slot]; !exists {
+			if err := exec(`DELETE FROM overdue_receipts WHERE task_id = ? AND slot_unix = ?`, taskID, slot); err != nil {
+				return err
+			}
+		}
+	}
+	for slot, x := range after {
+		if old, exists := before[slot]; exists && old == x {
+			continue
+		}
+		if err := exec(`INSERT INTO overdue_receipts (task_id, slot_unix, acknowledged, pushed, ack_slot)
+			VALUES (?, ?, ?, ?, ?)
+			ON CONFLICT(task_id, slot_unix) DO UPDATE SET acknowledged = excluded.acknowledged,
+			pushed = excluded.pushed, ack_slot = excluded.ack_slot`,
+			taskID, slot, x.Acknowledged, x.Pushed, x.AckSlot); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// writeNotifications persists the bounded history. Entries are appended and
+// trimmed rather than replaced wholesale, so clearing only removes the rows the
+// user cleared.
+func writeNotifications(exec func(string, ...any) error, before, after []Notification) error {
+	kept := make(map[string]Notification, len(after))
+	for _, n := range after {
+		kept[n.ID] = n
+	}
+	for _, n := range before {
+		if _, exists := kept[n.ID]; !exists {
+			if err := exec(`DELETE FROM notifications WHERE id = ?`, n.ID); err != nil {
+				return err
+			}
+		}
+	}
+	for pos, n := range after {
+		if old, exists := findNotification(before, n.ID); exists && old == n {
+			continue
+		}
+		if err := exec(`INSERT INTO notifications (id, position, kind, task_id, task_title, body, at_unix, day, slot, desktop, pushed, read, pinned)
+			VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+			ON CONFLICT(id) DO UPDATE SET position = excluded.position, kind = excluded.kind,
+			task_id = excluded.task_id, task_title = excluded.task_title, body = excluded.body,
+			at_unix = excluded.at_unix, day = excluded.day, slot = excluded.slot,
+			desktop = excluded.desktop, pushed = excluded.pushed,
+			read = excluded.read, pinned = excluded.pinned`,
+			n.ID, pos, n.Kind, n.TaskID, n.TaskTitle, n.Body, n.At.Unix(), n.Day, n.Slot,
+			n.Desktop, n.Pushed, n.Read, n.Pinned); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+func findNotification(list []Notification, id string) (Notification, bool) {
+	for _, n := range list {
+		if n.ID == id {
+			return n, true
+		}
+	}
+	return Notification{}, false
 }
 
 func syncDays[T comparable](before, after map[Day]T, remove func(Day) error, write func(Day, T) error) error {

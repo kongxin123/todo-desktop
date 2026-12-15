@@ -11,6 +11,149 @@ import (
 const MaxLeadMinutes = 7 * 24 * 60
 const clockLayout = "15:04"
 
+const (
+	DefaultOverdueDesktopMinutes  = 4 * 60
+	DefaultOverdueDingTalkMinutes = 24 * 60
+
+	// MinReminderIntervalMinutes avoids a notification loop when a saved
+	// interval is small. MaxReminderIntervalMinutes bounds the repeat interval
+	// of overdue reminders. MaxAdvanceOffsets bounds the lead times per task.
+	MinReminderIntervalMinutes = 5
+	MaxReminderIntervalMinutes = 7 * 24 * 60
+	MaxAdvanceOffsets          = 4
+)
+
+// DefaultOverdueOptions repeats the desktop notification every four hours and
+// the DingTalk push once a day after a one-off task misses its deadline. The
+// first repeat comes one interval after the deadline, so it never duplicates
+// the deadline-day alert.
+func DefaultOverdueOptions() OverdueOptions {
+	return OverdueOptions{Enabled: true, DesktopMinutes: DefaultOverdueDesktopMinutes,
+		DingTalkMinutes: DefaultOverdueDingTalkMinutes}
+}
+
+// DefaultAdvanceOptions ships the feature off with useful lead times; a task
+// or Settings entry that enables it needs no further editing.
+func DefaultAdvanceOptions() AdvanceOptions {
+	return AdvanceOptions{Offsets: []int{3 * 24 * 60, 3 * 60}}
+}
+
+// OverdueOptions configures repeated reminders after a one-off deadline. A nil
+// pointer on a task means "use the default"; a nil pointer in Settings means
+// the same as DefaultOverdueOptions. A zero interval disables that channel.
+type OverdueOptions struct {
+	Enabled         bool `json:"enabled"`
+	DesktopMinutes  int  `json:"desktopMinutes,omitempty"`
+	DingTalkMinutes int  `json:"dingTalkMinutes,omitempty"`
+}
+
+// AdvanceOptions configures reminders before each occurrence. Offsets are
+// minutes before the task time and must be unique. A zero offset is rejected.
+type AdvanceOptions struct {
+	Enabled bool  `json:"enabled"`
+	Offsets []int `json:"offsets,omitempty"`
+}
+
+func validOverdueMinutes(n int) bool {
+	return n == 0 || n >= MinReminderIntervalMinutes && n <= MaxReminderIntervalMinutes
+}
+
+func (o OverdueOptions) validate() error {
+	if !validOverdueMinutes(o.DesktopMinutes) || !validOverdueMinutes(o.DingTalkMinutes) {
+		return i18n.Error("validation.reminder.overdueInterval", MinReminderIntervalMinutes, MaxReminderIntervalMinutes)
+	}
+	if o.Enabled && o.DesktopMinutes == 0 && o.DingTalkMinutes == 0 {
+		return i18n.Error("validation.reminder.overdueChannelRequired")
+	}
+	return nil
+}
+
+func validAdvanceOffsets(offsets []int) bool {
+	if len(offsets) > MaxAdvanceOffsets {
+		return false
+	}
+	seen := make(map[int]bool, len(offsets))
+	for _, n := range offsets {
+		if n <= 0 || n > MaxLeadMinutes || seen[n] {
+			return false
+		}
+		seen[n] = true
+	}
+	return true
+}
+
+func (a AdvanceOptions) validate() error {
+	if !validAdvanceOffsets(a.Offsets) {
+		return i18n.Error("validation.reminder.advanceOffsets", MaxLeadMinutes, MaxLeadMinutes, MaxAdvanceOffsets)
+	}
+	if a.Enabled && len(a.Offsets) == 0 {
+		return i18n.Error("validation.reminder.advanceOffsetsRequired")
+	}
+	return nil
+}
+
+// ValidateReminderDefaults checks the saved reminder defaults on their own,
+// so the Settings dialog can point at the Reminders page before saving.
+func (s Settings) ValidateReminderDefaults() error {
+	if o := s.OverdueReminder; o != nil {
+		if err := o.validate(); err != nil {
+			return err
+		}
+	}
+	if a := s.AdvanceReminder; a != nil {
+		if err := a.validate(); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// EffectiveOverdueOptions resolves the saved default for overdue reminders.
+func (s Settings) EffectiveOverdueOptions() OverdueOptions {
+	if s.OverdueReminder != nil {
+		return *s.OverdueReminder
+	}
+	return DefaultOverdueOptions()
+}
+
+// EffectiveAdvanceOptions resolves the saved default for advance reminders.
+func (s Settings) EffectiveAdvanceOptions() AdvanceOptions {
+	if s.AdvanceReminder != nil {
+		return *s.AdvanceReminder
+	}
+	return DefaultAdvanceOptions()
+}
+
+// OverdueOptions resolves the policy for one task; a task that sets no
+// override follows Settings.
+func (s State) OverdueOptionsFor(t Task) OverdueOptions {
+	if t.OverdueReminder != nil {
+		return *t.OverdueReminder
+	}
+	return s.Settings.EffectiveOverdueOptions()
+}
+
+// AdvanceOptions resolves the advance policy for one task.
+func (s State) AdvanceOptionsFor(t Task) AdvanceOptions {
+	if t.AdvanceReminder != nil {
+		return *t.AdvanceReminder
+	}
+	return s.Settings.EffectiveAdvanceOptions()
+}
+
+// OverdueReminderEnabled reports whether a task repeats reminders once it is
+// overdue, for the details view and the reminder controls.
+func (s State) OverdueReminderEnabled(t Task) bool {
+	o := s.OverdueOptionsFor(t)
+	return o.Enabled && (o.DesktopMinutes > 0 || o.DingTalkMinutes > 0)
+}
+
+// AdvanceReminderEnabled reports whether a task has advance reminders.
+func (s State) AdvanceReminderEnabled(t Task) bool {
+	a := s.AdvanceOptionsFor(t)
+	return a.Enabled && len(a.Offsets) > 0
+}
+
 // A deadline without a time ends at 23:59. Reminders and the automatic
 // deadline-day alert use 09:00 instead, so a date-only deadline still
 // produces a useful morning reminder.
@@ -139,6 +282,25 @@ type ReminderReceipt struct {
 	Pushed       bool  `json:"pushed,omitempty"`
 }
 
+// AdvanceReceipt records delivery of one preparation reminder for one
+// occurrence. Day is the occurrence date and LeadMinutes selects the step.
+type AdvanceReceipt struct {
+	TriggerUnix  int64 `json:"triggerUnix"`
+	Acknowledged bool  `json:"acknowledged,omitempty"`
+	Pushed       bool  `json:"pushed,omitempty"`
+	// AckSlot is the overdue slot that was acknowledged, letting a later
+	// repeat stay quiet until the channel's interval elapses.
+	AckSlot int64 `json:"ackSlot,omitempty"`
+}
+
+// AdvanceReceipts maps an occurrence day to its preparation steps. A day has
+// one receipt per configured lead so acknowledging a three-day reminder does
+// not hide the two-hour reminder.
+type AdvanceReceipts map[Day]map[int]*AdvanceReceipt
+
+// slotKey converts a time to whole minutes; used to compare repeat slots.
+func slotKey(at time.Time) int64 { return at.Unix() / 60 }
+
 // DeadlineReceipt records delivery for the task's current deadline. AnchorUnix
 // invalidates the whole receipt when the deadline date or time changes;
 // ReminderTriggerUnix re-arms only the pre-deadline reminder when its lead
@@ -158,6 +320,13 @@ const (
 	OccurrenceReminder ReminderKind = ""
 	DeadlineReminder   ReminderKind = "deadline"
 	DeadlineStrong     ReminderKind = "deadline-strong"
+	// AdvanceReminder is a preparation reminder placed LeadMinutes before each
+	// occurrence. Its receipt lives in AdvanceReceipts, so acknowledging it
+	// does not touch the ordinary reminder of the same occurrence.
+	AdvanceReminder ReminderKind = "advance"
+	// OverdueReminder repeats while a one-off task stays past its deadline.
+	// DueUnix carries the slot start, so each repeat is delivered once.
+	OverdueReminder ReminderKind = "overdue"
 )
 
 type ReminderKey struct {
@@ -180,6 +349,8 @@ type Reminder struct {
 	Due              time.Time // The optional task time, not necessarily the reminder time.
 	Deadline         time.Time // The deadline instant, for deadline reminders.
 	DeadlineDateOnly bool      // The deadline has no time, so it ends at the end of the day.
+	// AdvanceReference marks what an advance reminder counts back from.
+	AdvanceReference AdvanceReference
 	Trigger          time.Time
 	ShowLocal        bool
 	Push             bool
@@ -260,6 +431,103 @@ func (t Task) reminderOn(d Day, loc *time.Location) Reminder {
 	}
 }
 
+// advanceRemindersOn returns the preparation reminders for one occurrence.
+// They count back from the task time, or from the deadline for a deadline
+// reminder, and use the same delivery selection as the ordinary reminder.
+func (t Task) advanceRemindersOn(d Day, o AdvanceOptions, loc *time.Location) []Reminder {
+	if !o.Enabled || len(o.Offsets) == 0 {
+		return nil
+	}
+	anchor, reference := t.advanceAnchor(d, loc)
+	if anchor.IsZero() {
+		return nil
+	}
+	out := make([]Reminder, 0, len(o.Offsets))
+	for _, lead := range o.Offsets {
+		trigger := anchor.Add(-time.Duration(lead) * time.Minute)
+		out = append(out, Reminder{
+			Key: ReminderKey{Ref: Ref{t.ID, d}, Kind: AdvanceReminder,
+				DueUnix: slotKey(trigger) * 60, LeadMinutes: lead},
+			Title: t.Title, Due: anchor, AdvanceReference: reference, Trigger: trigger,
+		})
+	}
+	return out
+}
+
+// AdvanceReference tells the UI and the push body what an advance reminder
+// counts from.
+type AdvanceReference string
+
+const (
+	AdvanceFromTask     AdvanceReference = ""
+	AdvanceFromDeadline AdvanceReference = "deadline"
+)
+
+// advanceAnchor is the moment an advance reminder counts back from: the task
+// time, the fixed reminder time, or the deadline of a task that has no time of
+// its own. A one-off task with no deadline and no time cannot use preparation
+// reminders, which validateTask rejects.
+func (t Task) advanceAnchor(d Day, loc *time.Location) (time.Time, AdvanceReference) {
+	if anchor := clockOn(d, t.Clock, loc); !anchor.IsZero() {
+		return anchor, AdvanceFromTask
+	}
+	if t.Reminder.Enabled && t.Reminder.Clock != "" {
+		if anchor := clockOn(d, t.Reminder.Clock, loc); !anchor.IsZero() {
+			return anchor, AdvanceFromTask
+		}
+	}
+	if anchor := t.deadlineAnchor(loc); !anchor.IsZero() {
+		return anchor, AdvanceFromDeadline
+	}
+	return time.Time{}, AdvanceFromTask
+}
+
+// overdueRemindersOn returns the repeat slot that includes now for a one-off
+// task past its deadline. The first slot starts one interval after the
+// deadline, so the repeat never duplicates the deadline-day alert. The slot
+// that contains now is the only one recovered after a long absence, and the
+// first interval after the deadline still belongs to the alert period: it is
+// sent as the strong alert plus repeats only for intervals that already
+// elapsed in full.
+func (t Task) overdueRemindersOn(now time.Time, o OverdueOptions, loc *time.Location) []Reminder {
+	if !o.Enabled || t.Deadline == "" || t.Repeats() || t.Status.Closed() {
+		return nil
+	}
+	deadline := t.DeadlineAt(loc)
+	if deadline.IsZero() || !now.After(deadline) {
+		return nil
+	}
+	var out []Reminder
+	for _, channel := range [...]struct {
+		minutes int
+		push    bool
+	}{{o.DesktopMinutes, false}, {o.DingTalkMinutes, true}} {
+		if channel.minutes <= 0 {
+			continue
+		}
+		interval := time.Duration(channel.minutes) * time.Minute
+		steps := now.Sub(deadline) / interval
+		if steps < 1 {
+			// Still inside the first interval: the deadline alert covers it.
+			continue
+		}
+		slot := deadline.Add(interval * steps)
+		item := Reminder{
+			Key: ReminderKey{Ref: Ref{t.ID, t.Deadline}, Kind: OverdueReminder,
+				DueUnix: slot.Unix()},
+			Title: t.Title, Deadline: deadline, DeadlineDateOnly: t.DeadlineClock == "",
+			Trigger: slot,
+		}
+		if channel.push {
+			item.Push = true
+		} else {
+			item.ShowLocal = true
+		}
+		out = append(out, item)
+	}
+	return out
+}
+
 func (t Task) deadlineReminderOn(loc *time.Location) Reminder {
 	anchor := t.deadlineAnchor(loc)
 	if anchor.IsZero() || !t.Reminder.Enabled || t.Reminder.Anchor != ReminderAnchorDeadline {
@@ -299,40 +567,96 @@ func (o Occurrence) ReminderAt(loc *time.Location) time.Time {
 
 func (s State) DueReminders(now time.Time) []Reminder {
 	var out []Reminder
+	loc := now.Location()
 	for _, t := range s.Tasks {
-		if !t.Reminder.Enabled || t.Reminder.Anchor == ReminderAnchorDeadline {
-			continue
-		}
-		// A lead can reach into a future occurrence day. Fixed reminders have no lead.
-		through := DayOf(now.Add(time.Duration(t.Reminder.LeadMinutes) * time.Minute))
-		d := t.PrevDate(through)
-		if d == "" {
-			continue
-		}
-		item := t.reminderOn(d, now.Location())
-		// After shutdown or sleep, recover only the latest triggered occurrence.
-		if now.Before(item.Trigger) {
-			d = t.PrevDate(d.Add(-1))
-			if d == "" {
-				continue
+		if t.Reminder.Enabled && t.Reminder.Anchor != ReminderAnchorDeadline {
+			// A lead can reach into a future occurrence day. Fixed reminders have no lead.
+			through := DayOf(now.Add(time.Duration(t.Reminder.LeadMinutes) * time.Minute))
+			d := t.PrevDate(through)
+			if d != "" {
+				item := t.reminderOn(d, loc)
+				// After shutdown or sleep, recover only the latest triggered occurrence.
+				if now.Before(item.Trigger) {
+					d = t.PrevDate(d.Add(-1))
+					if d != "" {
+						item = t.reminderOn(d, loc)
+					}
+				}
+				if !item.Trigger.IsZero() && !t.statusOn(d).Closed() && !now.Before(item.Trigger) {
+					receipt := t.Receipts[d]
+					if !receipt.matches(item.Key) {
+						receipt = ReminderReceipt{}
+					}
+					item.ShowLocal = t.Reminder.Delivery != ReminderDingTalk && !receipt.Acknowledged
+					item.Push = t.Reminder.Delivery != ReminderDesktop && s.Settings.Robot.Enabled && !receipt.Pushed
+					if item.ShowLocal || item.Push {
+						out = append(out, item)
+					}
+				}
 			}
-			item = t.reminderOn(d, now.Location())
 		}
-		if item.Trigger.IsZero() || t.statusOn(d).Closed() || now.Before(item.Trigger) {
-			continue
-		}
-		receipt := t.Receipts[d]
-		if !receipt.matches(item.Key) {
-			receipt = ReminderReceipt{}
-		}
-		item.ShowLocal = t.Reminder.Delivery != ReminderDingTalk && !receipt.Acknowledged
-		item.Push = t.Reminder.Delivery != ReminderDesktop && s.Settings.Robot.Enabled && !receipt.Pushed
-		if item.ShowLocal || item.Push {
-			out = append(out, item)
-		}
+		out = append(out, s.advanceReminders(t, now)...)
 	}
 	sortReminders(out)
 	return out
+}
+
+// advanceReminders returns the preparation reminders of this task that are due
+// and not yet delivered. Each lead is resolved separately: the latest
+// occurrence whose trigger for that lead has passed is the only one delivered,
+// so a long absence produces one reminder per lead instead of replaying every
+// missed day. Each lead also keeps its own receipt, so acknowledging the
+// three-day reminder still leaves the two-hour reminder pending.
+func (s State) advanceReminders(t Task, now time.Time) []Reminder {
+	o := s.AdvanceOptionsFor(t)
+	if !o.Enabled || len(o.Offsets) == 0 {
+		return nil
+	}
+	loc := now.Location()
+	var out []Reminder
+	for _, lead := range o.Offsets {
+		d := t.advanceOccurrence(now, lead)
+		if d == "" || t.statusOn(d).Closed() {
+			continue
+		}
+		for _, item := range t.advanceRemindersOn(d, AdvanceOptions{Enabled: true, Offsets: []int{lead}}, loc) {
+			if item.Trigger.IsZero() || now.Before(item.Trigger) {
+				continue
+			}
+			receipt := t.AdvanceReceipts[d][lead]
+			acknowledged := receipt != nil && receipt.Acknowledged && receipt.TriggerUnix == item.Trigger.Unix()
+			pushed := receipt != nil && receipt.Pushed && receipt.TriggerUnix == item.Trigger.Unix()
+			item.ShowLocal = t.Reminder.Delivery != ReminderDingTalk && !acknowledged
+			item.Push = t.Reminder.Delivery != ReminderDesktop && s.Settings.Robot.Enabled && !pushed
+			if item.ShowLocal || item.Push {
+				out = append(out, item)
+			}
+		}
+	}
+	return out
+}
+
+// advanceOccurrence finds the latest occurrence whose advance trigger for this
+// lead is due at now. The first candidate is the latest day whose anchor could
+// still be within the lead window; one step further back covers a task clock
+// later than the current time of day. A one-off task with only a deadline
+// anchors on the deadline itself.
+func (t Task) advanceOccurrence(now time.Time, lead int) Day {
+	if t.Start == "" {
+		if t.Deadline == "" {
+			return ""
+		}
+		return t.Deadline
+	}
+	d := t.PrevDate(DayOf(now.Add(time.Duration(lead) * time.Minute)))
+	if d == "" {
+		return ""
+	}
+	if anchor, _ := t.advanceAnchor(d, now.Location()); !anchor.IsZero() &&
+		now.Before(anchor.Add(-time.Duration(lead)*time.Minute)) {
+		d = t.PrevDate(d.Add(-1))
+	}
+	return d
 }
 
 // DeadlineAlerts returns the configured pre-deadline reminder and the
@@ -359,12 +683,14 @@ func (s State) DeadlineAlerts(now time.Time) []Reminder {
 		// closed then, once more on the first run past the deadline. It stays
 		// acknowledged across restarts.
 		if today >= t.Deadline && !now.Before(anchor) {
-			if receipt.StrongAck {
-				continue
+			if !receipt.StrongAck {
+				item := t.strongReminder(loc)
+				item.ShowLocal = true
+				out = append(out, item)
 			}
-			item := t.strongReminder(loc)
-			item.ShowLocal = true
-			out = append(out, item)
+			// Repeats start after the deadline-day alert; they continue until
+			// the task is completed or canceled.
+			out = append(out, s.overdueReminders(t, now, loc)...)
 			continue
 		}
 		// Once the strong alert was acknowledged, the earlier reminder does
@@ -392,6 +718,29 @@ func (s State) DeadlineAlerts(now time.Time) []Reminder {
 		}
 	}
 	sortReminders(out)
+	return out
+}
+
+// overdueReminders returns the due overdue repeat for one task, honoring its
+// per-channel settings and the receipt of the current slot.
+func (s State) overdueReminders(t Task, now time.Time, loc *time.Location) []Reminder {
+	o := s.OverdueOptionsFor(t)
+	var out []Reminder
+	for _, item := range t.overdueRemindersOn(now, o, loc) {
+		// Receipts are per slot, so acknowledging one repeat silences that
+		// slot only; the next interval is a fresh slot and alerts again, which
+		// is what the configured interval asks for.
+		receipt, delivered := t.OverdueReceipts[item.Key.DueUnix]
+		if item.ShowLocal && delivered && receipt.Acknowledged {
+			item.ShowLocal = false
+		}
+		if item.Push && (delivered && receipt.Pushed || !s.Settings.Robot.Enabled) {
+			item.Push = false
+		}
+		if item.ShowLocal || item.Push {
+			out = append(out, item)
+		}
+	}
 	return out
 }
 
@@ -461,6 +810,75 @@ func (s *State) RecordReminder(key ReminderKey, acknowledged, pushed bool, loc *
 		r.Acknowledged = r.Acknowledged || acknowledged
 		r.Pushed = r.Pushed || pushed
 		t.Receipts[key.Day] = r
+		return nil
+	case AdvanceReminder:
+		if !t.occursOn(key.Day) {
+			return ErrStaleReminder
+		}
+		o := s.AdvanceOptionsFor(*t)
+		var match *Reminder
+		for _, item := range t.advanceRemindersOn(key.Day, o, loc) {
+			if item.Key == key {
+				item := item
+				match = &item
+				break
+			}
+		}
+		if match == nil {
+			return ErrStaleReminder
+		}
+		if t.AdvanceReceipts == nil {
+			t.AdvanceReceipts = make(AdvanceReceipts)
+		}
+		steps := t.AdvanceReceipts[key.Day]
+		if steps == nil {
+			steps = make(map[int]*AdvanceReceipt)
+			t.AdvanceReceipts[key.Day] = steps
+		}
+		step := steps[key.LeadMinutes]
+		if step == nil || step.TriggerUnix != match.Trigger.Unix() {
+			step = &AdvanceReceipt{TriggerUnix: match.Trigger.Unix()}
+		}
+		step.Acknowledged = step.Acknowledged || acknowledged
+		step.Pushed = step.Pushed || pushed
+		steps[key.LeadMinutes] = step
+		return nil
+	case OverdueReminder:
+		// A result for a slot that no longer exists must not acknowledge the
+		// next slot after the task was completed and then reopened.
+		if t.Status.Closed() || t.Deadline == "" || t.Repeats() {
+			return ErrStaleReminder
+		}
+		deadline := t.DeadlineAt(loc)
+		at := time.Unix(key.DueUnix, 0)
+		o := s.OverdueOptionsFor(*t)
+		if deadline.IsZero() || !at.After(deadline) || !o.Enabled {
+			return ErrStaleReminder
+		}
+		if !validOverdueSlot(deadline, at, o) {
+			return ErrStaleReminder
+		}
+		if t.OverdueReceipts == nil {
+			t.OverdueReceipts = make(map[int64]AdvanceReceipt)
+		}
+		r := t.OverdueReceipts[key.DueUnix]
+		r.Acknowledged = r.Acknowledged || acknowledged
+		r.Pushed = r.Pushed || pushed
+		if acknowledged {
+			r.AckSlot = key.DueUnix
+		}
+		t.OverdueReceipts[key.DueUnix] = r
+		if len(t.OverdueReceipts) > 64 {
+			// Older slots can no longer fire, so keep only the newest 32.
+			var slots []int64
+			for slot := range t.OverdueReceipts {
+				slots = append(slots, slot)
+			}
+			slices.Sort(slots)
+			for _, slot := range slots[:len(slots)-32] {
+				delete(t.OverdueReceipts, slot)
+			}
+		}
 		return nil
 	default:
 		return ErrStaleReminder

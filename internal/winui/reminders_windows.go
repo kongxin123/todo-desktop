@@ -23,12 +23,17 @@ type reminderLoop struct {
 	// toasted remembers which reminders already produced a Windows
 	// notification, so the 1s tick does not repeat it while the alert waits.
 	toasted map[tasks.ReminderKey]bool
+	// logged remembers reminders already written to the history, so the tick
+	// does not refresh and re-save the state every second while an alert waits
+	// for acknowledgment. Desktop and DingTalk are merged in the history row.
+	logged map[tasks.ReminderKey]bool
 }
 
 type pushResult struct {
-	key tasks.ReminderKey
-	cfg dingtalk.Config
-	err error
+	key  tasks.ReminderKey
+	item tasks.Reminder
+	cfg  dingtalk.Config
+	err  error
 }
 
 func (a *app) tick(now time.Time) {
@@ -87,6 +92,38 @@ func (a *app) showWindowsNotification(item tasks.Reminder) {
 	}
 	if toast(reminderTitle(item), item.Title+"\n"+reminderTimesText(item)) {
 		r.toasted[item.Key] = true
+		a.recordNotification(item, true, false)
+	}
+}
+
+// recordNotification adds one delivery to the history. RecordNotification
+// merges desktop and DingTalk for the same reminder, so the 1s tick and a
+// restart do not duplicate entries. A reminder already logged in this process
+// is skipped; the domain check covers a restart, where an entry from the
+// previous run already exists.
+func (a *app) recordNotification(item tasks.Reminder, desktop, pushed bool) {
+	r := &a.reminders
+	if r.logged[item.Key] {
+		return
+	}
+	if r.logged == nil {
+		r.logged = make(map[tasks.ReminderKey]bool)
+	}
+	if len(r.logged) > 128 {
+		clear(r.logged)
+	}
+	created := time.Now()
+	if err := a.update(func(s *tasks.State) error {
+		s.RecordNotification(item, created, desktop, pushed)
+		return nil
+	}); err != nil {
+		// The reminder itself was delivered; a failed history write must not
+		// make the app retry the notification.
+		return
+	}
+	r.logged[item.Key] = true
+	if a.imgui != nil {
+		a.imgui.boardChanged()
 	}
 }
 
@@ -167,6 +204,28 @@ func reminderTimesText(item tasks.Reminder) string {
 }
 
 func reminderTimes(c *i18n.Catalog, item tasks.Reminder) string {
+	switch item.Key.Kind {
+	case tasks.AdvanceReminder:
+		text := c.Text("reminder.triggerTime", item.Trigger.Format(reminderTimeLayout))
+		if item.Due.IsZero() {
+			return text
+		}
+		if item.AdvanceReference == tasks.AdvanceFromDeadline {
+			// The deadline is the reference, so show it as the reminder's task
+			// time line rather than repeating the trigger.
+			return text + "\n" + c.Text("reminder.deadlineTime", item.Due.Format(reminderTimeLayout))
+		}
+		if !item.Due.Equal(item.Trigger) {
+			text += "\n" + c.Text("reminder.taskTime", item.Due.Format(reminderTimeLayout))
+		}
+		return text
+	case tasks.OverdueReminder:
+		deadline := item.Deadline.Format(reminderTimeLayout)
+		if item.DeadlineDateOnly {
+			deadline = c.Text("reminder.endOfDay", item.Deadline.Format("2006-01-02"))
+		}
+		return c.Text("reminder.deadlineTime", deadline)
+	}
 	if !item.Deadline.IsZero() {
 		deadline := item.Deadline.Format(reminderTimeLayout)
 		if item.DeadlineDateOnly {
@@ -190,20 +249,47 @@ func reminderTimes(c *i18n.Catalog, item tasks.Reminder) string {
 
 // reminderTitle labels the popup by what it is asking the user to notice.
 func reminderTitle(item tasks.Reminder) string {
-	if item.Key.Kind == tasks.DeadlineStrong {
+	switch item.Key.Kind {
+	case tasks.DeadlineStrong:
 		return tr("reminder.title.deadline", tr("app.name"))
+	case tasks.OverdueReminder:
+		return tr("reminder.title.overdue", tr("app.name"))
+	case tasks.AdvanceReminder:
+		return tr("reminder.title.advance", tr("app.name"))
+	default:
+		return tr("reminder.title.required", tr("app.name"))
 	}
-	return tr("reminder.title.required", tr("app.name"))
 }
 
+// reminderHint explains what acknowledging a special alert means. An ordinary
+// reminder returns an empty string and falls back to the standard hint.
 func reminderHint(item tasks.Reminder) string {
-	if item.Key.Kind != tasks.DeadlineStrong {
-		return tr("reminder.dismissHint")
+	switch item.Key.Kind {
+	case tasks.DeadlineStrong:
+		if today := tasks.DayOf(time.Now()); today > item.Key.Day {
+			return tr("reminder.overdueHint")
+		}
+		return tr("reminder.dueTodayHint")
+	case tasks.AdvanceReminder:
+		return tr("reminder.advanceHint")
+	default:
+		return ""
 	}
-	if today := tasks.DayOf(time.Now()); today > item.Key.Day {
-		return tr("reminder.overdueHint")
+}
+
+// pushBody is the DingTalk message for one reminder, titled in the UI
+// language so a push reads like the notification it mirrors.
+func pushBody(item tasks.Reminder) string {
+	title := tr("reminder.push.title")
+	switch item.Key.Kind {
+	case tasks.DeadlineStrong:
+		title = tr("reminder.push.deadlineTitle")
+	case tasks.OverdueReminder:
+		title = tr("reminder.push.overdueTitle")
+	case tasks.AdvanceReminder:
+		title = tr("reminder.push.advanceTitle")
 	}
-	return tr("reminder.dueTodayHint")
+	return title + "\n" + item.Title + "\n" + reminderTimesText(item)
 }
 
 func (a *app) push(item tasks.Reminder) {
@@ -212,11 +298,8 @@ func (a *app) push(item tasks.Reminder) {
 	ctx, cancel := context.WithCancel(a.ctx)
 	ch := make(chan pushResult, 1)
 	r.pushing, r.cancelPush = ch, cancel
-	body := "任务提醒\n" + item.Title + "\n" + reminderTimes(i18n.Default(), item)
-	if item.Key.Kind == tasks.DeadlineStrong {
-		body = "任务截止提醒\n" + item.Title + "\n" + reminderTimes(i18n.Default(), item)
-	}
-	go func() { ch <- pushResult{item.Key, cfg, a.sendRobot(ctx, cfg, body)} }()
+	body := pushBody(item)
+	go func() { ch <- pushResult{item.Key, item, cfg, a.sendRobot(ctx, cfg, body)} }()
 }
 
 func (a *app) robotChanged() {
@@ -246,6 +329,7 @@ func (a *app) pollRobot(now time.Time) {
 		if result.err == nil {
 			delete(r.retryAt, result.key)
 			r.receipt, r.saveAt = &result.key, now
+			a.recordNotification(result.item, false, true)
 		} else if a.state.Settings.Robot == result.cfg {
 			if r.retryAt == nil {
 				r.retryAt = make(map[tasks.ReminderKey]time.Time)

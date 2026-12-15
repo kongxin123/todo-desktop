@@ -66,7 +66,7 @@ void tc_text(const char* text, int kind, int wrap);
 float tc_text_width(const char* text);
 void tc_tip(const char* text);
 int tc_button(const char* label, float width, int kind);
-enum tc_icon { TC_ICON_ADD, TC_ICON_SETTINGS, TC_ICON_INFO };
+enum tc_icon { TC_ICON_ADD, TC_ICON_SETTINGS, TC_ICON_INFO, TC_ICON_BELL };
 int tc_icon_button(const char* label, int icon);
 void tc_disabled(int disabled);
 void tc_end_disabled(void);

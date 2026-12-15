@@ -128,11 +128,19 @@ type Task struct {
 	ColorID       string          `json:"color"`
 	Repeat        Repeat          `json:"repeat"`
 	Reminder      ReminderOptions `json:"reminder"`
-	Subtasks      []Subtask       `json:"subtasks,omitempty"`
+	// Per-task overrides for the reminder defaults in Settings. Nil means the
+	// task follows the saved default.
+	OverdueReminder *OverdueOptions `json:"overdueReminder,omitempty"`
+	AdvanceReminder *AdvanceOptions `json:"advanceReminder,omitempty"`
+	Subtasks        []Subtask       `json:"subtasks,omitempty"`
 
 	Status          Status                  `json:"status"`
 	History         map[Day]Status          `json:"occurrenceStatus,omitempty"`
 	Receipts        map[Day]ReminderReceipt `json:"reminderReceipts,omitempty"`
+	// AdvanceReceipts and OverdueReceipts record the new delivery kinds
+	// without changing the meaning of Receipts.
+	AdvanceReceipts AdvanceReceipts `json:"advanceReceipts,omitempty"`
+	OverdueReceipts map[int64]AdvanceReceipt `json:"overdueReceipts,omitempty"`
 	DeadlineReceipt *DeadlineReceipt        `json:"deadlineReceipt,omitempty"`
 }
 
@@ -224,6 +232,10 @@ type Settings struct {
 	CalendarHolidayYears HolidayYears    `json:"calendarHolidayYears,omitzero"`
 	ChecklistMinColumns  int             `json:"checklistMinColumns,omitempty"`
 	ColumnWidths         map[string]int  `json:"columnWidths,omitempty"` // category ID to logical px
+	// Reminder defaults. Nil means "not configured", so every call site falls
+	// back to the constants in reminder.go.
+	OverdueReminder *OverdueOptions `json:"overdueReminder,omitempty"`
+	AdvanceReminder *AdvanceOptions `json:"advanceReminder,omitempty"`
 }
 
 // EffectiveChecklistMinColumns resolves zero, which means the setting was
@@ -327,6 +339,9 @@ type State struct {
 	Tasks        []Task     `json:"tasks"`
 	Settings     Settings   `json:"settings"`
 	CustomColors []Color    `json:"customColors,omitempty"`
+	// Notifications keeps a bounded history for the notification panel. It is
+	// never written to the legacy JSON file.
+	Notifications []Notification `json:"-"`
 }
 
 func DefaultState() State {
@@ -341,15 +356,49 @@ func (s State) clone() State {
 	s.Categories = slices.Clone(s.Categories)
 	s.CustomColors = slices.Clone(s.CustomColors)
 	s.Tasks = slices.Clone(s.Tasks)
+	s.Notifications = slices.Clone(s.Notifications)
 	s.Settings.ColumnWidths = maps.Clone(s.Settings.ColumnWidths)
 	s.Settings.CustomThemes = slices.Clone(s.Settings.CustomThemes)
+	if s.Settings.OverdueReminder != nil {
+		o := *s.Settings.OverdueReminder
+		s.Settings.OverdueReminder = &o
+	}
+	if s.Settings.AdvanceReminder != nil {
+		a := *s.Settings.AdvanceReminder
+		a.Offsets = slices.Clone(a.Offsets)
+		s.Settings.AdvanceReminder = &a
+	}
 	for i := range s.Tasks {
 		t := &s.Tasks[i]
 		t.History = maps.Clone(t.History)
 		t.Receipts = maps.Clone(t.Receipts)
+		t.OverdueReceipts = maps.Clone(t.OverdueReceipts)
+		if t.AdvanceReceipts != nil {
+			t.AdvanceReceipts = maps.Clone(t.AdvanceReceipts)
+			for day, steps := range t.AdvanceReceipts {
+				copied := make(map[int]*AdvanceReceipt, len(steps))
+				for lead, step := range steps {
+					if step != nil {
+						value := *step
+						step = &value
+					}
+					copied[lead] = step
+				}
+				t.AdvanceReceipts[day] = copied
+			}
+		}
 		if t.DeadlineReceipt != nil {
 			receipt := *t.DeadlineReceipt
 			t.DeadlineReceipt = &receipt
+		}
+		if t.OverdueReminder != nil {
+			o := *t.OverdueReminder
+			t.OverdueReminder = &o
+		}
+		if t.AdvanceReminder != nil {
+			a := *t.AdvanceReminder
+			a.Offsets = slices.Clone(a.Offsets)
+			t.AdvanceReminder = &a
 		}
 		t.Subtasks = slices.Clone(t.Subtasks)
 		for i := range t.Subtasks {
@@ -447,6 +496,8 @@ func (s *State) PutTask(t Task) error {
 	// breaks but drop surrounding blank lines.
 	t.Title = strings.TrimSpace(strings.ReplaceAll(t.Title, "\r\n", "\n"))
 	t.Status, t.History, t.Receipts, t.DeadlineReceipt = Pending, nil, nil, nil
+	// Delivery records are owned by the scheduler, not by the editor draft.
+	t.AdvanceReceipts, t.OverdueReceipts = nil, nil
 	items, err := subtaskDefinitions(t.Subtasks)
 	if err != nil {
 		return err
@@ -505,9 +556,93 @@ func (s *State) PutTask(t Task) error {
 			t.DeadlineReceipt = &kept
 		}
 	}
+	t.AdvanceReceipts = keptAdvanceReceipts(old.AdvanceReceipts, t)
+	t.OverdueReceipts = keptOverdueReceipts(old.OverdueReceipts, t)
 	t.keepSubtaskCompletion(old)
 	s.Tasks[i] = t
 	return nil
+}
+
+// keptAdvanceReceipts carries preparation acknowledgements across an edit. A
+// receipt stays valid only while its occurrence still exists and its lead is
+// still configured; the scheduler also compares the trigger time, so editing a
+// task time re-arms the reminder.
+func keptAdvanceReceipts(before AdvanceReceipts, t Task) AdvanceReceipts {
+	if len(before) == 0 {
+		return nil
+	}
+	leads := make(map[int]bool, MaxAdvanceOffsets)
+	if t.AdvanceReminder != nil {
+		for _, lead := range t.AdvanceReminder.Offsets {
+			leads[lead] = true
+		}
+	}
+	out := make(AdvanceReceipts)
+	for day, steps := range before {
+		if !t.occursOn(day) {
+			continue
+		}
+		for lead, receipt := range steps {
+			if receipt == nil || !leads[lead] {
+				continue
+			}
+			if out[day] == nil {
+				out[day] = make(map[int]*AdvanceReceipt)
+			}
+			copied := *receipt
+			out[day][lead] = &copied
+		}
+	}
+	if len(out) == 0 {
+		return nil
+	}
+	return out
+}
+
+// keptOverdueReceipts carries the repeats already handled for the same
+// deadline. Changing the deadline makes every old slot meaningless.
+func keptOverdueReceipts(before map[int64]AdvanceReceipt, t Task) map[int64]AdvanceReceipt {
+	if len(before) == 0 || t.Deadline == "" || t.Repeats() {
+		return nil
+	}
+	options := t.OverdueReminder
+	if options == nil {
+		return nil
+	}
+	loc := time.UTC
+	deadline := t.DeadlineAt(loc)
+	var out map[int64]AdvanceReceipt
+	for slot, receipt := range before {
+		at := time.Unix(slot, 0)
+		if !validOverdueSlot(deadline, at, *options) {
+			continue
+		}
+		if out == nil {
+			out = make(map[int64]AdvanceReceipt)
+		}
+		out[slot] = receipt
+	}
+	return out
+}
+
+// validOverdueSlot reports whether slot is a repeat boundary for the deadline
+// under these options. Both channels define boundaries, so a receipt survives
+// even when one interval changes.
+func validOverdueSlot(deadline, at time.Time, o OverdueOptions) bool {
+	if deadline.IsZero() || !at.After(deadline) {
+		return false
+	}
+	for _, minutes := range [...]int{o.DesktopMinutes, o.DingTalkMinutes} {
+		if minutes <= 0 {
+			continue
+		}
+		interval := time.Duration(minutes) * time.Minute
+		steps := at.Sub(deadline) / interval
+		if steps > 0 && deadline.Add(interval*steps).Equal(at) {
+			return true
+		}
+	}
+	return false
 }
 
 // MoveTask changes only a task's category, for all its occurrences.
@@ -782,6 +917,24 @@ func (s State) validateTask(t Task) error {
 	if err := t.Reminder.validate(t); err != nil {
 		return err
 	}
+	if t.OverdueReminder != nil {
+		if err := t.OverdueReminder.validate(); err != nil {
+			return err
+		}
+		if t.Deadline == "" {
+			return i18n.Error("validation.reminder.overdueDeadlineRequired")
+		}
+	}
+	if t.AdvanceReminder != nil {
+		if err := t.AdvanceReminder.validate(); err != nil {
+			return err
+		}
+		if t.AdvanceReminder.Enabled && t.Clock == "" && t.Reminder.Clock == "" && t.Deadline == "" {
+			// The lead is counted back from a task time, a fixed reminder time
+			// or a deadline; without any of them it could never fire.
+			return i18n.Error("validation.reminder.advanceAnchorRequired")
+		}
+	}
 	if _, ok := ParseDay(string(t.Deadline)); t.Deadline != "" && !ok {
 		return i18n.Error("validation.task.deadlineDate")
 	}
@@ -868,6 +1021,16 @@ func (s State) validate() error {
 	}
 	if err := s.Settings.Robot.Validate(); err != nil {
 		return err
+	}
+	if o := s.Settings.OverdueReminder; o != nil {
+		if err := o.validate(); err != nil {
+			return err
+		}
+	}
+	if a := s.Settings.AdvanceReminder; a != nil {
+		if err := a.validate(); err != nil {
+			return err
+		}
 	}
 	if id := s.Settings.Language; id != "" && !i18n.ValidLocale(id) {
 		return i18n.Error("validation.settings.language")

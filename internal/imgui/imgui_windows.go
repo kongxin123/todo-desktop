@@ -306,9 +306,10 @@ func Button(label string, width float32, kind ButtonKind) bool {
 type Icon uint8
 
 const (
-	AddIcon      Icon = C.TC_ICON_ADD
-	SettingsIcon Icon = C.TC_ICON_SETTINGS
-	InfoIcon     Icon = C.TC_ICON_INFO
+	AddIcon         Icon = C.TC_ICON_ADD
+	SettingsIcon    Icon = C.TC_ICON_SETTINGS
+	InfoIcon        Icon = C.TC_ICON_INFO
+	NotificationIcon Icon = C.TC_ICON_BELL
 )
 
 // IconButton draws a 32×32 button with a text tooltip and keyboard focus.

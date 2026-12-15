@@ -148,6 +148,7 @@ const (
 	settingsAppearance
 	settingsCalendar
 	settingsTasks
+	settingsReminders
 	settingsDingTalk
 )
 
@@ -156,6 +157,7 @@ var settingsTabKeys = [...]string{
 	settingsAppearance: "settings.appearance.title",
 	settingsCalendar:   "settings.tab.calendar",
 	settingsTasks:      "settings.tab.tasks",
+	settingsReminders:  "settings.tab.reminders",
 	settingsDingTalk:   "settings.tab.dingtalk",
 }
 
@@ -173,6 +175,11 @@ func (v *imguiView) settingsEditor() {
 	v.testResult = ""
 	tab, showSecrets := settingsGeneral, false
 	var themePreview int
+	reminders := newReminderDefaultsDraft(next)
+	// Only write the reminder draft back once its page was actually shown;
+	// saving from another tab must not turn a "follow the defaults" setting
+	// into an explicit copy of today's defaults.
+	remindersVisited := false
 	v.open(tr("settings.title"), ui.Vec{X: 704, Y: 622}, func() {
 		p := ui.Cursor()
 		strip := imguiBoardRect{p.X, p.Y, ui.Available().X, epControlHeight}
@@ -198,6 +205,9 @@ func (v *imguiView) settingsEditor() {
 				v.drawCalendarSettings(&next, &holidayYears)
 			case settingsTasks:
 				v.drawTaskSettings(&next)
+			case settingsReminders:
+				remindersVisited = true
+				v.drawReminderDefaults(reminders)
 			case settingsDingTalk:
 				v.drawRobotSettings(&next.Robot, &showSecrets, modalID)
 			}
@@ -205,6 +215,9 @@ func (v *imguiView) settingsEditor() {
 		ui.EndChild()
 		if !v.taskDialogFooter(tr("common.cancel"), tr("settings.save")) {
 			return
+		}
+		if remindersVisited {
+			reminders.apply(&next)
 		}
 		values, fixTab, err := prepareSettings(next, holidayYears)
 		if err != nil {
@@ -383,6 +396,9 @@ func prepareSettings(draft tasks.Settings, years holidayYearInputs) (tasks.Setti
 	draft.Robot = trimRobotSettings(draft.Robot)
 	if err := draft.Robot.Validate(); err != nil {
 		return tasks.Settings{}, settingsDingTalk, err
+	}
+	if err := draft.ValidateReminderDefaults(); err != nil {
+		return tasks.Settings{}, settingsReminders, err
 	}
 	return draft, settingsGeneral, nil
 }

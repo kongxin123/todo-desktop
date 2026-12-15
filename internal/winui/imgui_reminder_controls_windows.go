@@ -217,4 +217,6 @@ func (v *imguiView) drawTaskReminder(d *taskReminderDraft, deadline tasks.Day) {
 		}
 	}
 	ui.Wrap(tr("reminder.settings.help"), ui.TextMuted)
+	// The task's own overdue and advance policies sit under the ordinary
+	// reminder: they share the same delivery choice but keep their own timing.
 }

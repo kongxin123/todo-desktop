@@ -696,9 +696,9 @@ func (v *imguiView) showReminder(item tasks.Reminder) {
 		if ui.Child("reminder-body", ui.Vec{X: bounds.X - 40, Y: bounds.Y - 114}, 0) {
 			ui.Wrap(item.Title, ui.TextTitle)
 			ui.Text(reminderTimesText(item), ui.TextRegular)
-			hint := tr("reminder.ackHint")
-			if item.Key.Kind == tasks.DeadlineStrong {
-				hint = reminderHint(item)
+			hint := reminderHint(item)
+			if hint == "" {
+				hint = tr("reminder.ackHint")
 			}
 			ui.Wrap(hint, ui.TextMuted)
 			if failed != "" {

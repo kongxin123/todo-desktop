@@ -19,7 +19,7 @@ const (
 	DatabaseName  = "tasks.sqlite3"
 	LegacyName    = "data.json"
 	applicationID = 0x54434c44
-	schemaVersion = 24
+	schemaVersion = 25
 )
 
 //go:embed schema_theme_mode.sql
@@ -93,6 +93,9 @@ var schemaCalendarMarks string
 
 //go:embed schema_column_widths.sql
 var schemaColumnWidths string
+
+//go:embed schema_reminder_repeats.sql
+var schemaReminderRepeats string
 
 // Store is owned by the desktop UI thread. The in-memory snapshot is published
 // only after the SQLite transaction commits.
@@ -288,6 +291,11 @@ func openSnapshot(db *sql.DB, seed *State, initial func() (State, error)) (*Stor
 				return nil, i18n.Wrap("storage.migrate.themeMode", err)
 			}
 		}
+		if version < 25 {
+			if _, err = tx.Exec(schemaReminderRepeats); err != nil {
+				return nil, i18n.Wrap("storage.migrate.reminderRepeats", err)
+			}
+		}
 		s.state, s.revision, err = readSnapshot(tx)
 		if err != nil {
 			return nil, err
@@ -315,7 +323,8 @@ func openSnapshot(db *sql.DB, seed *State, initial func() (State, error)) (*Stor
 			schemaTheme, schemaReminderClock, schemaReminderDelivery, schemaFontPreferences, schemaDeadline,
 			schemaBlankActions, schemaCalendarMarks, schemaColumnWidths, schemaCalendarHolidaySync, schemaCalendarHolidayYears,
 			schemaChecklistMinColumns, schemaLanguage, schemaAutoCheckUpdates, schemaAccent, schemaCalendarWheel,
-			schemaCustomThemes, schemaLunarDates, schemaThemeColors, schemaThemePresets, schemaThemeMode}, "\n")
+			schemaCustomThemes, schemaLunarDates, schemaThemeColors, schemaThemePresets, schemaThemeMode,
+			schemaReminderRepeats}, "\n")
 		if _, err = tx.Exec(schema); err != nil {
 			return nil, err
 		}
