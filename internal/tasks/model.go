@@ -22,9 +22,17 @@ const (
 	Active   Status = "active"
 	Done     Status = "done"
 	Canceled Status = "canceled"
+	// Overdue is derived from the deadline and the current time. It is never
+	// stored on a task or occurrence.
+	Overdue Status = "overdue"
 )
 
+// Statuses are the statuses a user can assign and that are stored in data.
 var Statuses = [...]Status{Pending, Active, Done, Canceled}
+
+// FilterStatuses lists every status a filter can match, including the derived
+// overdue status.
+var FilterStatuses = [...]Status{Pending, Active, Overdue, Done, Canceled}
 
 func (s Status) Label() string {
 	switch s {
@@ -32,6 +40,8 @@ func (s Status) Label() string {
 		return "待办"
 	case Active:
 		return "进行中"
+	case Overdue:
+		return "已逾期"
 	case Done:
 		return "已完成"
 	case Canceled:
@@ -143,6 +153,20 @@ func (t Task) statusOn(d Day) Status {
 	}
 	return Pending
 }
+
+// effectiveStatus resolves the status shown for an occurrence at now. A
+// one-off task past its deadline stays stored as pending or active, but is
+// shown and filtered as overdue until it is completed or canceled.
+func (t Task) effectiveStatus(d Day, now time.Time) Status {
+	if t.Overdue(now) {
+		return Overdue
+	}
+	return t.statusOn(d)
+}
+
+// StoredStatus is the status saved on the task or occurrence, without the
+// derived overdue state.
+func (o Occurrence) StoredStatus() Status { return o.Task.statusOn(o.Day) }
 
 func (t Task) RepeatLabel() string {
 	if !t.Repeats() {
@@ -522,14 +546,16 @@ type Occurrence struct {
 
 func (o Occurrence) Ref() Ref { return Ref{o.Task.ID, o.Day} }
 
-func occurrence(t Task, day Day) Occurrence { return Occurrence{t, day, t.statusOn(day)} }
+func occurrence(t Task, day Day, now time.Time) Occurrence {
+	return Occurrence{t, day, t.effectiveStatus(day, now)}
+}
 
-func (s State) Occurrence(ref Ref) (Occurrence, bool) {
+func (s State) Occurrence(ref Ref, now time.Time) (Occurrence, bool) {
 	i := s.taskIndex(ref.TaskID)
 	if i < 0 || !s.Tasks[i].occursOn(ref.Day) {
 		return Occurrence{}, false
 	}
-	return occurrence(s.Tasks[i], ref.Day), true
+	return occurrence(s.Tasks[i], ref.Day, now), true
 }
 
 func (s *State) SetStatus(ref Ref, status Status) error {
@@ -571,14 +597,14 @@ func (f Filter) matchesStatus(s Status) bool {
 
 // Checklist includes all one-off tasks, a current item per series, and any
 // occurrences with explicitly set statuses. The calendar expands every date.
-func (s State) Checklist(today Day, f Filter) []Occurrence {
+func (s State) Checklist(today Day, f Filter, now time.Time) []Occurrence {
 	var out []Occurrence
 	for _, t := range s.Tasks {
 		if !f.MatchesCategory(t.CategoryID) {
 			continue
 		}
 		appendOn := func(d Day) {
-			if o := occurrence(t, d); f.matchesStatus(o.Status) {
+			if o := occurrence(t, d, now); f.matchesStatus(o.Status) {
 				out = append(out, o)
 			}
 		}
@@ -604,31 +630,31 @@ func (s State) Checklist(today Day, f Filter) []Occurrence {
 	return out
 }
 
-func (s State) onDates(from, to Day, f Filter, visit func(Task, Day, Status)) {
+func (s State) onDates(from, to Day, f Filter, now time.Time, visit func(Task, Day, Status)) {
 	for _, t := range s.Tasks {
 		if !f.MatchesCategory(t.CategoryID) {
 			continue
 		}
 		for d := t.NextDate(from); d != "" && d <= to; d = t.NextDate(d.Add(1)) {
-			if status := t.statusOn(d); f.matchesStatus(status) {
+			if status := t.effectiveStatus(d, now); f.matchesStatus(status) {
 				visit(t, d, status)
 			}
 		}
 	}
 }
 
-func (s State) OnDate(day Day, f Filter) []Occurrence {
+func (s State) OnDate(day Day, f Filter, now time.Time) []Occurrence {
 	var out []Occurrence
-	s.onDates(day, day, f, func(t Task, d Day, status Status) {
+	s.onDates(day, day, f, now, func(t Task, d Day, status Status) {
 		out = append(out, Occurrence{t, d, status})
 	})
 	sortOccurrences(out)
 	return out
 }
 
-func (s State) DayCounts(from, to Day, f Filter) map[Day]int {
+func (s State) DayCounts(from, to Day, f Filter, now time.Time) map[Day]int {
 	out := make(map[Day]int)
-	s.onDates(from, to, f, func(_ Task, day Day, _ Status) { out[day]++ })
+	s.onDates(from, to, f, now, func(_ Task, day Day, _ Status) { out[day]++ })
 	return out
 }
 
@@ -676,9 +702,9 @@ func (s State) SeriesList(today Day, f Filter) []Series {
 
 // OnDates expands occurrences in one pass for a calendar range, inclusive.
 // Each day's rows have the same order as OnDate's result.
-func (s State) OnDates(from, to Day, f Filter) map[Day][]Occurrence {
+func (s State) OnDates(from, to Day, f Filter, now time.Time) map[Day][]Occurrence {
 	out := make(map[Day][]Occurrence)
-	s.onDates(from, to, f, func(t Task, day Day, status Status) {
+	s.onDates(from, to, f, now, func(t Task, day Day, status Status) {
 		out[day] = append(out[day], Occurrence{t, day, status})
 	})
 	for _, rows := range out {

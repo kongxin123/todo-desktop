@@ -6,6 +6,7 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"time"
 
 	ui "todo-desktop/internal/imgui"
 	"todo-desktop/internal/tasks"
@@ -95,7 +96,7 @@ func (v *imguiView) editSubtaskDefinitions(draft *tasks.Task) {
 // saves immediately against the occurrence the user opened.
 func (v *imguiView) subtaskChecklist(ref tasks.Ref) {
 	v.open(tr("subtask.checklist.title"), ui.Vec{X: 550, Y: 426}, func() {
-		row, ok := v.a.state.Occurrence(ref)
+		row, ok := v.a.state.Occurrence(ref, time.Now())
 		if ui.Child("subtask-checklist", imguiTaskDialogBodySize(), ui.ChildPadding) {
 			if !ok || len(row.Task.Subtasks) == 0 {
 				ui.Text(tr("subtask.checklist.empty"), ui.TextMuted)

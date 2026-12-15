@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"math"
 	"strings"
+	"time"
 
 	"todo-desktop/internal/tasks"
 )
@@ -84,7 +85,7 @@ func (a *app) refreshMonth(f tasks.Filter) []tasks.Occurrence {
 			to = d
 		}
 	}
-	byDay := a.state.OnDates(from, to, f)
+	byDay := a.state.OnDates(from, to, f, time.Now())
 	setText(a.month, fmt.Sprintf("%d 年 %d 月", date.Year(), date.Month()))
 	enable(a.buttons[cmdPrevious], tasks.DayOf(first.AddDate(0, -1, 0)) != "")
 	enable(a.buttons[cmdNext], tasks.DayOf(first.AddDate(0, 1, 0)) != "")

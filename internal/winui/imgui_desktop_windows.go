@@ -573,7 +573,7 @@ func (v *imguiView) update(change func(*tasks.State) error) error {
 }
 
 func (v *imguiView) changeStatus(row tasks.Occurrence, status tasks.Status) bool {
-	if row.Status == status {
+	if row.StoredStatus() == status {
 		return true
 	}
 	ref := row.Ref()
@@ -645,7 +645,7 @@ func (v *imguiView) perform(ref tasks.Ref, action tasks.Action) {
 	if len(v.modals) != 0 || v.alert != nil {
 		return
 	}
-	row, ok := v.a.state.Occurrence(ref)
+	row, ok := v.a.state.Occurrence(ref, time.Now())
 	if !ok {
 		return
 	}

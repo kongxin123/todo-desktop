@@ -339,7 +339,7 @@ func (a *app) statusEditor(row tasks.Occurrence) {
 	for _, s := range tasks.Statuses {
 		labels = append(labels, s.Label())
 	}
-	status := d.choices(366, labels, max(0, slices.Index(tasks.Statuses[:], row.Status)), 108, 57, 211)
+	status := d.choices(366, labels, max(0, slices.Index(tasks.Statuses[:], row.StoredStatus())), 108, 57, 211)
 	d.button(idCancel, "取消", 224, 109, 94)
 	d.button(idOK, "保存", 330, 109, 94)
 	d.onCommand = func(id, code int) {

@@ -515,6 +515,7 @@
     "status.all": "全部狀態",
     "status.canceled": "已取消",
     "status.done": "已完成",
+    "status.overdue": "已逾期",
     "status.pending": "待辦",
     "status.updated": "狀態已更新：{1}",
     "storage.completionMissingSubtask": "有完成記錄缺少對應的子任務",

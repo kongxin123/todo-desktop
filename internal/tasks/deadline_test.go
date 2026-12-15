@@ -42,7 +42,7 @@ func TestDeadlineReminderFiresBeforeDeadlineWithNoTaskTime(t *testing.T) {
 		t.Fatal(err)
 	}
 	expectNoReminder(t, s, trigger.Add(time.Second))
-	if row, ok := s.Occurrence(tasks.Ref{TaskID: task.ID, Day: "2026-12-09"}); !ok || !row.ReminderAt(reminderZone).Equal(trigger) {
+	if row, ok := s.Occurrence(tasks.Ref{TaskID: task.ID, Day: "2026-12-09"}, trigger); !ok || !row.ReminderAt(reminderZone).Equal(trigger) {
 		t.Fatal("task details must show the same deadline reminder time")
 	}
 }

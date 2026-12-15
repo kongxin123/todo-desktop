@@ -2,6 +2,7 @@ package tasks_test
 
 import (
 	"testing"
+	"time"
 
 	"todo-desktop/internal/tasks"
 )
@@ -40,12 +41,12 @@ func TestWeeklyOccurrencesRespectEffectiveDates(t *testing.T) {
 				t.Fatal(err)
 			}
 			for _, day := range tt.present {
-				if got := state.OnDate(day, tasks.Filter{}); len(got) != 1 {
+				if got := state.OnDate(day, tasks.Filter{}, time.Time{}); len(got) != 1 {
 					t.Errorf("got %d occurrences on %s, want 1", len(got), day)
 				}
 			}
 			for _, day := range tt.absent {
-				if got := state.OnDate(day, tasks.Filter{}); len(got) != 0 {
+				if got := state.OnDate(day, tasks.Filter{}, time.Time{}); len(got) != 0 {
 					t.Errorf("got %d occurrences on %s, want 0", len(got), day)
 				}
 			}

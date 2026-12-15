@@ -4,6 +4,7 @@ import (
 	"maps"
 	"slices"
 	"testing"
+	"time"
 
 	"todo-desktop/internal/tasks"
 )
@@ -47,10 +48,10 @@ func TestMultiSelectFiltersAcrossTaskViews(t *testing.T) {
 				}
 				assertIDs(view, ids)
 			}
-			assertRows("checklist", state.Checklist(day, tt.f))
-			assertRows("calendar day", state.OnDate(day, tt.f))
-			assertRows("calendar and schedule range", state.OnDates(day, day.Add(1), tt.f)[day])
-			if counts := state.DayCounts(day, day.Add(1), tt.f); !maps.Equal(counts, map[tasks.Day]int{day: len(tt.want)}) {
+			assertRows("checklist", state.Checklist(day, tt.f, time.Time{}))
+			assertRows("calendar day", state.OnDate(day, tt.f, time.Time{}))
+			assertRows("calendar and schedule range", state.OnDates(day, day.Add(1), tt.f, time.Time{})[day])
+			if counts := state.DayCounts(day, day.Add(1), tt.f, time.Time{}); !maps.Equal(counts, map[tasks.Day]int{day: len(tt.want)}) {
 				t.Errorf("calendar counts: got %v, want %s: %d", counts, day, len(tt.want))
 			}
 			var ids []string
@@ -71,7 +72,7 @@ func TestMultiSelectStatusesMatchEachOccurrence(t *testing.T) {
 		History: map[tasks.Day]tasks.Status{first: tasks.Done, second: tasks.Active, third: tasks.Canceled},
 	}}}
 	f := tasks.Filter{Statuses: []tasks.Status{tasks.Active, tasks.Canceled}}
-	got := state.DayCounts(first, third, f)
+	got := state.DayCounts(first, third, f, time.Time{})
 	want := map[tasks.Day]int{second: 1, third: 1}
 	if !maps.Equal(got, want) {
 		t.Errorf("counts by occurrence status: got %v, want %v", got, want)

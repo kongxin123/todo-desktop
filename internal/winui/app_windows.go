@@ -85,6 +85,10 @@ type app struct {
 	presets     []theme.Preset
 	themeIssues []error
 
+	// overdueAt is the next deadline that will turn a task overdue while the
+	// app stays open, so the views can refresh at that moment.
+	overdueAt time.Time
+
 	// The Windows app mode a following install last observed. Nil means it
 	// has not been read yet; manual theme selection leaves it unused.
 	systemDark    *bool
@@ -140,6 +144,7 @@ func Run(options LaunchOptions) error {
 		holidays: tasks.OpenHolidayCalendar(options.DataDir, nil), version: options.Version}
 	a.readLanguages(options.DataDir)
 	a.readThemes(options.DataDir)
+	a.overdueAt = a.state.NextOverdueAt(time.Now())
 	area := workArea(0)
 	x, y, w, h := center(0, min(area.width()-a.px(24), a.imguiPx(1180)), min(area.height()-a.px(50), a.imguiPx(760)))
 	a.h, err = createWindow(0, wsOverlapped, windowClass, tr("app.name"), x, y, w, h, 0, 0)
@@ -273,7 +278,7 @@ func (a *app) build() {
 	a.statusLabel = a.static("状态", 0, a.font)
 	a.status = a.newCombo(a.h, cmdStatusFilter)
 	statuses := []string{"全部状态"}
-	for _, s := range tasks.Statuses {
+	for _, s := range tasks.FilterStatuses {
 		statuses = append(statuses, s.Label())
 	}
 	setChoices(a.status, statuses, 0)
@@ -385,8 +390,8 @@ func (a *app) filter() tasks.Filter {
 	if i := choice(a.category); i > 0 && i < len(a.categoryIDs) {
 		f.CategoryIDs = []string{a.categoryIDs[i]}
 	}
-	if i := choice(a.status); i > 0 && i <= len(tasks.Statuses) {
-		f.Statuses = []tasks.Status{tasks.Statuses[i-1]}
+	if i := choice(a.status); i > 0 && i <= len(tasks.FilterStatuses) {
+		f.Statuses = []tasks.Status{tasks.FilterStatuses[i-1]}
 	}
 	return f
 }
@@ -440,7 +445,7 @@ func (a *app) refreshRows(keep tasks.Ref) {
 		a.fillList(keep)
 		show(a.empty, count == 0)
 	} else {
-		rows := a.state.Checklist(a.today, f)
+		rows := a.state.Checklist(a.today, f, time.Now())
 		count = len(rows)
 		setText(a.heading, fmt.Sprintf("任务清单   ·   %d 项", count))
 		a.board.fill(rows, f, keep)
@@ -648,7 +653,7 @@ func (a *app) perform(ref tasks.Ref, action tasks.Action) {
 	if action == tasks.NoAction {
 		return
 	}
-	row, ok := a.state.Occurrence(ref)
+	row, ok := a.state.Occurrence(ref, time.Now())
 	if !ok {
 		return
 	}
@@ -671,7 +676,7 @@ func (a *app) perform(ref tasks.Ref, action tasks.Action) {
 }
 
 func (a *app) changeStatus(row tasks.Occurrence, status tasks.Status, owner hwnd) bool {
-	if status == row.Status {
+	if status == row.StoredStatus() {
 		return true
 	}
 	if err := a.update(func(s *tasks.State) error { return s.SetStatus(row.Ref(), status) }); err != nil {

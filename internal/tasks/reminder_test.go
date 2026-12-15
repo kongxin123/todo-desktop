@@ -77,7 +77,7 @@ func TestFixedReminderDoesNotDependOnTaskTime(t *testing.T) {
 	if !second.Due.Equal(reminderDate(9, 18, 0)) || !second.ShowLocal || !second.Push {
 		t.Fatal("changing the reminder time must schedule a new reminder and retain the task time")
 	}
-	if row, ok := s.Occurrence(second.Key.Ref); !ok || !row.ReminderAt(reminderZone).Equal(next) {
+	if row, ok := s.Occurrence(second.Key.Ref, next); !ok || !row.ReminderAt(reminderZone).Equal(next) {
 		t.Fatal("task details did not resolve the same reminder time as the scheduler")
 	}
 }

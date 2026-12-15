@@ -335,6 +335,9 @@ func (b *categoryBoard) paintRow(column *categoryColumn, item drawItem) {
 		case tasks.Canceled:
 			stroke(dc, epTextSecondary, at(2, 5), at(8, 5))
 			fg = epTextSecondary
+		case tasks.Overdue:
+			dot := rect{x + int32(p(3)), y + int32(p(3)), x + int32(p(7)), y + int32(p(7))}
+			roundedBox(dc, dot, 0xf56c6c, 0xf56c6c, p(2))
 		}
 		label := rect{x + size + int32(p(7)), r.Top, r.Right - int32(p(8)), r.Bottom}
 		if row.Task.Repeats() && row.Day != "" && label.width() >= p(137) {

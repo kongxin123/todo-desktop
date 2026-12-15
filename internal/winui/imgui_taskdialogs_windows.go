@@ -565,7 +565,7 @@ func (v *imguiView) taskViewer(row tasks.Occurrence) {
 				if t.DeadlineClock != "" {
 					deadline += "  " + t.DeadlineClock
 				}
-				if t.Overdue(time.Now()) {
+				if row.Status == tasks.Overdue {
 					deadline = tr("task.details.overdue", deadline)
 				}
 				ui.Wrap(tr("task.details.deadline", deadline), ui.TextRegular)
@@ -581,7 +581,7 @@ func (v *imguiView) taskViewer(row tasks.Occurrence) {
 			if alert := deadlineAlertText(t); alert != "" {
 				ui.Text(tr("task.details.deadlineAlert", alert), ui.TextRegular)
 			}
-			if current, ok := v.a.state.Occurrence(row.Ref()); ok && len(current.Task.Subtasks) > 0 {
+			if current, ok := v.a.state.Occurrence(row.Ref(), time.Now()); ok && len(current.Task.Subtasks) > 0 {
 				done, total := current.SubtaskProgress()
 				ui.Text(tr("subtask.summaryProgress", done, total), ui.TextRegular)
 				ui.SameLine()
@@ -605,7 +605,7 @@ func (v *imguiView) taskViewer(row tasks.Occurrence) {
 }
 
 func (v *imguiView) statusEditor(row tasks.Occurrence) {
-	status := row.Status
+	status := row.StoredStatus()
 	if status == "" {
 		status = tasks.Pending
 	}
@@ -654,7 +654,7 @@ func (v *imguiView) moveTask(row tasks.Occurrence) {
 }
 
 func (v *imguiView) moveTaskToCategory(ref tasks.Ref, categoryID string) bool {
-	row, ok := v.a.state.Occurrence(ref)
+	row, ok := v.a.state.Occurrence(ref, time.Now())
 	if !ok {
 		v.warn(tr("task.notFound"))
 		return false

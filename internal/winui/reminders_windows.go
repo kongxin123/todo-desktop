@@ -39,6 +39,11 @@ func (a *app) tick(now time.Time) {
 		a.today = today
 		a.refresh(tasks.Ref{})
 	}
+	nextOverdue := a.state.NextOverdueAt(now)
+	if !a.overdueAt.IsZero() && !now.Before(a.overdueAt) && a.imgui != nil {
+		a.refresh(tasks.Ref{})
+	}
+	a.overdueAt = nextOverdue
 	a.tickHolidays(now)
 	a.pollRobot(now)
 	due := a.state.DueNotifications(now)

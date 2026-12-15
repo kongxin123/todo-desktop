@@ -225,6 +225,26 @@ func (t Task) Overdue(now time.Time) bool {
 	return !deadline.IsZero() && now.After(deadline)
 }
 
+// NextOverdueAt returns the earliest deadline among unfinished one-off tasks
+// that has not passed at now, so the UI can refresh when a task turns overdue.
+func (s State) NextOverdueAt(now time.Time) time.Time {
+	var next time.Time
+	loc := now.Location()
+	for _, t := range s.Tasks {
+		if t.Deadline == "" || t.Repeats() || t.Status.Closed() {
+			continue
+		}
+		at := t.DeadlineAt(loc)
+		if at.IsZero() || !now.Before(at) {
+			continue
+		}
+		if next.IsZero() || at.Before(next) {
+			next = at
+		}
+	}
+	return next
+}
+
 func (t Task) reminderOn(d Day, loc *time.Location) Reminder {
 	due := clockOn(d, t.Clock, loc)
 	anchor, lead := due, t.Reminder.LeadMinutes

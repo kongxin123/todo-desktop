@@ -6,6 +6,7 @@ import (
 	"cmp"
 	"slices"
 	"strings"
+	"time"
 
 	ui "todo-desktop/internal/imgui"
 	"todo-desktop/internal/tasks"
@@ -44,7 +45,7 @@ func (v *imguiView) boardSchedule() *imguiBoardSchedule {
 	if len(s.days) == 0 {
 		return s
 	}
-	byDay := v.a.state.OnDates(key.date, s.days[len(s.days)-1].day, v.filter)
+	byDay := v.a.state.OnDates(key.date, s.days[len(s.days)-1].day, v.filter, time.Now())
 	for i := range s.days {
 		col := &s.days[i]
 		col.rows = slices.DeleteFunc(byDay[col.day], func(row tasks.Occurrence) bool {

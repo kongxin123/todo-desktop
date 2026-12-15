@@ -5,13 +5,14 @@ import (
 	"path/filepath"
 	"reflect"
 	"testing"
+	"time"
 
 	"todo-desktop/internal/tasks"
 )
 
 func assertSubtaskProgress(t *testing.T, state tasks.State, ref tasks.Ref, done, total int) tasks.Occurrence {
 	t.Helper()
-	row, ok := state.Occurrence(ref)
+	row, ok := state.Occurrence(ref, time.Time{})
 	if !ok {
 		t.Fatalf("missing task occurrence %+v", ref)
 	}
@@ -77,7 +78,7 @@ func TestSubtasksSaveOnExistingSQLiteAndSurviveEdits(t *testing.T) {
 	updateTaskState(t, store, func(s *tasks.State) error { return s.SetSubtaskDone(ref, kept.ID, false) })
 	assertSubtaskProgress(t, openDB(t, path, "").Snapshot(), ref, 0, 2)
 	updateTaskState(t, store, func(s *tasks.State) error { return s.DeleteTask(ref.TaskID) })
-	if _, ok := openDB(t, path, "").Snapshot().Occurrence(ref); ok {
+	if _, ok := openDB(t, path, "").Snapshot().Occurrence(ref, time.Time{}); ok {
 		t.Fatal("deleted parent and subtasks were not removed")
 	}
 }

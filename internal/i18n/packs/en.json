@@ -516,6 +516,7 @@
     "status.all": "All statuses",
     "status.canceled": "Canceled",
     "status.done": "Completed",
+    "status.overdue": "Overdue",
     "status.pending": "Pending",
     "status.updated": "Status updated: {1}",
     "storage.completionMissingSubtask": "A completion record refers to a missing subtask.",

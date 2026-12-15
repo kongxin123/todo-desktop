@@ -222,7 +222,7 @@ func (a *app) paintStatusTag(dc uintptr, cell rect, status tasks.Status, label s
 		fg, bg, border = epPrimary, epPrimaryLight9, epPrimaryLight8
 	case tasks.Done:
 		fg, bg, border = 0x67c23a, 0xf0f9eb, 0xe1f3d8
-	case tasks.Canceled:
+	case tasks.Canceled, tasks.Overdue:
 		fg, bg, border = 0xf56c6c, 0xfef0f0, 0xfde2e2
 	}
 	size := a.px(epSmallHeight)

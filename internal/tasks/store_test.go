@@ -9,6 +9,7 @@ import (
 	"path/filepath"
 	"reflect"
 	"testing"
+	"time"
 
 	"todo-desktop/internal/tasks"
 )
@@ -94,7 +95,7 @@ func TestMoveTaskPreservesSeriesAndOccurrenceRecords(t *testing.T) {
 	store := openDB(t, path, "")
 	ref := tasks.Ref{TaskID: "weekly", Day: "2026-12-07"}
 	updateTaskState(t, store, func(s *tasks.State) error {
-		row, _ := s.Occurrence(ref)
+		row, _ := s.Occurrence(ref, time.Time{})
 		row.Task.Subtasks = []tasks.Subtask{{ID: "collect", Title: "收集资料"}}
 		if err := s.PutTask(row.Task); err != nil {
 			return err

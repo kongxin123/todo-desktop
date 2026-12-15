@@ -106,7 +106,7 @@ func (v *imguiView) boardMonth(first time.Time) *imguiBoardMonth {
 		}
 	}
 	if from != "" {
-		m.byDay = v.a.state.OnDates(from, to, v.filter)
+		m.byDay = v.a.state.OnDates(from, to, v.filter, time.Now())
 	}
 	for i := range m.cells {
 		cell := &m.cells[i]
@@ -134,7 +134,7 @@ func (v *imguiView) boardChecklist() *imguiBoardChecklist {
 		return c
 	}
 	s := v.a.state
-	c := &imguiBoardChecklist{key: key, rows: s.Checklist(key.date, v.filter)}
+	c := &imguiBoardChecklist{key: key, rows: s.Checklist(key.date, v.filter, time.Now())}
 	byCategory := make(map[string][]tasks.Occurrence)
 	for _, row := range c.rows {
 		id := row.Task.CategoryID
@@ -299,7 +299,7 @@ func (v *imguiView) drawBoardFilters(r imguiBoardRect) {
 	ui.Place(imguiBoardPoint(x+labelWidth, r.y))
 	if ui.Combo("board-status", boardFilterPreview(*statuses, allStatuses, statusText), statusWidth) {
 		changed = clearBoardFilter(statuses, allStatuses) || changed
-		for _, status := range tasks.Statuses {
+		for _, status := range tasks.FilterStatuses {
 			changed = toggleBoardFilter(statuses, status, "status/"+string(status), statusText(status)) || changed
 		}
 		ui.EndCombo()
@@ -379,10 +379,10 @@ func (v *imguiView) drawBoardCalendar(r imguiBoardRect) int {
 	switch v.calendarView {
 	case calendarYearView:
 		v.drawCalendarYears(grid, date)
-		rows = v.a.state.OnDate(v.a.day, v.filter)
+		rows = v.a.state.OnDate(v.a.day, v.filter, time.Now())
 	case calendarMonthView:
 		v.drawCalendarMonths(grid, date)
-		rows = v.a.state.OnDate(v.a.day, v.filter)
+		rows = v.a.state.OnDate(v.a.day, v.filter, time.Now())
 	default:
 		m := v.boardMonth(imguiBoardMonthStart(v.a.day))
 		grid.y += 17 // Make room for the weekday header above the day cells.
@@ -663,7 +663,7 @@ func (v *imguiView) yearMonthCounts(year int) [12]int {
 	y := &imguiBoardYear{key: key}
 	from := key.date
 	to := tasks.DayOf(time.Date(year, time.December, 31, 0, 0, 0, 0, time.Local))
-	for day, n := range v.a.state.DayCounts(from, to, v.filter) {
+	for day, n := range v.a.state.DayCounts(from, to, v.filter, time.Now()) {
 		y.counts[day.CalendarTime().Month()-1] += n
 	}
 	v.board.year = y
@@ -862,7 +862,7 @@ func (v *imguiView) drawBoardColumns(r imguiBoardRect, columns []imguiBoardColum
 	var source tasks.Occurrence
 	var taskDragging bool
 	if dragEnabled && dragRef.TaskID != "" {
-		source, taskDragging = v.a.state.Occurrence(dragRef)
+		source, taskDragging = v.a.state.Occurrence(dragRef, time.Now())
 	}
 	ui.Place(r.start())
 	var resizerStart ui.Vec
@@ -1268,11 +1268,16 @@ func imguiColorEdge(rgb, surface uint32) uint32 {
 }
 
 func imguiBoardTaskMarker(x, y float32, status tasks.Status, edge, bg uint32) uint32 {
+	if status == tasks.Overdue {
+		edge = ui.OverdueInk
+	}
 	imguiBoardRect{x, y, 10, 10}.box(bg, edge, 5)
 	at := func(dx, dy float32) ui.Vec { return imguiBoardPoint(x+dx, y+dy) }
 	switch status {
 	case tasks.Active:
 		imguiBoardRect{x + 3, y + 3, 4, 4}.box(ui.Accent, ui.NoColor, 2)
+	case tasks.Overdue:
+		imguiBoardRect{x + 3, y + 3, 4, 4}.box(ui.OverdueInk, ui.NoColor, 2)
 	case tasks.Done:
 		ui.Rule(at(2, 5), at(4, 7), ui.MutedInk)
 		ui.Rule(at(4, 7), at(8, 3), ui.MutedInk)
@@ -1295,7 +1300,7 @@ func imguiBoardChecklistRow(r imguiBoardRect, row tasks.Occurrence, rgb, bg uint
 		// One-off tasks show their deadline where series show the next date.
 		// An overdue open task turns the date red.
 		deadlineInk := ui.MutedInk
-		if row.Task.Overdue(time.Now()) {
+		if row.Status == tasks.Overdue {
 			deadlineInk = ui.OverdueInk
 		}
 		imguiBoardRect{label.x + label.w - 90, label.y, 90, label.h}.text(tr("board.deadlineShort", row.Task.Deadline), deadlineInk, epSmallFontSize, 0)
@@ -1323,6 +1328,8 @@ func imguiBoardStatusTag(r imguiBoardRect, status tasks.Status) {
 		ink, bg, edge = ui.SuccessInk, ui.SuccessSoft, ui.SuccessEdge
 	case tasks.Canceled:
 		ink, bg, edge = ui.DangerInk, ui.DangerSoft, ui.DangerEdge
+	case tasks.Overdue:
+		ink, bg, edge = ui.OverdueInk, ui.DangerSoft, ui.DangerEdge
 	}
 	label := statusText(status)
 	tag := imguiBoardRect{r.x, r.y + (r.h-epSmallHeight)/2, min(r.w, float32(18+utf8.RuneCountInString(label)*epSmallFontSize)), epSmallHeight}

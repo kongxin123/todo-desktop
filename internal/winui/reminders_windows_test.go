@@ -156,7 +156,7 @@ func TestFixedRecurringReminderPushesOnlyTasksThatSelectedDingTalk(t *testing.T)
 			t.Fatalf("wrong push body: %q", body)
 		}
 		a.tick(now.Add(time.Second))
-		row, ok := store.Snapshot().Occurrence(ref)
+		row, ok := store.Snapshot().Occurrence(ref, now)
 		if r := row.Task.Receipts[a.today]; !ok || !r.Pushed || r.Acknowledged {
 			t.Fatal("robot delivery was not recorded independently of local acknowledgment")
 		}

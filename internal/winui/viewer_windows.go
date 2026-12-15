@@ -2,7 +2,6 @@ package winui
 
 import (
 	"strings"
-	"time"
 
 	"todo-desktop/internal/tasks"
 )
@@ -37,7 +36,7 @@ func (a *app) taskViewer(row tasks.Occurrence) {
 		if t.DeadlineClock != "" {
 			deadline += "  " + t.DeadlineClock
 		}
-		if t.Overdue(time.Now()) {
+		if row.Status == tasks.Overdue {
 			deadline += "（已逾期）"
 		}
 	}
