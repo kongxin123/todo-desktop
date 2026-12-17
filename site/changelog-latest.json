@@ -1,6 +1,32 @@
 {
-  "version": "v0.15.7",
+  "version": "v0.15.8",
   "entries": [
+    {
+      "version": "v0.15.8",
+      "date": "2026-12-17",
+      "sections": [
+        {
+          "kind": "added",
+          "title": "新增",
+          "items": []
+        },
+        {
+          "kind": "improved",
+          "title": "改进",
+          "items": [
+            "通知面板的列表行改为按行高统一排版：每条通知的标题、类型、时间、渠道和右侧按钮保持固定行距，滚轮滚动范围覆盖所有通知行。"
+          ]
+        },
+        {
+          "kind": "fixed",
+          "title": "修复",
+          "items": [
+            "修复打开通知面板时报出 Dear ImGui 错误「Code uses SetCursorPos()/SetCursorScreenPos() to extend window/parent boundaries」并弹出调试提示条的问题。原因是每行绘制结束后把光标移到下一行底部却没有提交任何控件，Dear ImGui 将其视为越界扩展窗口；现在按固定行距从头绘制各行，并在列表末尾提交一个零高度项收尾。"
+          ]
+        }
+      ],
+      "download": "https://github.com/kongxin123/todo-desktop/releases/download/v0.15.8/TaskCalendar-ImGui-v0.15.8-windows-x64.zip"
+    },
     {
       "version": "v0.15.7",
       "date": "2026-12-17",
@@ -61,39 +87,6 @@
         }
       ],
       "download": "https://github.com/kongxin123/todo-desktop/releases/download/v0.15.6/TaskCalendar-ImGui-v0.15.6-windows-x64.zip"
-    },
-    {
-      "version": "v0.15.5",
-      "date": "2026-12-15",
-      "sections": [
-        {
-          "kind": "added",
-          "title": "新增",
-          "items": [
-            "语言包为「语言标识无效」「已有测试正在发送」新增文案，钉钉测试消息也按界面语言生成，不再固定为中文。"
-          ]
-        },
-        {
-          "kind": "improved",
-          "title": "改进",
-          "items": [
-            "通知、提醒和历史记录现在在所有内置语言中都有对应文案：升级到本版后，程序会刷新旧版生成且未改动过内容的 `data/languages/*.json`，简体中文和繁體中文用户不必再手动删除语言包文件就能看到中文。",
-            "`data/languages` 中只翻译了部分条目的语言包不会因新版新增文案而显示英文：`zh-cn.json`、`zh-tw.json`、`en.json` 缺少的条目先用该语言的内置文案，只有其他语言缺少的条目才显示英文。自己改动过的文件不会被覆盖。",
-            "内置繁體中文包按台湾用语重新校对，例如「檔案」「資料」「資料夾」「設定」「儲存」「訊息」「帳」「匯入」「載入」「內建」「自訂」「建立」「新增」「滑鼠」「字型」「字元」「檢視」「連結」「代碼」「捲軸」「關於」「於」「霧岩灰」，界面用词与简体版一一对应。",
-            "「设置」中的界面语言说明和语言包制作指南按新的补齐规则更新，说明哪些文件会被刷新、哪些保持原样。"
-          ]
-        },
-        {
-          "kind": "fixed",
-          "title": "修复",
-          "items": [
-            "修复升级后通知面板、逾期与提前提醒设置、铃铛提示等新增界面仍显示英文的问题：旧版程序生成的语言包文件原先优先于内置文案，缺少的条目直接回退英文。",
-            "修复语言选择为空（旧版数据库的默认值）时忽略已编辑的 `data/languages/zh-cn.json` 的问题。",
-            "修复繁體中文下通知面板「打开任务」显示为「打開任務」等用语不一致的问题。"
-          ]
-        }
-      ],
-      "download": "https://github.com/kongxin123/todo-desktop/releases/download/v0.15.5/TaskCalendar-ImGui-v0.15.5-windows-x64.zip"
     }
   ]
 }

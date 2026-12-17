@@ -9,7 +9,13 @@ import (
 	"todo-desktop/internal/tasks"
 )
 
-const notificationRowHeight = 58
+const (
+	notificationRowHeight = 58
+	// notificationRowPitch leaves one pixel between rows. Rows are positioned
+	// from the list start, and the list ends with a zero-height item at the
+	// next row so the final cursor move is backed by submitted content.
+	notificationRowPitch = notificationRowHeight + 1
+)
 
 // notificationPanel is the history browser: every announced reminder, with
 // read state, pinning, per-entry task jump and the three clear scopes.
@@ -28,8 +34,15 @@ func (v *imguiView) notificationPanel() {
 			ui.Wrap(tr("notifications.empty"), ui.TextMuted)
 		}
 		if ui.Child("notification-list", ui.Vec{Y: max(1, ui.Available().Y-88)}, 0) {
-			for _, item := range items {
-				v.drawNotificationRow(item)
+			start := ui.Cursor()
+			for i, item := range items {
+				v.drawNotificationRow(item, ui.Vec{X: start.X, Y: start.Y + float32(i)*notificationRowPitch})
+			}
+			if len(items) > 0 {
+				// End on a real (zero-height) item so the list contains every
+				// row's full height and no pending cursor move is left behind.
+				ui.Place(ui.Vec{X: start.X, Y: start.Y + float32(len(items))*notificationRowPitch})
+				ui.Space(0)
 			}
 		}
 		ui.EndChild()
@@ -39,11 +52,13 @@ func (v *imguiView) notificationPanel() {
 	})
 }
 
-// drawNotificationRow paints one history line. Clicking the text toggles the
-// read state, which is what a reader expects from a message list.
-func (v *imguiView) drawNotificationRow(n tasks.Notification) {
+// drawNotificationRow paints one history line at row. Every row position comes
+// from the list start instead of the cursor left by the previous row, so no
+// trailing SetCursorPos call moves past the submitted items and ImGui's
+// boundary check stays satisfied. Clicking the text toggles the read state.
+func (v *imguiView) drawNotificationRow(n tasks.Notification, row ui.Vec) {
 	ui.PushID("notification/" + n.ID)
-	row := ui.Cursor()
+	ui.Place(row)
 	width := ui.Available().X
 	// Reserve one row for the three same-height action buttons on the right:
 	// mark read, pin and open task. They share one style and never overlap.
@@ -98,7 +113,6 @@ func (v *imguiView) drawNotificationRow(n tasks.Notification) {
 	if ui.Button(tr("notifications.jumpTask")+"###notification-jump", actionWidth, ui.Plain) {
 		v.openNotificationTask(n)
 	}
-	ui.Place(ui.Vec{X: row.X, Y: row.Y + notificationRowHeight + 1})
 	ui.PopID()
 }
 
