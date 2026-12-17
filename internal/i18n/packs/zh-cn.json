@@ -559,7 +559,7 @@
     "storage.statusMissingTask": "有状态记录缺少对应的任务",
     "storage.subtaskMissingParent": "有子任务缺少对应的主任务",
     "storage.unsupportedDatabase": "无法识别此数据库或数据库版本不受支持，未修改原文件",
-    "subtask.checklist.button": "勾选子任务…",
+    "subtask.checklist.button": "更新子任务进度状态",
     "subtask.checklist.empty": "没有可勾选的子任务",
     "subtask.checklist.occurrence": "{1} · 仅勾选本次任务",
     "subtask.checklist.occurrenceScope": "以上为 {1} 这一次的勾选状态，其他日期各自独立。",

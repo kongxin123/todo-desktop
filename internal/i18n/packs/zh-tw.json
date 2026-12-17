@@ -559,7 +559,7 @@
     "storage.statusMissingTask": "有狀態記錄缺少對應的任務",
     "storage.subtaskMissingParent": "有子任務缺少對應的主任務",
     "storage.unsupportedDatabase": "無法識別此資料庫或資料庫版本不受支援，未修改原檔案",
-    "subtask.checklist.button": "勾選子任務…",
+    "subtask.checklist.button": "更新子任務進度狀態",
     "subtask.checklist.empty": "沒有可勾選的子任務",
     "subtask.checklist.occurrence": "{1} · 僅勾選本次任務",
     "subtask.checklist.occurrenceScope": "以上為 {1} 這一次的勾選狀態，其他日期各自獨立。",

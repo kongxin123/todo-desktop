@@ -559,7 +559,7 @@
     "storage.statusMissingTask": "A status record refers to a missing task.",
     "storage.subtaskMissingParent": "A subtask refers to a missing parent task.",
     "storage.unsupportedDatabase": "The database is unrecognized or its version is not supported. The original file was not changed.",
-    "subtask.checklist.button": "Check subtasks…",
+    "subtask.checklist.button": "Update subtask progress",
     "subtask.checklist.empty": "No subtasks to check off",
     "subtask.checklist.occurrence": "{1} · Check off subtasks for this occurrence only",
     "subtask.checklist.occurrenceScope": "These checkmarks are for {1} only. Other dates have their own checkmarks.",

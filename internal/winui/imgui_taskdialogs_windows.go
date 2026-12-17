@@ -619,8 +619,9 @@ func (v *imguiView) taskViewer(row tasks.Occurrence) {
 	height := float32(484)
 	if n := len(t.Subtasks); n > 0 {
 		// The detail lists every subtask, so the dialog grows with the list
-		// until the body starts scrolling instead.
-		height += 40 + min(float32(n)*23, 184)
+		// until the body starts scrolling instead. The summary line sits above
+		// the list and the button to update progress sits below it.
+		height += 80 + min(float32(n)*23, 184)
 		if t.Repeats() {
 			height += 22
 		}
@@ -686,15 +687,14 @@ func (v *imguiView) taskViewer(row tasks.Occurrence) {
 			if current, ok := v.a.state.Occurrence(row.Ref(), time.Now()); ok && len(current.Task.Subtasks) > 0 {
 				done, total := current.SubtaskProgress()
 				ui.Text(tr("subtask.summaryProgress", done, total), ui.TextRegular)
-				ui.SameLine()
-				if ui.Button(tr("subtask.checklist.button")+"###check-subtasks", 128, ui.Plain) {
-					v.subtaskChecklist(row.Ref())
-				}
 				for _, item := range current.Task.Subtasks {
 					imguiTaskDialogSubtask(item.Title, current.SubtaskDone(item))
 				}
 				if current.Task.Repeats() {
 					ui.Wrap(tr("subtask.checklist.occurrenceScope", current.Day), ui.TextMuted)
+				}
+				if ui.Button(tr("subtask.checklist.button")+"###check-subtasks", 0, ui.Plain) {
+					v.subtaskChecklist(row.Ref())
 				}
 			}
 			ui.Space(4)
