@@ -655,7 +655,9 @@ func (v *imguiView) perform(ref tasks.Ref, action tasks.Action) {
 	case tasks.EditTask:
 		v.taskEditor(row.Task)
 	case tasks.FinishTask:
-		v.changeStatus(row, tasks.Done)
+		// Finishing an already completed occurrence restores the status it
+		// had before it was completed.
+		v.changeStatus(row, row.FinishStatus())
 	case tasks.ToggleDone:
 		status := tasks.Done
 		if row.Status == tasks.Done {

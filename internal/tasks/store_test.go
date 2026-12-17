@@ -65,6 +65,7 @@ func TestSQLiteMigratesLegacyAndPrefersDatabaseOnRestart(t *testing.T) {
 	want.Categories = want.Categories[1:]
 	want.Tasks[0].CategoryID = ""
 	want.Tasks[0].History["2026-12-07"] = tasks.Done
+	want.Tasks[0].PreviousHistory = map[tasks.Day]tasks.Status{"2026-12-07": tasks.Active}
 	if err := store.Close(); err != nil {
 		t.Fatal(err)
 	}

@@ -314,6 +314,7 @@ func (v *imguiView) drawTaskSettings(next *tasks.Settings) {
 		{"settings.gestures.double_click", &next.DoubleClick},
 	}, tasks.Actions[:], actionText)
 	ui.Wrap(tr("settings.gestures.task_hint"), ui.TextSmall)
+	ui.Wrap(tr("settings.gestures.finish_hint"), ui.TextSmall)
 	drawSettingsActions("blank/", []settingsActionField{
 		{"settings.gestures.blank_click", &next.BlankClick},
 		{"settings.gestures.blank_double_click", &next.BlankDoubleClick},

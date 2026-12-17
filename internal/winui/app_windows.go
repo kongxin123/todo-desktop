@@ -663,7 +663,7 @@ func (a *app) perform(ref tasks.Ref, action tasks.Action) {
 	case tasks.EditTask:
 		a.taskEditor(row.Task)
 	case tasks.FinishTask:
-		a.changeStatus(row, tasks.Done, a.h)
+		a.changeStatus(row, row.FinishStatus(), a.h)
 	case tasks.ToggleDone:
 		status := tasks.Done
 		if row.Status == tasks.Done {

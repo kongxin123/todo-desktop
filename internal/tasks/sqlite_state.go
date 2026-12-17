@@ -12,7 +12,7 @@ import (
 
 const taskColumns = `id, position, title, notes, category_id, start_day, clock, deadline, deadline_clock, color_id,
 repeat_unit, repeat_every, repeat_weekdays, repeat_until, reminder_enabled, reminder_anchor, reminder_lead, reminder_clock, reminder_delivery, status,
-lunar_start, lunar_deadline, overdue_reminder, advance_reminder`
+previous_status, lunar_start, lunar_deadline, overdue_reminder, advance_reminder`
 
 // reminderOptionsJSON reads and writes the per-task or default reminder
 // policy as a JSON object. An empty column means "not configured", which the
@@ -145,12 +145,12 @@ func readSnapshot(tx *sql.Tx) (State, int64, error) {
 	}
 	if err = eachRow(tx, `SELECT id, title, notes, COALESCE(category_id, ''), start_day, clock, deadline, deadline_clock, color_id,
 		repeat_unit, repeat_every, repeat_weekdays, repeat_until, reminder_enabled, reminder_anchor, reminder_lead, reminder_clock, reminder_delivery, status,
-		lunar_start, lunar_deadline, overdue_reminder, advance_reminder
+		previous_status, lunar_start, lunar_deadline, overdue_reminder, advance_reminder
 		FROM tasks ORDER BY position, id`, func(r *sql.Rows) error {
 		var t Task
 		err := r.Scan(&t.ID, &t.Title, &t.Notes, &t.CategoryID, &t.Start, &t.Clock, &t.Deadline, &t.DeadlineClock, &t.ColorID, &t.Repeat.Unit,
 			&t.Repeat.Every, &t.Repeat.Weekdays, &t.Repeat.Until, &t.Reminder.Enabled, &t.Reminder.Anchor, &t.Reminder.LeadMinutes,
-			&t.Reminder.Clock, &t.Reminder.Delivery, &t.Status, &t.LunarStart, &t.LunarDeadline,
+			&t.Reminder.Clock, &t.Reminder.Delivery, &t.Status, &t.PreviousStatus, &t.LunarStart, &t.LunarDeadline,
 			&reminderOptionsJSON[OverdueOptions]{&t.OverdueReminder}, &reminderOptionsJSON[AdvanceOptions]{&t.AdvanceReminder})
 		s.Tasks = append(s.Tasks, t)
 		return err
@@ -161,11 +161,11 @@ func readSnapshot(tx *sql.Tx) (State, int64, error) {
 	for i := range s.Tasks {
 		byID[s.Tasks[i].ID] = &s.Tasks[i]
 	}
-	if err = eachRow(tx, `SELECT task_id, day, status FROM occurrence_status`, func(r *sql.Rows) error {
+	if err = eachRow(tx, `SELECT task_id, day, status, previous_status FROM occurrence_status`, func(r *sql.Rows) error {
 		var id string
 		var day Day
-		var status Status
-		if err := r.Scan(&id, &day, &status); err != nil {
+		var status, previous Status
+		if err := r.Scan(&id, &day, &status, &previous); err != nil {
 			return err
 		}
 		t := byID[id]
@@ -176,6 +176,12 @@ func readSnapshot(tx *sql.Tx) (State, int64, error) {
 			t.History = make(map[Day]Status)
 		}
 		t.History[day] = status
+		if previous != "" {
+			if t.PreviousHistory == nil {
+				t.PreviousHistory = make(map[Day]Status)
+			}
+			t.PreviousHistory[day] = previous
+		}
 		return nil
 	}); err != nil {
 		return State{}, 0, err
@@ -375,30 +381,40 @@ func writeSnapshot(tx *sql.Tx, before, after State, revision int64) error {
 	if err := syncOrdered(before.Tasks, after.Tasks, func(t Task) string { return t.ID },
 		func(id string) error { return exec(`DELETE FROM tasks WHERE id = ?`, id) },
 		func(pos int, old, t Task) error {
-			if err := exec(`INSERT INTO tasks (`+taskColumns+`) VALUES (?, ?, ?, ?, NULLIF(?, ''), ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+			if err := exec(`INSERT INTO tasks (`+taskColumns+`) VALUES (?, ?, ?, ?, NULLIF(?, ''), ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
 				ON CONFLICT(id) DO UPDATE SET position = excluded.position, title = excluded.title, notes = excluded.notes,
 				category_id = excluded.category_id, start_day = excluded.start_day, clock = excluded.clock,
 				deadline = excluded.deadline, deadline_clock = excluded.deadline_clock, color_id = excluded.color_id,
 				repeat_unit = excluded.repeat_unit, repeat_every = excluded.repeat_every, repeat_weekdays = excluded.repeat_weekdays,
 				repeat_until = excluded.repeat_until, reminder_enabled = excluded.reminder_enabled, reminder_anchor = excluded.reminder_anchor,
 				reminder_lead = excluded.reminder_lead, reminder_clock = excluded.reminder_clock,
-				reminder_delivery = excluded.reminder_delivery, status = excluded.status,
+				reminder_delivery = excluded.reminder_delivery, status = excluded.status, previous_status = excluded.previous_status,
 				lunar_start = excluded.lunar_start, lunar_deadline = excluded.lunar_deadline,
 				overdue_reminder = excluded.overdue_reminder, advance_reminder = excluded.advance_reminder`,
 				t.ID, pos, t.Title, t.Notes, t.CategoryID, t.Start, t.Clock, t.Deadline, t.DeadlineClock, t.ColorID, t.Repeat.Unit,
 				t.Repeat.Every, t.Repeat.Weekdays, t.Repeat.Until, t.Reminder.Enabled, t.Reminder.Anchor, t.Reminder.LeadMinutes,
-				t.Reminder.Clock, t.Reminder.Delivery, t.Status, t.LunarStart, t.LunarDeadline,
+				t.Reminder.Clock, t.Reminder.Delivery, t.Status, t.PreviousStatus, t.LunarStart, t.LunarDeadline,
 				reminderOptionsJSON[OverdueOptions]{&t.OverdueReminder},
 				reminderOptionsJSON[AdvanceOptions]{&t.AdvanceReminder}); err != nil {
 				return err
 			}
-			if err := syncDays(old.History, t.History,
-				func(d Day) error { return exec(`DELETE FROM occurrence_status WHERE task_id = ? AND day = ?`, t.ID, d) },
-				func(d Day, status Status) error {
-					return exec(`INSERT INTO occurrence_status (task_id, day, status) VALUES (?, ?, ?)
-						ON CONFLICT(task_id, day) DO UPDATE SET status = excluded.status`, t.ID, d, status)
-				}); err != nil {
-				return err
+			for day := range old.History {
+				if _, exists := t.History[day]; !exists {
+					if err := exec(`DELETE FROM occurrence_status WHERE task_id = ? AND day = ?`, t.ID, day); err != nil {
+						return err
+					}
+				}
+			}
+			for day, status := range t.History {
+				previous := t.previousStatusOn(day)
+				if oldStatus, exists := old.History[day]; exists && oldStatus == status && old.previousStatusOn(day) == previous {
+					continue
+				}
+				if err := exec(`INSERT INTO occurrence_status (task_id, day, status, previous_status) VALUES (?, ?, ?, ?)
+					ON CONFLICT(task_id, day) DO UPDATE SET status = excluded.status, previous_status = excluded.previous_status`,
+					t.ID, day, status, previous); err != nil {
+					return err
+				}
 			}
 			if err := syncDays(old.Receipts, t.Receipts,
 				func(d Day) error { return exec(`DELETE FROM reminder_receipts WHERE task_id = ? AND day = ?`, t.ID, d) },

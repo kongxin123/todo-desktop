@@ -64,8 +64,8 @@ func TestSQLiteUpgradesV1AndRetainsExistingTaskData(t *testing.T) {
 	}
 	defer db.Close()
 	var version int
-	if err = db.QueryRow("PRAGMA user_version").Scan(&version); err != nil || version != 25 {
-		t.Fatalf("upgraded database schema version = %d, want 25 (error: %v)", version, err)
+	if err = db.QueryRow("PRAGMA user_version").Scan(&version); err != nil || version != 26 {
+		t.Fatalf("upgraded database schema version = %d, want 26 (error: %v)", version, err)
 	}
 }
 
@@ -336,8 +336,8 @@ func TestSQLiteUpgradesV8AndPersistsDeadlines(t *testing.T) {
 	if err := db.QueryRow(`SELECT count(*) FROM pragma_table_info('tasks') WHERE name IN ('deadline', 'deadline_clock', 'reminder_anchor')`).Scan(&taskColumns); err != nil {
 		t.Fatal(err)
 	}
-	if version != 25 || receiptTables != 1 || taskColumns != 3 {
-		t.Fatalf("v8 upgrade schema version = %d (want 25), receipt tables = %d, deadline columns = %d", version, receiptTables, taskColumns)
+	if version != 26 || receiptTables != 1 || taskColumns != 3 {
+		t.Fatalf("v8 upgrade schema version = %d (want 26), receipt tables = %d, deadline columns = %d", version, receiptTables, taskColumns)
 	}
 }
 
@@ -653,3 +653,18 @@ func TestSQLiteUpgradesV23AndDefaultsToTheManualTheme(t *testing.T) {
 		t.Fatal("reopening did not retain the system theme choices")
 	}
 }
+
+//go:embed schema_lunar_dates.sql
+var sqliteV21Migration string
+
+//go:embed schema_theme_colors.sql
+var sqliteV22Migration string
+
+//go:embed schema_theme_presets.sql
+var sqliteV23Migration string
+
+//go:embed schema_theme_mode.sql
+var sqliteV24Migration string
+
+//go:embed schema_reminder_repeats.sql
+var sqliteV25Migration string

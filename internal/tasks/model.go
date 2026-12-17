@@ -135,6 +135,11 @@ type Task struct {
 	Subtasks        []Subtask       `json:"subtasks,omitempty"`
 
 	Status          Status                  `json:"status"`
+	// PreviousStatus and PreviousHistory remember the status an occurrence
+	// had before it was marked done, so the finish action can restore it.
+	// They are only set while the occurrence is done.
+	PreviousStatus  Status                  `json:"previousStatus,omitempty"`
+	PreviousHistory map[Day]Status          `json:"previousOccurrenceStatus,omitempty"`
 	History         map[Day]Status          `json:"occurrenceStatus,omitempty"`
 	Receipts        map[Day]ReminderReceipt `json:"reminderReceipts,omitempty"`
 	// AdvanceReceipts and OverdueReceipts record the new delivery kinds
@@ -160,6 +165,53 @@ func (t Task) statusOn(d Day) Status {
 		return s
 	}
 	return Pending
+}
+
+func validPreviousStatus(s Status) bool {
+	return s != "" && s != Done && slices.Contains(Statuses[:], s)
+}
+
+func (t Task) previousStatusOn(d Day) Status {
+	if !t.Repeats() {
+		return t.PreviousStatus
+	}
+	return t.PreviousHistory[d]
+}
+
+func (t *Task) setPreviousStatusOn(d Day, status Status) {
+	if !t.Repeats() {
+		t.PreviousStatus = status
+		return
+	}
+	if status == "" {
+		delete(t.PreviousHistory, d)
+		if len(t.PreviousHistory) == 0 {
+			t.PreviousHistory = nil
+		}
+		return
+	}
+	if t.PreviousHistory == nil {
+		t.PreviousHistory = make(map[Day]Status)
+	}
+	t.PreviousHistory[d] = status
+}
+
+// RestoreStatus returns the status recorded before the occurrence was marked
+// done. Tasks completed before previous statuses were saved fall back to Pending.
+func (o Occurrence) RestoreStatus() Status {
+	if status := o.Task.previousStatusOn(o.Day); validPreviousStatus(status) {
+		return status
+	}
+	return Pending
+}
+
+// FinishStatus is the status the finish action sets: Done for an open
+// occurrence, or the status it had before when it is already done.
+func (o Occurrence) FinishStatus() Status {
+	if o.StoredStatus() == Done {
+		return o.RestoreStatus()
+	}
+	return Done
 }
 
 // effectiveStatus resolves the status shown for an occurrence at now. A
@@ -371,6 +423,7 @@ func (s State) clone() State {
 	for i := range s.Tasks {
 		t := &s.Tasks[i]
 		t.History = maps.Clone(t.History)
+		t.PreviousHistory = maps.Clone(t.PreviousHistory)
 		t.Receipts = maps.Clone(t.Receipts)
 		t.OverdueReceipts = maps.Clone(t.OverdueReceipts)
 		if t.AdvanceReceipts != nil {
@@ -496,6 +549,7 @@ func (s *State) PutTask(t Task) error {
 	// breaks but drop surrounding blank lines.
 	t.Title = strings.TrimSpace(strings.ReplaceAll(t.Title, "\r\n", "\n"))
 	t.Status, t.History, t.Receipts, t.DeadlineReceipt = Pending, nil, nil, nil
+	t.PreviousStatus, t.PreviousHistory = "", nil
 	// Delivery records are owned by the scheduler, not by the editor draft.
 	t.AdvanceReceipts, t.OverdueReceipts = nil, nil
 	items, err := subtaskDefinitions(t.Subtasks)
@@ -524,14 +578,24 @@ func (s *State) PutTask(t Task) error {
 	case t.Repeats() && old.Repeats():
 		t.History = old.History
 		maps.DeleteFunc(t.History, func(day Day, _ Status) bool { return !t.occursOn(day) })
+		t.PreviousHistory = old.PreviousHistory
+		maps.DeleteFunc(t.PreviousHistory, func(day Day, _ Status) bool { return !t.occursOn(day) })
 	case t.Repeats():
 		if old.Status != Pending && t.occursOn(old.Start) {
 			t.History = map[Day]Status{old.Start: old.Status}
 		}
+		if old.Status == Done && validPreviousStatus(old.PreviousStatus) && t.occursOn(old.Start) {
+			t.PreviousHistory = map[Day]Status{old.Start: old.PreviousStatus}
+		}
 	case old.Repeats():
 		t.Status = old.statusOn(t.Start)
+		t.PreviousStatus = ""
+		if t.Status == Done && old.occursOn(t.Start) && validPreviousStatus(old.previousStatusOn(t.Start)) {
+			t.PreviousStatus = old.previousStatusOn(t.Start)
+		}
 	default:
 		t.Status = old.Status
+		t.PreviousStatus = old.PreviousStatus
 	}
 	// Changing delivery does not rearm a channel that already notified at this time.
 	r, previous := t.Reminder, old.Reminder
@@ -702,6 +766,16 @@ func (s *State) SetStatus(ref Ref, status Status) error {
 		return i18n.Error("validation.task.status")
 	}
 	t := &s.Tasks[i]
+	if status == Done {
+		// Remember the stored status being replaced so finishing an already
+		// completed task again can restore it. A derived overdue status is
+		// never stored; the open status underneath it is what gets restored.
+		if current := t.statusOn(ref.Day); current != Done {
+			t.setPreviousStatusOn(ref.Day, current)
+		}
+	} else {
+		t.setPreviousStatusOn(ref.Day, "")
+	}
 	if !t.Repeats() {
 		t.Status = status
 	} else {
@@ -908,6 +982,9 @@ func (s State) validateTask(t Task) error {
 	if !slices.Contains(Statuses[:], t.Status) {
 		return i18n.Error("validation.task.status")
 	}
+	if t.PreviousStatus != "" && (!validPreviousStatus(t.PreviousStatus) || t.Status != Done) {
+		return i18n.Error("validation.task.previousStatus")
+	}
 	if _, ok := ParseDay(string(t.Start)); t.Start != "" && !ok {
 		return i18n.Error("validation.task.date")
 	}
@@ -974,6 +1051,11 @@ func (s State) validateTask(t Task) error {
 	for day, status := range t.History {
 		if !t.Repeats() || !t.occursOn(day) || !slices.Contains(Statuses[:], status) {
 			return i18n.Error("validation.task.repeatHistory")
+		}
+	}
+	for day, status := range t.PreviousHistory {
+		if !t.Repeats() || !t.occursOn(day) || !validPreviousStatus(status) || t.History[day] != Done {
+			return i18n.Error("validation.task.previousStatus")
 		}
 	}
 	return t.validateSubtasks()
