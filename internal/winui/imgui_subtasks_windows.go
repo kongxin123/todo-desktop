@@ -29,6 +29,18 @@ func (v *imguiView) editSubtaskDefinitions(draft *tasks.Task) {
 		items = append(items, entry{key: 1})
 	}
 	nextKey := len(items) + 1
+	// Compare saved titles to detect edits; a blank row added by Enter alone
+	// is ignored on save and is not an edit.
+	savedTitles := func() []string {
+		var out []string
+		for _, e := range items {
+			if title := strings.TrimSpace(e.item.Title); title != "" {
+				out = append(out, title)
+			}
+		}
+		return out
+	}
+	initialTitles := strings.Join(savedTitles(), "\n")
 	// A nonzero key requests keyboard focus for that row on the next frame.
 	// Zero means the user is free to click elsewhere.
 	focusKey := items[0].key
@@ -89,6 +101,13 @@ func (v *imguiView) editSubtaskDefinitions(draft *tasks.Task) {
 			}
 			v.close()
 		}
+	})
+	v.setBeforeClose(func() bool {
+		if strings.Join(savedTitles(), "\n") == initialTitles {
+			return true
+		}
+		v.confirmDiscard(func() { v.close() })
+		return false
 	})
 }
 

@@ -245,3 +245,81 @@ func TestSQLiteUpgradesV25WithPreviousStatusColumns(t *testing.T) {
 		t.Fatalf("upgraded completed task finish status = %q, want pending", row.FinishStatus())
 	}
 }
+
+func TestPutTaskChangesOneOffStatusAndKeepsPreviousRestore(t *testing.T) {
+	s := tasks.DefaultState()
+	if err := s.PutTask(tasks.Task{Title: "编辑状态", Start: "2026-12-10", ColorID: tasks.DefaultColorID}); err != nil {
+		t.Fatal(err)
+	}
+	ref := tasks.Ref{TaskID: s.Tasks[0].ID, Day: "2026-12-10"}
+	// A draft that leaves Status empty keeps the stored status.
+	edited := s.Tasks[0]
+	edited.Title = "编辑状态（改）"
+	if err := s.PutTask(edited); err != nil {
+		t.Fatal(err)
+	}
+	if s.Tasks[0].Status != tasks.Pending || s.Tasks[0].Title != "编辑状态（改）" {
+		t.Fatalf("empty draft status changed the task: %+v", s.Tasks[0])
+	}
+	// The editor can set any stored status directly.
+	for _, status := range []tasks.Status{tasks.Active, tasks.Canceled, tasks.Pending, tasks.Done} {
+		edited = s.Tasks[0]
+		edited.Status = status
+		if err := s.PutTask(edited); err != nil {
+			t.Fatal(err)
+		}
+		if s.Tasks[0].Status != status {
+			t.Fatalf("status after edit = %q, want %q", s.Tasks[0].Status, status)
+		}
+	}
+	// Active -> Done keeps Active as the restore target even when the draft
+	// was built from a stale active copy.
+	edited = s.Tasks[0]
+	edited.Status = tasks.Active
+	if err := s.PutTask(edited); err != nil {
+		t.Fatal(err)
+	}
+	row, _ := s.Occurrence(ref, time.Time{})
+	if err := s.SetStatus(ref, tasks.Done); err != nil {
+		t.Fatal(err)
+	}
+	// Editing a completed task without changing its status keeps the memory.
+	edited = s.Tasks[0]
+	edited.Notes = "备注"
+	if err := s.PutTask(edited); err != nil {
+		t.Fatal(err)
+	}
+	row, _ = s.Occurrence(ref, time.Time{})
+	if row.Status != tasks.Done || row.FinishStatus() != tasks.Active {
+		t.Fatalf("done task after unrelated edit status=%q finish=%q", row.Status, row.FinishStatus())
+	}
+	// Changing a completed task away from Done clears the memory.
+	edited = s.Tasks[0]
+	edited.Status = tasks.Pending
+	if err := s.PutTask(edited); err != nil {
+		t.Fatal(err)
+	}
+	if got := s.Tasks[0]; got.Status != tasks.Pending || got.PreviousStatus != "" {
+		t.Fatalf("edited away from Done status=%q previous=%q", got.Status, got.PreviousStatus)
+	}
+}
+
+func TestRepeatedSetStatusDoneKeepsOriginalPreviousStatus(t *testing.T) {
+	s := tasks.DefaultState()
+	if err := s.PutTask(tasks.Task{Title: "重复完成", Start: "2026-12-10", ColorID: tasks.DefaultColorID}); err != nil {
+		t.Fatal(err)
+	}
+	ref := tasks.Ref{TaskID: s.Tasks[0].ID, Day: "2026-12-10"}
+	if err := s.SetStatus(ref, tasks.Active); err != nil {
+		t.Fatal(err)
+	}
+	for range 2 {
+		if err := s.SetStatus(ref, tasks.Done); err != nil {
+			t.Fatal(err)
+		}
+	}
+	row, _ := s.Occurrence(ref, time.Time{})
+	if row.Status != tasks.Done || row.FinishStatus() != tasks.Active {
+		t.Fatalf("setting Done twice changed the restore target: status=%q finish=%q", row.Status, row.FinishStatus())
+	}
+}

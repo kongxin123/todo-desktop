@@ -237,3 +237,39 @@ func (s State) SortedNotifications() []Notification {
 	})
 	return out
 }
+
+// OccurrenceForNotification resolves the task occurrence a notification
+// refers to. Deadline and overdue entries store the deadline date rather than
+// the task's start date, and a recurring entry may outlive a repeat rule that
+// no longer includes its original date, so the lookup falls back to the
+// task's own date or its current series occurrence instead of treating the
+// task as deleted.
+func (s State) OccurrenceForNotification(n Notification, today Day, now time.Time) (Occurrence, bool) {
+	i := s.taskIndex(n.TaskID)
+	if i < 0 {
+		return Occurrence{}, false
+	}
+	t := s.Tasks[i]
+	if !t.Repeats() {
+		return occurrence(t, t.Start, now), true
+	}
+	day := n.Day
+	if day == "" || !t.occursOn(day) {
+		if today != "" {
+			day, _ = t.SeriesDate(today)
+		}
+		if day == "" || !t.occursOn(day) {
+			day = t.NextDate(t.Start)
+			if day == "" {
+				day = t.PrevDate(t.Start)
+			}
+			if day == "" {
+				day = t.Start
+			}
+		}
+	}
+	if !t.occursOn(day) {
+		return Occurrence{}, false
+	}
+	return occurrence(t, day, now), true
+}

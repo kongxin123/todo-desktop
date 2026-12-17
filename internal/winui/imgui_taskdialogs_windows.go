@@ -3,6 +3,7 @@
 package winui
 
 import (
+	"fmt"
 	"slices"
 	"strconv"
 	"strings"
@@ -40,7 +41,7 @@ func (v *imguiView) taskDialogFooter(closeLabel, saveLabel string) bool {
 		save = ui.Button(saveLabel+"###task-dialog-save", 108, ui.Primary)
 	}
 	if cancel {
-		v.close()
+		v.requestClose()
 		return false
 	}
 	return save
@@ -134,7 +135,8 @@ func imguiTaskDialogTime(row tasks.Occurrence) string {
 	return string(row.Day)
 }
 
-func (v *imguiView) taskEditor(original tasks.Task) {
+func (v *imguiView) taskEditor(row tasks.Occurrence) {
+	original := row.Task
 	titleKey := "task.editor.title.new"
 	if original.ID != "" {
 		titleKey = "task.editor.title.edit"
@@ -180,10 +182,52 @@ func (v *imguiView) taskEditor(original tasks.Task) {
 			break
 		}
 	}
+	originalStatus := row.StoredStatus()
+	if originalStatus == "" {
+		originalStatus = tasks.Pending
+	}
+	status := originalStatus
+	changedStatus := func() bool { return status != originalStatus }
+
+	// The editor is a draft: every edit stays local until Save. Compare the
+	// current form with its opening values so closing with unsaved edits can
+	// ask before discarding them.
+	subtaskSignature := func(items []tasks.Subtask) string {
+		var b strings.Builder
+		for _, item := range items {
+			b.WriteString(item.ID)
+			b.WriteByte(':')
+			b.WriteString(item.Title)
+			b.WriteByte('\n')
+		}
+		return b.String()
+	}
+	formSnapshot := func() string {
+		var b strings.Builder
+		for _, v := range []any{
+			draft.Title, draft.CategoryID, draft.ColorID, draft.Notes, start, draft.Clock, deadline, deadlineClock,
+			draft.LunarStart, draft.LunarDeadline, repeat, bounded, every, until, untilLunar, weekdays,
+			reminder.enabled, reminder.mode, reminder.clock, reminder.lead, reminder.delivery,
+			policies.overdueMode, policies.desktop, policies.dingtalk, policies.offsets,
+			subtaskSignature(draft.Subtasks), status,
+		} {
+			fmt.Fprintf(&b, "%#v;", v)
+		}
+		return b.String()
+	}
+	initialForm := formSnapshot()
 
 	keep := v.selected
 	commit := func(next tasks.Task) {
 		// PutTask validates dates, time and the schedule, and retains history on surviving dates.
+		// Pass the chosen status for this occurrence. For a one-off task the
+		// store keeps the restored previous status when the editor did not
+		// change it.
+		if original.ID != "" && !original.Repeats() && (changedStatus() || (status == originalStatus && originalStatus != tasks.Pending)) {
+			next.Status = status
+		} else {
+			next.Status = ""
+		}
 		if err := v.update(func(s *tasks.State) error { return s.PutTask(next) }); err != nil {
 			v.warn(trError(err))
 			return
@@ -215,6 +259,22 @@ func (v *imguiView) taskEditor(original tasks.Task) {
 				day = next.NextDate(a.today)
 				if day == "" {
 					day = next.PrevDate(a.today)
+				}
+			}
+		}
+		if changedStatus() && (next.Repeats() || original.Repeats()) {
+			statusDay := row.Day
+			ref := tasks.Ref{TaskID: next.ID, Day: statusDay}
+			valid := statusDay != "" && (!next.Repeats() && next.Start == statusDay || next.NextDate(statusDay) == statusDay)
+			if !valid && next.Repeats() {
+				statusDay = day
+				ref = tasks.Ref{TaskID: next.ID, Day: statusDay}
+				valid = statusDay != "" && next.NextDate(statusDay) == statusDay
+			}
+			if valid {
+				if err := v.update(func(s *tasks.State) error { return s.SetStatus(ref, status) }); err != nil {
+					v.warn(trError(err))
+					return
 				}
 			}
 		}
@@ -350,6 +410,22 @@ func (v *imguiView) taskEditor(original tasks.Task) {
 			ui.Space(4)
 
 			width := ui.Available().X
+			if original.ID != "" {
+				ui.Text(tr("task.field.status"), ui.TextRegular)
+				ui.SameLine()
+				if ui.Combo("status", statusText(status), 136) {
+					for _, option := range tasks.Statuses {
+						if imguiTaskDialogOption(string(option), statusText(option), status == option) {
+							status = option
+						}
+					}
+					ui.EndCombo()
+				}
+				if original.Repeats() {
+					ui.Wrap(tr("task.status.occurrenceScope"), ui.TextMuted)
+				}
+				ui.Space(4)
+			}
 			ui.Text(tr("task.field.category"), ui.TextRegular)
 			ui.SameLine()
 			imguiTaskCategoryCombo(v.a, &draft.CategoryID, min(196, width*0.4))
@@ -467,6 +543,13 @@ func (v *imguiView) taskEditor(original tasks.Task) {
 		if v.taskDialogFooter(tr("common.cancel"), tr("common.save")) {
 			save()
 		}
+	})
+	v.setBeforeClose(func() bool {
+		if formSnapshot() == initialForm {
+			return true
+		}
+		v.confirmDiscard(func() { v.close() })
+		return false
 	})
 }
 
@@ -628,6 +711,7 @@ func (v *imguiView) statusEditor(row tasks.Occurrence) {
 	if status == "" {
 		status = tasks.Pending
 	}
+	original := status
 	v.open(tr("task.status.title"), ui.Vec{X: 444, Y: 270}, func() {
 		if ui.Child("status-form", imguiTaskDialogBodySize(), ui.ChildPadding) {
 			ui.Wrap(row.Task.Title, ui.TextTitle)
@@ -649,6 +733,13 @@ func (v *imguiView) statusEditor(row tasks.Occurrence) {
 		if v.taskDialogFooter(tr("common.cancel"), tr("common.save")) && v.changeStatus(row, status) {
 			v.close()
 		}
+	})
+	v.setBeforeClose(func() bool {
+		if status == original {
+			return true
+		}
+		v.confirmDiscard(func() { v.close() })
+		return false
 	})
 }
 

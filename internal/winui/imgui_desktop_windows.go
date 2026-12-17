@@ -77,6 +77,11 @@ type imguiModal struct {
 	size              ui.Vec
 	draw              func()
 	dismissOnBackdrop bool
+	// beforeClose is consulted when the user asks to close the dialog (the
+	// title-bar close button, Escape, the backdrop or its Cancel button). It
+	// returns true when closing may proceed; false keeps the dialog open, for
+	// example after opening an "unsaved changes" confirmation of its own.
+	beforeClose func() bool
 }
 
 // Each visible surface has its own ImGui context. The reminder's HWND and
@@ -466,11 +471,34 @@ func (v *imguiView) addModal(title func() string, size ui.Vec, dismissOnBackdrop
 	invalidatePaint(v.a.h)
 }
 
+// setBeforeClose installs the close guard on the top dialog. Call it right
+// after the dialog was opened so it survives translation of the title.
+func (v *imguiView) setBeforeClose(check func() bool) {
+	if n := len(v.modals); n != 0 {
+		v.modals[n-1].beforeClose = check
+	}
+}
+
 func (v *imguiView) close() {
 	if n := len(v.modals); n != 0 {
 		v.modals[n-1] = imguiModal{}
 		v.modals = v.modals[:n-1]
 	}
+}
+
+// requestClose asks the top dialog whether it may close and closes it when
+// allowed. Dialogs with unsaved edits use beforeClose to ask first.
+func (v *imguiView) requestClose() bool {
+	n := len(v.modals)
+	if n == 0 {
+		return true
+	}
+	check := v.modals[n-1].beforeClose
+	if check != nil && !check() {
+		return false
+	}
+	v.close()
+	return true
 }
 
 func (v *imguiView) drawModal() {
@@ -500,7 +528,13 @@ func (v *imguiView) drawModal() {
 	drawCaptionIcon(ui.Vec{X: p.X + width - 14, Y: p.Y + 14}, frameClose, false, ink)
 	ui.Tip(tr("common.close"))
 	if dismiss || close.Pressed || ui.ModalEscape() {
-		v.close()
+		if !v.requestClose() {
+			// A confirmation or warning now sits above this dialog. Leave the
+			// rest of the frame to that dialog.
+			ui.PopID()
+			ui.EndModal()
+			return
+		}
 	} else {
 		ui.Place(ui.Vec{X: p.X, Y: p.Y + 42})
 		m.draw()
@@ -551,6 +585,35 @@ func (v *imguiView) prompt(title, body string, confirmed func()) {
 func (v *imguiView) confirm(title, body string, confirmed func()) { v.prompt(title, body, confirmed) }
 func (v *imguiView) warn(body string)                             { v.prompt(tr("app.name"), body, nil) }
 func (v *imguiView) notice(s string)                              { v.footer = s }
+
+// confirmDiscard asks before closing a dialog with unsaved edits. Closing the
+// confirmation itself or choosing Keep editing returns to the dialog.
+func (v *imguiView) confirmDiscard(onDiscard func()) {
+	first := true
+	v.open(tr("task.editor.unsavedTitle"), ui.Vec{X: 490, Y: 262}, func() {
+		if ui.Child("prompt-text", ui.Vec{Y: max(1, ui.Available().Y-49)}, 0) {
+			ui.Wrap(tr("task.editor.unsavedBody"), ui.TextRegular)
+		}
+		ui.EndChild()
+		width := float32(108)*2 + 8
+		p := ui.Cursor()
+		p.X += max(0, ui.Available().X-width)
+		ui.Place(p)
+		if first {
+			ui.FocusNext(true)
+			first = false
+		}
+		keep := ui.Button(tr("task.editor.keepEditing")+"###discard-keep", 108, ui.Plain)
+		ui.SameLine()
+		discard := ui.Button(tr("task.editor.discardClose")+"###discard-close", 108, ui.Primary)
+		if keep || discard {
+			v.close()
+			if discard {
+				onDiscard()
+			}
+		}
+	})
+}
 
 func (v *imguiView) boardChanged() {
 	v.cancelClick()
@@ -653,7 +716,7 @@ func (v *imguiView) perform(ref tasks.Ref, action tasks.Action) {
 	case tasks.ViewTask:
 		v.taskViewer(row)
 	case tasks.EditTask:
-		v.taskEditor(row.Task)
+		v.taskEditor(row)
 	case tasks.FinishTask:
 		// Finishing an already completed occurrence restores the status it
 		// had before it was completed.

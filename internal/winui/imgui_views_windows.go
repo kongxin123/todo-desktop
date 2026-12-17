@@ -204,7 +204,7 @@ func (v *imguiView) drawSidebar() {
 		if v.mode == imguiSchedule || v.mode == imguiRepeating {
 			draft.Repeat = tasks.Repeat{Unit: tasks.Weekly, Every: 1}
 		}
-		v.taskEditor(draft)
+		v.taskEditor(tasks.Occurrence{Task: draft})
 	}
 	notificationsAt := ui.Vec{X: p.X + 4, Y: ui.Cursor().Y}
 	ui.Place(notificationsAt)
@@ -934,7 +934,7 @@ func (v *imguiView) drawBoardColumns(r imguiBoardRect, columns []imguiBoardColum
 			header.inset(addWidth, 0).text(column.name, ink, 18, .5)
 			header.bottomRule(ui.LightBorder)
 			addTask := func() {
-				v.taskEditor(tasks.Task{Start: v.a.today, CategoryID: column.id, ColorID: tasks.DefaultColorID})
+				v.taskEditor(tasks.Occurrence{Task: tasks.Task{Start: v.a.today, CategoryID: column.id, ColorID: tasks.DefaultColorID}})
 			}
 			ui.PushID(id)
 			ui.Place(imguiBoardPoint(x+width-addWidth, start.Y+(checklistTitleHeight-epControlHeight)/2))
@@ -1379,7 +1379,7 @@ func (v *imguiView) drawBoardActions(r imguiBoardRect, rows []tasks.Occurrence, 
 	}
 	items := []action{
 		{tr("board.action.view"), func() { v.taskViewer(row) }},
-		{tr("board.action.edit"), func() { v.taskEditor(row.Task) }},
+		{tr("board.action.edit"), func() { v.taskEditor(row) }},
 		{tr("board.action.status"), func() { v.statusEditor(row) }},
 		{tr("board.action.delete"), func() { v.deleteTask(row) }},
 	}

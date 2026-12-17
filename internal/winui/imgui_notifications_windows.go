@@ -45,7 +45,11 @@ func (v *imguiView) drawNotificationRow(n tasks.Notification) {
 	ui.PushID("notification/" + n.ID)
 	row := ui.Cursor()
 	width := ui.Available().X
-	textWidth := max(1, width-24-152)
+	// Reserve one row for the three same-height action buttons on the right:
+	// mark read, pin and open task. They share one style and never overlap.
+	const actionWidth, actionGap = 70, 8
+	actionsWidth := float32(3*actionWidth + 2*actionGap)
+	textWidth := max(1, width-24-actionsWidth-actionGap)
 	if n.Pinned {
 		imguiBoardRect{row.X, row.Y, width, notificationRowHeight}.box(ui.AccentSoft, ui.NoColor, epRadius)
 	}
@@ -74,8 +78,6 @@ func (v *imguiView) drawNotificationRow(n tasks.Notification) {
 		imguiBoardRect{row.X + 24, row.Y + 39, textWidth, 16}.text(detail, ui.MutedInk, epSmallFontSize, 0)
 	}
 
-	x := row.X + width - 148
-	ui.Place(ui.Vec{X: x, Y: row.Y + 6})
 	readKey, pinKey := "notifications.markRead", "notifications.pin"
 	if n.Read {
 		readKey = "notifications.markUnread"
@@ -83,15 +85,17 @@ func (v *imguiView) drawNotificationRow(n tasks.Notification) {
 	if n.Pinned {
 		pinKey = "notifications.unpin"
 	}
-	if ui.Button(tr(readKey)+"###notification-read", 70, ui.Plain) {
+	x := row.X + width - actionsWidth
+	ui.Place(ui.Vec{X: x, Y: row.Y + (notificationRowHeight-32)/2})
+	if ui.Button(tr(readKey)+"###notification-read", actionWidth, ui.Plain) {
 		v.setNotification(n.ID, !n.Read, n.Pinned)
 	}
 	ui.SameLine()
-	if ui.Button(tr(pinKey)+"###notification-pin", 70, ui.Plain) {
+	if ui.Button(tr(pinKey)+"###notification-pin", actionWidth, ui.Plain) {
 		v.setNotification(n.ID, n.Read, !n.Pinned)
 	}
-	ui.Place(ui.Vec{X: x, Y: row.Y + 31})
-	if ui.Button(tr("notifications.jumpTask")+"###notification-jump", 0, ui.Link) {
+	ui.SameLine()
+	if ui.Button(tr("notifications.jumpTask")+"###notification-jump", actionWidth, ui.Plain) {
 		v.openNotificationTask(n)
 	}
 	ui.Place(ui.Vec{X: row.X, Y: row.Y + notificationRowHeight + 1})
@@ -137,15 +141,12 @@ func (v *imguiView) setNotification(id string, read, pinned bool) {
 
 // openNotificationTask opens the details of the reminder's occurrence. An
 // overdue or deadline entry stores the deadline day rather than the task's
-// start day, so a task without that occurrence falls back to today's.
+// start day, so the task itself resolves the occurrence it should show.
 func (v *imguiView) openNotificationTask(n tasks.Notification) {
-	now := time.Now()
-	row, ok := v.a.state.Occurrence(tasks.Ref{TaskID: n.TaskID, Day: n.Day}, now)
-	if !ok {
-		row, ok = v.a.state.Occurrence(tasks.Ref{TaskID: n.TaskID, Day: v.a.today}, now)
-	}
+	row, ok := v.a.state.OccurrenceForNotification(n, v.a.today, time.Now())
 	if !ok {
 		v.notice(tr("notifications.taskMissing"))
+		v.warn(tr("notifications.taskMissing"))
 		return
 	}
 	v.taskViewer(row)

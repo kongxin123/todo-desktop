@@ -1,8 +1,32 @@
 {
   "page": 4,
   "pages": 6,
-  "total": 26,
+  "total": 27,
   "entries": [
+    {
+      "version": "v0.11.2",
+      "date": "2026-12-11",
+      "sections": [
+        {
+          "kind": "added",
+          "title": "新增",
+          "items": []
+        },
+        {
+          "kind": "improved",
+          "title": "改进",
+          "items": []
+        },
+        {
+          "kind": "fixed",
+          "title": "修复",
+          "items": [
+            "修复「设置 → 日历」中缓存年份的排版：标题单独成行，起始年和结束年的标签分别放在等宽输入框上方；空间不足时自动改为上下排列，避免标签错位或结束年输入框被裁切。已缓存的年份和班休更新规则不变。"
+          ]
+        }
+      ],
+      "download": "https://github.com/kongxin123/todo-desktop/releases/download/v0.11.2/TaskCalendar-ImGui-v0.11.2-windows-x64.zip"
+    },
     {
       "version": "v0.11.1",
       "date": "2026-12-11",
@@ -117,31 +141,6 @@
         }
       ],
       "download": "https://github.com/kongxin123/todo-desktop/releases/download/v0.10.5/TaskCalendar-ImGui-v0.10.5-windows-x64.zip"
-    },
-    {
-      "version": "v0.10.4",
-      "date": "2026-12-11",
-      "sections": [
-        {
-          "kind": "added",
-          "title": "新增",
-          "items": []
-        },
-        {
-          "kind": "improved",
-          "title": "改进",
-          "items": [
-            "任务日历左上角的日期可直接点击：点年份切换年视图，点月份切换月视图，点日号切换日视图。切换时保留所选日期，当前视图用下划线标出。",
-            "移除右侧独立的视图选择控件；左右翻页和「今天」保留，点击「今天」仍会回到日视图并选中当天。"
-          ]
-        },
-        {
-          "kind": "fixed",
-          "title": "修复",
-          "items": []
-        }
-      ],
-      "download": "https://github.com/kongxin123/todo-desktop/releases/download/v0.10.4/TaskCalendar-ImGui-v0.10.4-windows-x64.zip"
     }
   ]
 }

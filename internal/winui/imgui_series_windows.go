@@ -244,7 +244,7 @@ func (v *imguiView) drawSeriesActions(r imguiBoardRect, items []tasks.Series) {
 	}
 	actions := []action{
 		{tr("board.action.view"), func() { v.taskViewer(row) }},
-		{tr("board.action.editSeries"), func() { v.taskEditor(item.Task) }},
+		{tr("board.action.editSeries"), func() { v.taskEditor(row) }},
 		{tr("board.action.status"), func() { v.statusEditor(row) }},
 		{tr("board.action.deleteSeries"), func() { v.deleteTask(row) }},
 		{tr("board.action.move"), func() { v.moveTask(row) }},

@@ -548,6 +548,9 @@ func (s *State) PutTask(t Task) error {
 	// A task or subtask title can hold several lines, so keep the internal
 	// breaks but drop surrounding blank lines.
 	t.Title = strings.TrimSpace(strings.ReplaceAll(t.Title, "\r\n", "\n"))
+	// A one-off task's editor may change its stored status; keep the requested
+	// value while the history fields are rebuilt below.
+	requestedStatus := t.Status
 	t.Status, t.History, t.Receipts, t.DeadlineReceipt = Pending, nil, nil, nil
 	t.PreviousStatus, t.PreviousHistory = "", nil
 	// Delivery records are owned by the scheduler, not by the editor draft.
@@ -596,6 +599,24 @@ func (s *State) PutTask(t Task) error {
 	default:
 		t.Status = old.Status
 		t.PreviousStatus = old.PreviousStatus
+	}
+	// The editor can change the stored status of a one-off task directly. An
+	// empty draft status keeps the carried-over status chosen above. A task
+	// converted from a repeating series keeps the occurrence status carried
+	// above; its editor applies a new choice with SetStatus afterwards.
+	if !t.Repeats() && !old.Repeats() && slices.Contains(Statuses[:], requestedStatus) && requestedStatus != t.Status {
+		if requestedStatus == Done {
+			t.PreviousStatus = ""
+			switch {
+			case t.Status != Done:
+				t.PreviousStatus = t.Status
+			case validPreviousStatus(old.PreviousStatus):
+				t.PreviousStatus = old.PreviousStatus
+			}
+		} else {
+			t.PreviousStatus = ""
+		}
+		t.Status = requestedStatus
 	}
 	// Changing delivery does not rearm a channel that already notified at this time.
 	r, previous := t.Reminder, old.Reminder
@@ -766,6 +787,9 @@ func (s *State) SetStatus(ref Ref, status Status) error {
 		return i18n.Error("validation.task.status")
 	}
 	t := &s.Tasks[i]
+	if t.statusOn(ref.Day) == status {
+		return nil
+	}
 	if status == Done {
 		// Remember the stored status being replaced so finishing an already
 		// completed task again can restore it. A derived overdue status is
