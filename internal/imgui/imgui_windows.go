@@ -342,39 +342,48 @@ func Check(label string, checked *bool) bool {
 }
 
 func Input(id string, value *string, size Vec, flags InputFlags) bool {
-	return textInput(id, value, size, flags, nil)
+	return textInput(id, "", value, size, flags, nil)
 }
 
 // InputSubmit edits a single-line field and returns true when Enter submits it.
 func InputSubmit(id string, value *string, size Vec) bool {
 	var submitted C.int
-	textInput(id, value, size, 0, &submitted)
+	textInput(id, "", value, size, 0, &submitted)
 	return submitted != 0
 }
 
 // InputSubmitLines is a multi-line field that still submits on plain Enter;
 // Alt+Enter inserts a line break at the caret. A short height keeps it on one
-// line until a break is added.
-func InputSubmitLines(id string, value *string, size Vec) bool {
+// line until a break is added. hint is shown while the field is empty.
+func InputSubmitLines(id, hint string, value *string, size Vec) bool {
 	var submitted C.int
-	textInput(id, value, size, InputMultiline, &submitted)
+	textInput(id, hint, value, size, InputMultiline, &submitted)
 	return submitted != 0
+}
+
+// TextLinesHeight returns the logical height a word-wrapped multi-line input
+// needs for text at the given logical width, including its frame padding.
+func TextLinesHeight(text string, width float32) float32 {
+	p := C.CString(text)
+	defer releaseString(p)
+	return float32(C.tc_text_lines_height(p, C.float(width)))
 }
 
 // InputLines is a multi-line field where Enter and Alt+Enter both insert a
 // line break, e.g. a name inside a form submitted by its own button.
 func InputLines(id string, value *string, size Vec) {
-	textInput(id, value, size, InputMultiline|inputFormLines, nil)
+	textInput(id, "", value, size, InputMultiline|inputFormLines, nil)
 }
 
 // inputFormLines marks a multi-line field whose Enter key always adds a line.
 const inputFormLines InputFlags = 1 << 3
 
-func textInput(id string, value *string, size Vec, flags InputFlags, submitted *C.int) bool {
-	p, old := C.CString("##"+id), C.CString(*value)
+func textInput(id, hint string, value *string, size Vec, flags InputFlags, submitted *C.int) bool {
+	p, h, old := C.CString("##"+id), C.CString(hint), C.CString(*value)
 	defer releaseString(p)
+	defer releaseString(h)
 	defer releaseString(old)
-	changed := C.tc_input(p, old, size.native(), C.int(flags), submitted)
+	changed := C.tc_input(p, h, old, size.native(), C.int(flags), submitted)
 	if changed == nil {
 		return false
 	}

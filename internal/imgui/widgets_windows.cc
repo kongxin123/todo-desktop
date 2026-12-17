@@ -328,7 +328,32 @@ static int split_input(ImGuiInputTextCallbackData* d) {
     return 0;
 }
 
-char* tc_input(const char* id, const char* value, tc_vec size, int flags, int* submitted) {
+// Logical height a word-wrapped multi-line input needs to show text at the
+// given logical width, including its frame padding, so the row grows with its
+// content and no inner scrollbar appears. The wrap width is slightly narrower
+// than the field to stay conservative around the reserved scrollbar column.
+float tc_text_lines_height(const char* text, float width) {
+    ImGuiContext& g = *ImGui::GetCurrentContext();
+    const float wrap = std::max(1.0f, width * scale() - g.Style.FramePadding.x - g.Style.ScrollbarSize - 2 * scale());
+    const char* end = text + std::strlen(text);
+    int lines = 1;
+    for (const char* s = text; s < end;) {
+        const char* eol = static_cast<const char*>(std::memchr(s, '\n', end - s));
+        const char* stop = eol ? eol : end;
+        while (s < stop) {
+            const char* next = ImFontCalcWordWrapPositionEx(g.Font, g.FontSize, s, stop, wrap, ImDrawTextFlags_WrapKeepBlanks);
+            if (next <= s) next = s + ImTextCountUtf8BytesFromChar(s, stop);
+            s = next;
+            if (s < stop) ++lines;
+        }
+        if (!eol) break;
+        ++lines;
+        s = eol + 1;
+    }
+    return std::ceil(lines * g.FontSize + g.Style.FramePadding.y * 2.0f) / scale();
+}
+
+char* tc_input(const char* id, const char* hint, const char* value, tc_vec size, int flags, int* submitted) {
     const bool multiline = (flags & 2) != 0, split = multiline && submitted;
     // Flag 8: a multi-line field inside a form, where Enter only adds a line.
     const bool lines = split || ((flags & 8) != 0 && multiline);
@@ -342,7 +367,8 @@ char* tc_input(const char* id, const char* value, tc_vec size, int flags, int* s
     // would also deactivate the field on Alt+Enter.
     if (submitted && !split) mode |= ImGuiInputTextFlags_EnterReturnsTrue;
     ImGui::SetNextItemWidth(size.x > 0 ? size.x*scale() : -FLT_MIN);
-    const bool active = ImGui::GetActiveID() == ImGui::GetID(id);
+    const ImGuiID input_id = ImGui::GetID(id);
+    const bool active = ImGui::GetActiveID() == input_id;
     ImGui::PushStyleColor(ImGuiCol_Text, rgba(palette().field_ink));
     if (active) ImGui::PushStyleColor(ImGuiCol_Border, rgba(TC_FOCUS));
     bool activated = false, split_submitted = false;
@@ -350,14 +376,27 @@ char* tc_input(const char* id, const char* value, tc_vec size, int flags, int* s
     if (submitted) *submitted = 0;
     if (lines) {
         field.text = value;
-        activated = ImGui::InputTextMultiline(id, field.text.data(), field.text.capacity()+1,
-            {size.x > 0 ? size.x*scale() : -FLT_MIN, (size.y > 0 ? size.y : 88)*scale()}, mode, split_input, &field);
+        const char* shown_hint = hint && *hint ? hint : nullptr;
+        // Split rows wrap long names instead of scrolling horizontally.
+        if (size.y > 0) mode |= ImGuiInputTextFlags_WordWrap;
+        activated = ImGui::InputTextEx(id, shown_hint, field.text.data(), field.text.capacity()+1,
+            {size.x > 0 ? size.x*scale() : -FLT_MIN, (size.y > 0 ? size.y : 88)*scale()},
+            mode | ImGuiInputTextFlags_Multiline, split_input, &field);
         draft = field.text;
         if (field.submit) {
             // CallbackAlways replaces EnterReturnsTrue for this field, so the
             // submit is reported here instead of the widget return value.
             split_submitted = true;
             if (!draft.empty() && draft.back() == '\n') draft.pop_back();
+        }
+        // Keyboard focus moves to the next row on Enter and starts on the
+        // first row when the dialog opens. Put the caret at the end so typing
+        // appends to an existing name instead of inserting at its start.
+        ImGuiContext* ctx = ImGui::GetCurrentContext();
+        if (ctx && ctx->ActiveId == input_id && ctx->ActiveIdPreviousFrame != input_id &&
+            ctx->ActiveIdSource == ImGuiInputSource_Keyboard) {
+            if (ImGuiInputTextState* state = ImGui::GetInputTextState(input_id))
+                if (state->TextLen > 0) state->ReloadUserBufAndMoveToEnd();
         }
     } else {
         activated = multiline

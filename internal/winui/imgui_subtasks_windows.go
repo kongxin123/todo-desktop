@@ -3,9 +3,7 @@
 package winui
 
 import (
-	"slices"
 	"strconv"
-	"strings"
 	"time"
 
 	ui "todo-desktop/internal/imgui"
@@ -13,97 +11,84 @@ import (
 )
 
 // Edit a separate draft so canceling either dialog never changes the saved task.
-// Rows behave like a spreadsheet: Enter commits the row and moves to the next
-// one, adding a row when the last one was used.
+// Rows behave like a spreadsheet: the trailing blank row waits for input,
+// Enter moves to the next row, and rows grow with Alt+Enter line breaks.
 func (v *imguiView) editSubtaskDefinitions(draft *tasks.Task) {
-	type entry struct {
-		key  int
-		item tasks.Subtask
-	}
-	items := make([]entry, 0, len(draft.Subtasks))
-	for i, item := range draft.Subtasks {
-		items = append(items, entry{i + 1, tasks.Subtask{ID: item.ID, Title: item.Title}})
-	}
-	// An empty task starts with one row so the user can type immediately.
-	if len(items) == 0 {
-		items = append(items, entry{key: 1})
-	}
-	nextKey := len(items) + 1
-	// Compare saved titles to detect edits; a blank row added by Enter alone
-	// is ignored on save and is not an edit.
-	savedTitles := func() []string {
-		var out []string
-		for _, e := range items {
-			if title := strings.TrimSpace(e.item.Title); title != "" {
-				out = append(out, title)
-			}
-		}
-		return out
-	}
-	initialTitles := strings.Join(savedTitles(), "\n")
+	rows, nextKey := newSubtaskRows(draft.Subtasks)
+	initialTitles := subtaskTitleKey(rows)
 	// A nonzero key requests keyboard focus for that row on the next frame.
 	// Zero means the user is free to click elsewhere.
-	focusKey := items[0].key
+	focusKey := rows[0].key
 	v.open(tr("subtask.editor.title"), ui.Vec{X: 560, Y: 480}, func() {
 		ui.Wrap(tr("subtask.editor.help"), ui.TextMuted)
-		remove := -1
+		remove, submittedAt := -1, -1
+		ghostSubmitted := false
 		if ui.Child("subtask-definitions", imguiTaskDialogBodySize(), ui.ChildBorder|ui.ChildPadding) {
-			insertAt := -1
-			for i := range items {
-				e := &items[i]
-				ui.PushID(strconv.Itoa(e.key))
-				ui.Text(strconv.Itoa(i+1)+".", ui.TextMuted)
-				ui.SameLine()
-				if focusKey == e.key {
+			start := ui.Cursor()
+			width := ui.Available().X
+			const numberWidth, removeWidth, gap = float32(28), float32(80), float32(8)
+			inputX := start.X + numberWidth + gap
+			inputWidth := max(1, width-numberWidth-gap-removeWidth-gap)
+			lineHeight := ui.TextLinesHeight("", inputWidth)
+			removeX := start.X + width - removeWidth
+			y := start.Y
+			for i := range rows {
+				row := &rows[i]
+				height := lineHeight
+				if !row.ghost {
+					height = max(lineHeight, ui.TextLinesHeight(row.item.Title, inputWidth))
+				}
+				ui.PushID(strconv.Itoa(row.key))
+				ink := ui.MutedInk
+				if row.ghost {
+					ink = ui.FaintInk
+				}
+				// Center the number on the first text line of the field.
+				ui.TextAt(ui.Vec{X: start.X, Y: y}, ui.Vec{X: start.X + numberWidth, Y: y + lineHeight},
+					strconv.Itoa(i+1)+".", ink, epFontSize, 1)
+				ui.Place(ui.Vec{X: inputX, Y: y})
+				if focusKey == row.key {
 					ui.FocusNext(false)
 					focusKey = 0
 				}
-				const removeWidth = 80
-				submitted := ui.InputSubmitLines("title", &e.item.Title, ui.Vec{X: max(1, ui.Available().X-removeWidth-8), Y: 28})
-				ui.SameLine()
-				if ui.Button(tr("subtask.editor.remove")+"###remove", removeWidth, ui.Plain) {
-					remove = i
+				hint := ""
+				if row.ghost {
+					hint = tr("subtask.editor.placeholder")
+				}
+				if ui.InputSubmitLines("title", hint, &row.item.Title, ui.Vec{X: inputWidth, Y: height}) {
+					if row.ghost {
+						ghostSubmitted = true
+					} else {
+						submittedAt = i
+					}
+				}
+				if !row.ghost {
+					ui.Place(ui.Vec{X: removeX, Y: y})
+					if ui.Button(tr("subtask.editor.remove")+"###remove", removeWidth, ui.Plain) {
+						remove = i
+					}
 				}
 				ui.PopID()
-				if !submitted {
-					continue
-				}
-				if i == len(items)-1 {
-					// Enter on the last row starts a new one below it.
-					insertAt = i + 1
-				} else {
-					focusKey = items[i+1].key
-				}
-			}
-			if insertAt >= 0 {
-				items = slices.Insert(items, insertAt, entry{key: nextKey})
-				focusKey = nextKey
-				nextKey++
+				y += height + gap
 			}
 		}
 		ui.EndChild()
-		if remove >= 0 {
-			items = slices.Delete(items, remove, remove+1)
-			if len(items) == 0 {
-				items = append(items, entry{key: nextKey})
-				nextKey++
-				focusKey = items[0].key
-			} else {
-				focusKey = items[min(remove, len(items)-1)].key
-			}
+		newGhostKey, promoted := normalizeSubtaskGhost(&rows, &nextKey)
+		switch {
+		case remove >= 0:
+			focusKey = removeSubtaskRow(&rows, remove)
+		case ghostSubmitted && promoted:
+			focusKey = newGhostKey
+		case submittedAt >= 0 && submittedAt+1 < len(rows):
+			focusKey = rows[submittedAt+1].key
 		}
 		if v.taskDialogFooter(tr("common.cancel"), tr("common.confirm")) {
-			draft.Subtasks = nil
-			for _, e := range items {
-				if strings.TrimSpace(e.item.Title) != "" {
-					draft.Subtasks = append(draft.Subtasks, e.item)
-				}
-			}
+			draft.Subtasks = savedSubtasks(rows)
 			v.close()
 		}
 	})
 	v.setBeforeClose(func() bool {
-		if strings.Join(savedTitles(), "\n") == initialTitles {
+		if subtaskTitleKey(rows) == initialTitles {
 			return true
 		}
 		v.confirmDiscard(func() { v.close() })
