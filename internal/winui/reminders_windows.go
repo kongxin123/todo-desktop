@@ -49,6 +49,7 @@ func (a *app) tick(now time.Time) {
 		a.refresh(tasks.Ref{})
 	}
 	a.overdueAt = nextOverdue
+	a.cleanupCompleted(now)
 	a.tickHolidays(now)
 	a.pollRobot(now)
 	due := a.state.DueNotifications(now)
@@ -67,6 +68,33 @@ func (a *app) tick(now time.Time) {
 				break
 			}
 		}
+	}
+}
+
+// cleanupCompleted deletes completed tasks and completed occurrences once the
+// configured delay has passed. One-off tasks disappear entirely; repeating
+// tasks keep the series and drop only the completed dates.
+func (a *app) cleanupCompleted(now time.Time) {
+	if a.store == nil || !a.state.CompletedCleanupPending(now) {
+		return
+	}
+	removed, changed := 0, false
+	if err := a.update(func(s *tasks.State) error {
+		removed, changed = s.CleanCompleted(now)
+		return nil
+	}); err != nil {
+		return
+	}
+	if !changed {
+		return
+	}
+	if a.imgui != nil {
+		a.imgui.refresh(tasks.Ref{})
+	} else if a.board != nil || a.list != 0 {
+		a.refresh(tasks.Ref{})
+	}
+	if removed > 0 {
+		a.notice(tr("settings.tasks.cleanup.notice", removed))
 	}
 }
 

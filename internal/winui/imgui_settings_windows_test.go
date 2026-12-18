@@ -64,3 +64,29 @@ func TestRobotSecretFieldsRevealIndependently(t *testing.T) {
 		t.Fatalf("revealing the Webhook changed the signing secret: %v", reveal)
 	}
 }
+
+func TestCleanupDraftRoundTripsDelay(t *testing.T) {
+	for _, minutes := range []int{0, 45, 120, 3 * 24 * 60} {
+		d := newCleanupDraft(minutes)
+		var s tasks.Settings
+		d.apply(&s)
+		if s.CompletedCleanupMinutes != minutes {
+			t.Fatalf("round trip %d minutes = %d", minutes, s.CompletedCleanupMinutes)
+		}
+	}
+	d := newCleanupDraft(0)
+	if d.enabled || d.amount != "7" || d.unit != 2 {
+		t.Fatalf("default draft = %+v, want never with a 7 day starting value", d)
+	}
+	d.enabled, d.amount, d.unit = true, " 2 ", 1
+	var s tasks.Settings
+	d.apply(&s)
+	if s.CompletedCleanupMinutes != 120 {
+		t.Fatalf("2 hours = %d minutes, want 120", s.CompletedCleanupMinutes)
+	}
+	d.amount = "abc"
+	d.apply(&s)
+	if s.CompletedCleanupMinutes != -1 {
+		t.Fatalf("invalid draft applied %d, want a rejected sentinel", s.CompletedCleanupMinutes)
+	}
+}

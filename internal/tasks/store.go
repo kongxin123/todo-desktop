@@ -19,8 +19,11 @@ const (
 	DatabaseName  = "tasks.sqlite3"
 	LegacyName    = "data.json"
 	applicationID = 0x54434c44
-	schemaVersion = 26
+	schemaVersion = 27
 )
+
+//go:embed schema_cleanup.sql
+var schemaCleanup string
 
 //go:embed schema_previous_status.sql
 var schemaPreviousStatus string
@@ -304,6 +307,11 @@ func openSnapshot(db *sql.DB, seed *State, initial func() (State, error)) (*Stor
 				return nil, i18n.Wrap("storage.migrate.previousStatus", err)
 			}
 		}
+		if version < 27 {
+			if _, err = tx.Exec(schemaCleanup); err != nil {
+				return nil, i18n.Wrap("storage.migrate.cleanup", err)
+			}
+		}
 		s.state, s.revision, err = readSnapshot(tx)
 		if err != nil {
 			return nil, err
@@ -332,7 +340,7 @@ func openSnapshot(db *sql.DB, seed *State, initial func() (State, error)) (*Stor
 			schemaBlankActions, schemaCalendarMarks, schemaColumnWidths, schemaCalendarHolidaySync, schemaCalendarHolidayYears,
 			schemaChecklistMinColumns, schemaLanguage, schemaAutoCheckUpdates, schemaAccent, schemaCalendarWheel,
 			schemaCustomThemes, schemaLunarDates, schemaThemeColors, schemaThemePresets, schemaThemeMode,
-			schemaReminderRepeats, schemaPreviousStatus}, "\n")
+			schemaReminderRepeats, schemaPreviousStatus, schemaCleanup}, "\n")
 		if _, err = tx.Exec(schema); err != nil {
 			return nil, err
 		}

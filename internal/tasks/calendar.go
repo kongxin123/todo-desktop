@@ -79,14 +79,28 @@ func (t Task) SeriesDate(today Day) (day Day, ended bool) {
 		if day == "" {
 			day = t.NextDate(t.Start)
 		}
+		last := day
+		for day != "" && t.cleanedOn(day) {
+			day = t.PrevDate(day.Add(-1))
+		}
+		if day == "" {
+			day = last
+		}
 		return day, true
 	}
-	// Skip occurrences which were already completed or canceled, the same
-	// way the checklist picks the current item of a series. When every
+	// Skip occurrences which were already completed, canceled or cleaned, the
+	// same way the checklist picks the current item of a series. When every
 	// remaining occurrence is closed, the series has nothing left to do.
 	for t.statusOn(day).Closed() {
 		next := t.NextDate(day.Add(1))
 		if next == "" {
+			for t.cleanedOn(day) {
+				prev := t.PrevDate(day.Add(-1))
+				if prev == "" {
+					break
+				}
+				day = prev
+			}
 			return day, true
 		}
 		day = next

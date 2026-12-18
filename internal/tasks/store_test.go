@@ -66,6 +66,11 @@ func TestSQLiteMigratesLegacyAndPrefersDatabaseOnRestart(t *testing.T) {
 	want.Tasks[0].CategoryID = ""
 	want.Tasks[0].History["2026-12-07"] = tasks.Done
 	want.Tasks[0].PreviousHistory = map[tasks.Day]tasks.Status{"2026-12-07": tasks.Active}
+	completedAt := store.Snapshot().Tasks[0].CompletedHistory["2026-12-07"]
+	if completedAt <= 0 {
+		t.Fatalf("completing an occurrence did not record its completion time: %v", store.Snapshot().Tasks[0].CompletedHistory)
+	}
+	want.Tasks[0].CompletedHistory = map[tasks.Day]int64{"2026-12-07": completedAt}
 	if err := store.Close(); err != nil {
 		t.Fatal(err)
 	}

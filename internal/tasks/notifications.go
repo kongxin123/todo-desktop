@@ -254,21 +254,21 @@ func (s State) OccurrenceForNotification(n Notification, today Day, now time.Tim
 		return occurrence(t, t.Start, now), true
 	}
 	day := n.Day
-	if day == "" || !t.occursOn(day) {
+	if day == "" || !t.occursOn(day) || t.cleanedOn(day) {
 		if today != "" {
 			day, _ = t.SeriesDate(today)
 		}
-		if day == "" || !t.occursOn(day) {
+		if day == "" || !t.occursOn(day) || t.cleanedOn(day) {
 			day = t.NextDate(t.Start)
-			if day == "" {
+			if day == "" || t.cleanedOn(day) {
 				day = t.PrevDate(t.Start)
 			}
-			if day == "" {
+			if day == "" || t.cleanedOn(day) {
 				day = t.Start
 			}
 		}
 	}
-	if !t.occursOn(day) {
+	if !t.occursOn(day) || t.cleanedOn(day) {
 		return Occurrence{}, false
 	}
 	return occurrence(t, day, now), true

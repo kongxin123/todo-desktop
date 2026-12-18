@@ -175,6 +175,7 @@ func (v *imguiView) settingsEditor() {
 	v.testResult = ""
 	tab, revealSecrets := settingsGeneral, [2]bool{}
 	var themePreview int
+	cleanup := newCleanupDraft(next.CompletedCleanupMinutes)
 	reminders := newReminderDefaultsDraft(next)
 	// Only write the reminder draft back once its page was actually shown;
 	// saving from another tab must not turn a "follow the defaults" setting
@@ -204,7 +205,7 @@ func (v *imguiView) settingsEditor() {
 			case settingsCalendar:
 				v.drawCalendarSettings(&next, &holidayYears)
 			case settingsTasks:
-				v.drawTaskSettings(&next)
+				v.drawTaskSettings(&next, cleanup)
 			case settingsReminders:
 				remindersVisited = true
 				v.drawReminderDefaults(reminders)
@@ -219,6 +220,7 @@ func (v *imguiView) settingsEditor() {
 		if remindersVisited {
 			reminders.apply(&next)
 		}
+		cleanup.apply(&next)
 		values, fixTab, err := prepareSettings(next, holidayYears)
 		if err != nil {
 			tab, revealSecrets = fixTab, [2]bool{}
@@ -284,7 +286,126 @@ func (v *imguiView) drawCalendarSettings(next *tasks.Settings, years *holidayYea
 	v.drawHolidaySettings(next, years)
 }
 
-func (v *imguiView) drawTaskSettings(next *tasks.Settings) {
+// cleanupDraft holds the Settings page's auto-cleanup fields so a
+// half-typed delay survives across frames and switching tabs.
+type cleanupDraft struct {
+	enabled bool
+	amount  string
+	unit    int // 0 minutes, 1 hours, 2 days
+}
+
+func newCleanupDraft(minutes int) *cleanupDraft {
+	d := &cleanupDraft{enabled: minutes > 0}
+	switch {
+	case minutes > 0 && minutes%(24*60) == 0:
+		d.amount, d.unit = strconv.Itoa(minutes/(24*60)), 2
+	case minutes > 0 && minutes%60 == 0:
+		d.amount, d.unit = strconv.Itoa(minutes/60), 1
+	case minutes > 0:
+		d.amount, d.unit = strconv.Itoa(minutes), 0
+	default:
+		d.amount, d.unit = "7", 2
+	}
+	return d
+}
+
+func (d *cleanupDraft) minutes() (int, bool) {
+	n, err := strconv.Atoi(strings.TrimSpace(d.amount))
+	if err != nil {
+		return 0, false
+	}
+	switch d.unit {
+	case 0:
+		return n, true
+	case 1:
+		return n * 60, true
+	default:
+		return n * 24 * 60, true
+	}
+}
+
+func (d *cleanupDraft) apply(next *tasks.Settings) {
+	if !d.enabled {
+		next.CompletedCleanupMinutes = 0
+		return
+	}
+	if minutes, ok := d.minutes(); ok {
+		next.CompletedCleanupMinutes = minutes
+	} else {
+		next.CompletedCleanupMinutes = -1
+	}
+}
+
+func cleanupDelayLabel(minutes int) string {
+	switch {
+	case minutes <= 0:
+		return tr("settings.tasks.cleanup.never")
+	case minutes%(24*60) == 0:
+		return tr("settings.tasks.cleanup.days", minutes/(24*60))
+	case minutes%60 == 0:
+		return tr("settings.tasks.cleanup.hours", minutes/60)
+	default:
+		return tr("settings.tasks.cleanup.minutes", minutes)
+	}
+}
+
+func (v *imguiView) drawCleanupSettings(d *cleanupDraft) {
+	ui.Line()
+	ui.Text(tr("settings.tasks.cleanup.title"), ui.TextTitle)
+	ui.Text(tr("settings.tasks.cleanup.mode"), ui.TextRegular)
+	ui.SameLine()
+	never, after := tr("settings.tasks.cleanup.never"), tr("settings.tasks.cleanup.afterMode")
+	preview := never
+	if d.enabled {
+		preview = after
+	}
+	if ui.Combo("cleanup-mode", preview, 176) {
+		if imguiBoardOption("cleanup-never", never, !d.enabled) {
+			d.enabled = false
+		}
+		if imguiBoardOption("cleanup-after", after, d.enabled) {
+			d.enabled = true
+		}
+		ui.EndCombo()
+	}
+	ui.Space(2)
+	if d.enabled {
+		unitLabels := [...]string{
+			tr("settings.tasks.cleanup.minutesUnit"),
+			tr("settings.tasks.cleanup.hoursUnit"),
+			tr("settings.tasks.cleanup.daysUnit"),
+		}
+		ui.Text(tr("settings.tasks.cleanup.lead"), ui.TextRegular)
+		ui.SameLine()
+		ui.Input("cleanup-amount", &d.amount, ui.Vec{X: 88}, 0)
+		ui.SameLine()
+		if ui.Combo("cleanup-unit", unitLabels[d.unit], 92) {
+			for i, label := range unitLabels {
+				if imguiBoardOption("cleanup-unit/"+strconv.Itoa(i), label, i == d.unit) {
+					d.unit = i
+				}
+			}
+			ui.EndCombo()
+		}
+		ui.SameLine()
+		ui.Text(tr("settings.tasks.cleanup.trail"), ui.TextRegular)
+		limit := tasks.MaxCompletedCleanupMinutes
+		if d.unit == 1 {
+			limit /= 60
+		} else if d.unit == 2 {
+			limit /= 24 * 60
+		}
+		if minutes, ok := d.minutes(); !ok || minutes < tasks.MinCompletedCleanupMinutes || minutes > tasks.MaxCompletedCleanupMinutes {
+			ui.Wrap(tr("settings.tasks.cleanup.invalid", 1, limit), ui.TextDanger)
+		} else {
+			cutoff := time.Now().Add(-time.Duration(minutes) * time.Minute).Format("2006-01-02 15:04")
+			ui.Wrap(tr("settings.tasks.cleanup.afterPreview", cleanupDelayLabel(minutes), cutoff), ui.TextSmall)
+		}
+	}
+	ui.Wrap(tr("settings.tasks.cleanup.hint"), ui.TextSmall)
+}
+
+func (v *imguiView) drawTaskSettings(next *tasks.Settings, cleanup *cleanupDraft) {
 	ui.Text(tr("settings.tasks.title"), ui.TextTitle)
 	if ui.Button(tr("settings.tasks.categories")+"###settings-categories", 0, ui.Plain) {
 		v.categoryEditor()
@@ -320,6 +441,7 @@ func (v *imguiView) drawTaskSettings(next *tasks.Settings) {
 		{"settings.gestures.blank_double_click", &next.BlankDoubleClick},
 	}, tasks.BlankActions[:], blankActionText)
 	ui.Wrap(tr("settings.gestures.blank_hint"), ui.TextSmall)
+	v.drawCleanupSettings(cleanup)
 }
 
 type robotSettingsField struct {
@@ -442,6 +564,9 @@ func (v *imguiView) saveSettings(next tasks.Settings) {
 	}
 	if previous.CalendarHolidaySync != next.CalendarHolidaySync || previous.CalendarHolidayYears != next.CalendarHolidayYears {
 		a.tickHolidays(time.Now())
+	}
+	if previous.CompletedCleanupMinutes != next.CompletedCleanupMinutes {
+		a.cleanupCompleted(time.Now())
 	}
 	v.close()
 	v.onFrame(func() {

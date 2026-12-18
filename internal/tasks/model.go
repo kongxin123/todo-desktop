@@ -141,6 +141,16 @@ type Task struct {
 	PreviousStatus  Status                  `json:"previousStatus,omitempty"`
 	PreviousHistory map[Day]Status          `json:"previousOccurrenceStatus,omitempty"`
 	History         map[Day]Status          `json:"occurrenceStatus,omitempty"`
+	// CompletedAt records when a one-off task was marked done. Zero means the
+	// time is unknown (data saved before completion times were tracked), so
+	// cleanup waits one full delay before removing it.
+	CompletedAt int64 `json:"completedAt,omitempty"`
+	// CompletedHistory records when each completed occurrence of a repeating
+	// task was marked done, so automatic cleanup can remove old ones.
+	CompletedHistory map[Day]int64 `json:"completedOccurrenceAt,omitempty"`
+	// Cleaned lists occurrence dates of a repeating task removed by automatic
+	// cleanup. They no longer occur in any view and never become pending again.
+	Cleaned map[Day]struct{} `json:"cleanedOccurrences,omitempty"`
 	Receipts        map[Day]ReminderReceipt `json:"reminderReceipts,omitempty"`
 	// AdvanceReceipts and OverdueReceipts record the new delivery kinds
 	// without changing the meaning of Receipts.
@@ -161,11 +171,24 @@ func (t Task) statusOn(d Day) Status {
 	if !t.Repeats() {
 		return t.Status
 	}
+	if _, cleaned := t.Cleaned[d]; cleaned {
+		// A cleaned occurrence is closed and hidden from every view.
+		return Done
+	}
 	if s := t.History[d]; s != "" {
 		return s
 	}
 	return Pending
 }
+
+// CleanedOn reports whether automatic cleanup removed this occurrence date of
+// a repeating task. Cleaned dates are hidden from every view.
+func (t Task) CleanedOn(d Day) bool {
+	_, cleaned := t.Cleaned[d]
+	return cleaned
+}
+
+func (t Task) cleanedOn(d Day) bool { return t.CleanedOn(d) }
 
 func validPreviousStatus(s Status) bool {
 	return s != "" && s != Done && slices.Contains(Statuses[:], s)
@@ -288,6 +311,9 @@ type Settings struct {
 	// back to the constants in reminder.go.
 	OverdueReminder *OverdueOptions `json:"overdueReminder,omitempty"`
 	AdvanceReminder *AdvanceOptions `json:"advanceReminder,omitempty"`
+	// CompletedCleanupMinutes deletes completed tasks this many minutes after
+	// they were marked done. Zero means never delete them.
+	CompletedCleanupMinutes int `json:"completedCleanupMinutes,omitempty"`
 }
 
 // EffectiveChecklistMinColumns resolves zero, which means the setting was
@@ -424,6 +450,8 @@ func (s State) clone() State {
 		t := &s.Tasks[i]
 		t.History = maps.Clone(t.History)
 		t.PreviousHistory = maps.Clone(t.PreviousHistory)
+		t.CompletedHistory = maps.Clone(t.CompletedHistory)
+		t.Cleaned = maps.Clone(t.Cleaned)
 		t.Receipts = maps.Clone(t.Receipts)
 		t.OverdueReceipts = maps.Clone(t.OverdueReceipts)
 		if t.AdvanceReceipts != nil {
@@ -545,6 +573,11 @@ func (s *State) DeleteCategory(id string) error {
 // PutTask replaces editable fields, including subtask definitions. It keeps
 // history and subtask completion wherever the original occurrence still exists.
 func (s *State) PutTask(t Task) error {
+	return s.PutTaskAt(t, time.Now())
+}
+
+// PutTaskAt is PutTask with an explicit clock for completion timestamps.
+func (s *State) PutTaskAt(t Task, now time.Time) error {
 	// A task or subtask title can hold several lines, so keep the internal
 	// breaks but drop surrounding blank lines.
 	t.Title = strings.TrimSpace(strings.ReplaceAll(t.Title, "\r\n", "\n"))
@@ -553,6 +586,7 @@ func (s *State) PutTask(t Task) error {
 	requestedStatus := t.Status
 	t.Status, t.History, t.Receipts, t.DeadlineReceipt = Pending, nil, nil, nil
 	t.PreviousStatus, t.PreviousHistory = "", nil
+	t.CompletedAt, t.CompletedHistory, t.Cleaned = 0, nil, nil
 	// Delivery records are owned by the scheduler, not by the editor draft.
 	t.AdvanceReceipts, t.OverdueReceipts = nil, nil
 	items, err := subtaskDefinitions(t.Subtasks)
@@ -579,13 +613,34 @@ func (s *State) PutTask(t Task) error {
 	old := s.Tasks[i]
 	switch {
 	case t.Repeats() && old.Repeats():
-		t.History = old.History
-		maps.DeleteFunc(t.History, func(day Day, _ Status) bool { return !t.occursOn(day) })
-		t.PreviousHistory = old.PreviousHistory
-		maps.DeleteFunc(t.PreviousHistory, func(day Day, _ Status) bool { return !t.occursOn(day) })
+		cleaned := maps.Clone(old.Cleaned)
+		maps.DeleteFunc(cleaned, func(day Day, _ struct{}) bool { return !t.occursOn(day) })
+		if len(cleaned) != 0 {
+			t.Cleaned = cleaned
+		}
+		t.History = maps.Clone(old.History)
+		maps.DeleteFunc(t.History, func(day Day, _ Status) bool { return !t.occursOn(day) || t.cleanedOn(day) })
+		if len(t.History) == 0 {
+			t.History = nil
+		}
+		t.PreviousHistory = maps.Clone(old.PreviousHistory)
+		maps.DeleteFunc(t.PreviousHistory, func(day Day, _ Status) bool { return !t.occursOn(day) || t.cleanedOn(day) })
+		if len(t.PreviousHistory) == 0 {
+			t.PreviousHistory = nil
+		}
+		t.CompletedHistory = maps.Clone(old.CompletedHistory)
+		maps.DeleteFunc(t.CompletedHistory, func(day Day, _ int64) bool {
+			return !t.occursOn(day) || t.cleanedOn(day) || t.History[day] != Done
+		})
+		if len(t.CompletedHistory) == 0 {
+			t.CompletedHistory = nil
+		}
 	case t.Repeats():
 		if old.Status != Pending && t.occursOn(old.Start) {
 			t.History = map[Day]Status{old.Start: old.Status}
+			if old.Status == Done && old.CompletedAt > 0 {
+				t.CompletedHistory = map[Day]int64{old.Start: old.CompletedAt}
+			}
 		}
 		if old.Status == Done && validPreviousStatus(old.PreviousStatus) && t.occursOn(old.Start) {
 			t.PreviousHistory = map[Day]Status{old.Start: old.PreviousStatus}
@@ -593,12 +648,18 @@ func (s *State) PutTask(t Task) error {
 	case old.Repeats():
 		t.Status = old.statusOn(t.Start)
 		t.PreviousStatus = ""
-		if t.Status == Done && old.occursOn(t.Start) && validPreviousStatus(old.previousStatusOn(t.Start)) {
-			t.PreviousStatus = old.previousStatusOn(t.Start)
+		if t.Status == Done && old.occursOn(t.Start) && !old.cleanedOn(t.Start) {
+			t.CompletedAt = old.CompletedHistory[t.Start]
+			if validPreviousStatus(old.previousStatusOn(t.Start)) {
+				t.PreviousStatus = old.previousStatusOn(t.Start)
+			}
 		}
 	default:
 		t.Status = old.Status
 		t.PreviousStatus = old.PreviousStatus
+		if t.Status == Done {
+			t.CompletedAt = old.CompletedAt
+		}
 	}
 	// The editor can change the stored status of a one-off task directly. An
 	// empty draft status keeps the carried-over status chosen above. A task
@@ -613,8 +674,12 @@ func (s *State) PutTask(t Task) error {
 			case validPreviousStatus(old.PreviousStatus):
 				t.PreviousStatus = old.PreviousStatus
 			}
+			if t.Status != Done {
+				t.CompletedAt = now.Unix()
+			}
 		} else {
 			t.PreviousStatus = ""
+			t.CompletedAt = 0
 		}
 		t.Status = requestedStatus
 	}
@@ -623,7 +688,7 @@ func (s *State) PutTask(t Task) error {
 	if r.Enabled == previous.Enabled && r.Clock == previous.Clock && r.LeadMinutes == previous.LeadMinutes &&
 		r.Anchor == previous.Anchor && (r.Clock != "" || t.Clock == old.Clock) {
 		t.Receipts = old.Receipts
-		maps.DeleteFunc(t.Receipts, func(day Day, _ ReminderReceipt) bool { return !t.occursOn(day) })
+		maps.DeleteFunc(t.Receipts, func(day Day, _ ReminderReceipt) bool { return !t.occursOn(day) || t.cleanedOn(day) })
 	}
 	// Deadline receipts stay valid while the deadline itself is unchanged.
 	// Clearing the deadline also clears its delivery history. The pre-deadline
@@ -772,15 +837,22 @@ func occurrence(t Task, day Day, now time.Time) Occurrence {
 
 func (s State) Occurrence(ref Ref, now time.Time) (Occurrence, bool) {
 	i := s.taskIndex(ref.TaskID)
-	if i < 0 || !s.Tasks[i].occursOn(ref.Day) {
+	if i < 0 || !s.Tasks[i].occursOn(ref.Day) || s.Tasks[i].cleanedOn(ref.Day) {
 		return Occurrence{}, false
 	}
 	return occurrence(s.Tasks[i], ref.Day, now), true
 }
 
+// SetStatus changes the stored status of an occurrence. Completed records are
+// stamped with the current time so automatic cleanup can measure the delay.
 func (s *State) SetStatus(ref Ref, status Status) error {
+	return s.SetStatusAt(ref, status, time.Now())
+}
+
+// SetStatusAt is SetStatus with an explicit clock for completion timestamps.
+func (s *State) SetStatusAt(ref Ref, status Status, now time.Time) error {
 	i := s.taskIndex(ref.TaskID)
-	if i < 0 || !s.Tasks[i].occursOn(ref.Day) {
+	if i < 0 || !s.Tasks[i].occursOn(ref.Day) || s.Tasks[i].cleanedOn(ref.Day) {
 		return i18n.Error("validation.task.occurrenceNotFound")
 	}
 	if !slices.Contains(Statuses[:], status) {
@@ -802,6 +874,13 @@ func (s *State) SetStatus(ref Ref, status Status) error {
 	}
 	if !t.Repeats() {
 		t.Status = status
+		if status == Done {
+			if t.CompletedAt == 0 {
+				t.CompletedAt = now.Unix()
+			}
+		} else {
+			t.CompletedAt = 0
+		}
 	} else {
 		// Keep an explicitly reopened occurrence in the checklist, even
 		// when its date is no longer the current item of the series.
@@ -809,6 +888,19 @@ func (s *State) SetStatus(ref Ref, status Status) error {
 			t.History = make(map[Day]Status)
 		}
 		t.History[ref.Day] = status
+		if status == Done {
+			if t.CompletedHistory == nil {
+				t.CompletedHistory = make(map[Day]int64)
+			}
+			if t.CompletedHistory[ref.Day] == 0 {
+				t.CompletedHistory[ref.Day] = now.Unix()
+			}
+		} else {
+			delete(t.CompletedHistory, ref.Day)
+			if len(t.CompletedHistory) == 0 {
+				t.CompletedHistory = nil
+			}
+		}
 	}
 	return nil
 }
@@ -837,6 +929,9 @@ func (s State) Checklist(today Day, f Filter, now time.Time) []Occurrence {
 			continue
 		}
 		appendOn := func(d Day) {
+			if t.cleanedOn(d) {
+				return
+			}
 			if o := occurrence(t, d, now); f.matchesStatus(o.Status) {
 				out = append(out, o)
 			}
@@ -855,6 +950,9 @@ func (s State) Checklist(today Day, f Filter, now time.Time) []Occurrence {
 		if day == "" {
 			day = t.PrevDate(today)
 		}
+		for day != "" && t.cleanedOn(day) {
+			day = t.PrevDate(day.Add(-1))
+		}
 		if day != "" && t.History[day] == "" {
 			appendOn(day)
 		}
@@ -869,6 +967,9 @@ func (s State) onDates(from, to Day, f Filter, now time.Time, visit func(Task, D
 			continue
 		}
 		for d := t.NextDate(from); d != "" && d <= to; d = t.NextDate(d.Add(1)) {
+			if t.cleanedOn(d) {
+				continue
+			}
 			if status := t.effectiveStatus(d, now); f.matchesStatus(status) {
 				visit(t, d, status)
 			}
@@ -1073,7 +1174,7 @@ func (s State) validateTask(t Task) error {
 		}
 	}
 	for day, status := range t.History {
-		if !t.Repeats() || !t.occursOn(day) || !slices.Contains(Statuses[:], status) {
+		if !t.Repeats() || !t.occursOn(day) || !slices.Contains(Statuses[:], status) || t.cleanedOn(day) {
 			return i18n.Error("validation.task.repeatHistory")
 		}
 	}
@@ -1081,6 +1182,19 @@ func (s State) validateTask(t Task) error {
 		if !t.Repeats() || !t.occursOn(day) || !validPreviousStatus(status) || t.History[day] != Done {
 			return i18n.Error("validation.task.previousStatus")
 		}
+	}
+	for day := range t.Cleaned {
+		if !t.Repeats() || !t.occursOn(day) {
+			return i18n.Error("validation.task.repeatHistory")
+		}
+	}
+	for day, at := range t.CompletedHistory {
+		if !t.Repeats() || !t.occursOn(day) || t.History[day] != Done || at < 0 {
+			return i18n.Error("validation.task.repeatHistory")
+		}
+	}
+	if t.CompletedAt < 0 || t.CompletedAt > 0 && (t.Repeats() || t.Status != Done) {
+		return i18n.Error("validation.task.previousStatus")
 	}
 	return t.validateSubtasks()
 }
@@ -1110,6 +1224,9 @@ func (s State) validate() error {
 	}
 	if n := s.Settings.ChecklistMinColumns; n != 0 && (n < MinChecklistMinColumns || n > MaxChecklistMinColumns) {
 		return i18n.Error("validation.settings.checklistMinColumns", MinChecklistMinColumns, MaxChecklistMinColumns)
+	}
+	if n := s.Settings.CompletedCleanupMinutes; n != 0 && (n < MinCompletedCleanupMinutes || n > MaxCompletedCleanupMinutes) {
+		return i18n.Error("validation.settings.completedCleanupMinutes", MinCompletedCleanupMinutes, MaxCompletedCleanupMinutes)
 	}
 	for id, width := range s.Settings.ColumnWidths {
 		if width < MinColumnWidth || width > MaxColumnWidth {

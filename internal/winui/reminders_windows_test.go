@@ -166,3 +166,34 @@ func TestFixedRecurringReminderPushesOnlyTasksThatSelectedDingTalk(t *testing.T)
 		}
 	}
 }
+
+func TestTickCleansCompletedTasksAfterDelay(t *testing.T) {
+	path := filepath.Join(t.TempDir(), tasks.DatabaseName)
+	store, err := tasks.Open(path, "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer store.Close()
+	doneAt := time.Date(2026, 12, 10, 12, 0, 0, 0, time.UTC)
+	if err := store.Update(func(s *tasks.State) error {
+		s.Settings.CompletedCleanupMinutes = 60
+		if err := s.PutTaskAt(tasks.Task{Title: "已完成", Start: "2026-12-10", ColorID: tasks.DefaultColorID}, doneAt); err != nil {
+			return err
+		}
+		return s.SetStatusAt(tasks.Ref{TaskID: s.Tasks[0].ID, Day: "2026-12-10"}, tasks.Done, doneAt)
+	}); err != nil {
+		t.Fatal(err)
+	}
+	a := &app{ctx: t.Context(), store: store, state: store.Snapshot(), today: "2026-12-10"}
+	a.tick(doneAt.Add(59 * time.Minute))
+	if len(a.state.Tasks) != 1 {
+		t.Fatalf("tasks before the delay = %d, want 1", len(a.state.Tasks))
+	}
+	a.tick(doneAt.Add(60 * time.Minute))
+	if len(a.state.Tasks) != 0 {
+		t.Fatalf("tasks after the delay = %d, want 0", len(a.state.Tasks))
+	}
+	if got := store.Snapshot().Tasks; len(got) != 0 {
+		t.Fatalf("database still holds %d completed tasks", len(got))
+	}
+}
