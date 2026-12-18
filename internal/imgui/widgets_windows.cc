@@ -198,19 +198,8 @@ int tc_button(const char* label, float width, int kind) {
     return pressed;
 }
 
-int tc_icon_button(const char* label, int icon) {
-    ImGui::PushID(label);
-    const bool pressed = tc_button("##icon", 32, 0);
-    ImGui::PopID();
-    if (!ImGui::IsItemVisible()) return pressed;
-
-    const auto lo = ImGui::GetItemRectMin(), hi = ImGui::GetItemRectMax();
-    const ImVec2 center((lo.x + hi.x) * .5f, (lo.y + hi.y) * .5f);
-    const float s = scale(), stroke = 1.5f * s;
+static void draw_icon_button_icon(ImDrawList* draw, ImVec2 center, int icon, ImU32 ink, float s, float stroke) {
     const auto point = [&](float x, float y) { return ImVec2(center.x + x*s, center.y + y*s); };
-    const bool hot = ImGui::IsItemHovered();
-    const auto ink = ImGui::GetColorU32(rgba(icon == TC_ICON_ADD || hot ? TC_ACCENT_TEXT : TC_TEXT));
-    auto* draw = ImGui::GetWindowDrawList();
     if (icon == TC_ICON_ADD) {
         draw->AddLine(point(-6, 0), point(6, 0), ink, stroke);
         draw->AddLine(point(0, -6), point(0, 6), ink, stroke);
@@ -219,13 +208,29 @@ int tc_icon_button(const char* label, int icon) {
         draw->AddCircleFilled(point(0, -5.4f), 1.35f*s, ink);
         draw->AddLine(point(0, -1.6f), point(0, 6), ink, stroke);
     } else if (icon == TC_ICON_BELL) {
-        // A bell: an arc over straight shoulders and a clapper below.
-        draw->PathArcTo(point(0, -2.2f), 5.4f*s, IM_PI, 2*IM_PI);
-        draw->PathStroke(ink, 0, stroke);
-        draw->AddLine(point(-5.4f, -2.2f), point(-5.4f, 3.2f), ink, stroke);
-        draw->AddLine(point(5.4f, -2.2f), point(5.4f, 3.2f), ink, stroke);
-        draw->AddLine(point(-6.6f, 3.2f), point(6.6f, 3.2f), ink, stroke);
-        draw->AddCircleFilled(point(0, 5.4f), 1.3f*s, ink);
+        // A bell: a dome that flares into a flat rim, with a clapper below.
+        // The outline is one closed polyline sampled symmetrically from the
+        // right half and mirrored, so both shoulders match exactly.
+        constexpr float base = 3.2f, rim = 6.2f, shoulderY = -2.2f, radius = 4.4f;
+        const ImVec2 rimR = point(rim, base), c1 = point(5.6f, 1.4f), c2 = point(4.4f, -0.1f);
+        ImVector<ImVec2> right;
+        right.push_back(rimR);
+        for (int i = 1; i <= 10; ++i) {
+            const float t = i / 10.0f, u = 1 - t;
+            right.push_back(ImVec2(u*u*u*rimR.x + 3*u*u*t*c1.x + 3*u*t*t*c2.x + t*t*t*(center.x + radius*s),
+                                   u*u*u*rimR.y + 3*u*u*t*c1.y + 3*u*t*t*c2.y + t*t*t*(center.y + shoulderY*s)));
+        }
+        draw->PathLineTo(right[0]);
+        for (int i = 1; i < right.Size; ++i) draw->PathLineTo(right[i]);
+        constexpr int arcSteps = 24;
+        for (int i = 1; i <= arcSteps; ++i) {
+            const float a = -IM_PI * i / arcSteps;
+            draw->PathLineTo(point(std::cos(a) * radius, shoulderY + std::sin(a) * radius));
+        }
+        for (int i = right.Size - 1; i >= 0; --i)
+            draw->PathLineTo(ImVec2(2*center.x - right[i].x, right[i].y));
+        draw->PathStroke(ink, ImDrawFlags_Closed, stroke);
+        draw->AddCircleFilled(point(0, 5.4f), 1.35f*s, ink);
     } else {
         // Six teeth and a round hub, drawn in logical pixels without a font glyph.
         constexpr float pitch = 2*IM_PI / 6;
@@ -240,10 +245,53 @@ int tc_icon_button(const char* label, int icon) {
         draw->PathStroke(ink, ImDrawFlags_Closed, stroke);
         draw->AddCircle(center, 2.6f*s, ink, 0, stroke);
     }
+}
+
+// draw_icon_button_badge paints the unread count over the button's top-right
+// corner. The pill widens with the text so "99+" stays legible, and a ring in
+// the button face colour keeps the icon outline from touching the badge.
+static void draw_icon_button_badge(ImDrawList* draw, ImVec2 lo, ImVec2 hi, const char* text, bool hot, bool held) {
+    const float s = scale();
+    constexpr float fontSize = 9.0f, height = 11.0f, padX = 3.0f, ring = 1.5f;
+    ImGui::PushFont(nullptr, fontSize);
+    const ImVec2 textSize = ImGui::CalcTextSize(text);
+    ImGui::PopFont();
+    const float w = std::max(height*s, textSize.x + 2*padX*s), h = height*s;
+    // The pill sits on the button's top-right corner and rises into the gap
+    // above it, so the dome of the bell stays visible behind it; the ring of
+    // button face separates the two outlines where they touch.
+    const ImVec2 max(hi.x - s, lo.y - 3*s + h), min(max.x - w, max.y - h);
+    const ImU32 face = ImGui::GetColorU32(held && hot ? ImGuiCol_ButtonActive : hot ? ImGuiCol_ButtonHovered : ImGuiCol_Button);
+    const float rounding = h * 0.5f;
+    draw->AddRectFilled({min.x - ring*s, min.y - ring*s}, {max.x + ring*s, max.y + ring*s}, face, rounding + ring*s);
+    draw->AddRectFilled(min, max, color(TC_ACCENT_FILL), rounding);
+    const ImVec2 at(std::floor(min.x + (w - textSize.x)*0.5f), std::floor(min.y + (h - textSize.y)*0.5f));
+    ImGui::PushFont(nullptr, fontSize);
+    draw->AddText(at, color(TC_ON_ACCENT), text);
+    ImGui::PopFont();
+}
+
+static int icon_button(const char* label, int icon, const char* badge) {
+    ImGui::PushID(label);
+    const bool pressed = tc_button("##icon", 32, 0);
+    ImGui::PopID();
+    if (!ImGui::IsItemVisible()) return pressed;
+
+    const auto lo = ImGui::GetItemRectMin(), hi = ImGui::GetItemRectMax();
+    const ImVec2 center((lo.x + hi.x) * .5f, (lo.y + hi.y) * .5f);
+    const float s = scale(), stroke = 1.5f * s;
+    const bool hot = ImGui::IsItemHovered(), held = ImGui::IsItemActive();
+    const auto ink = ImGui::GetColorU32(rgba(icon == TC_ICON_ADD || hot ? TC_ACCENT_TEXT : TC_TEXT));
+    auto* draw = ImGui::GetWindowDrawList();
+    draw_icon_button_icon(draw, center, icon, ink, s, stroke);
+    if (badge && *badge) draw_icon_button_badge(draw, lo, hi, badge, hot, held);
     if (hot) ImGui::SetMouseCursor(ImGuiMouseCursor_Hand);
     tc_tip(label);
     return pressed;
 }
+
+int tc_icon_button(const char* label, int icon) { return icon_button(label, icon, nullptr); }
+int tc_icon_button_badge(const char* label, int icon, const char* badge) { return icon_button(label, icon, badge); }
 
 void tc_disabled(int disabled) { ImGui::BeginDisabled(disabled != 0); }
 void tc_end_disabled() { ImGui::EndDisabled(); }

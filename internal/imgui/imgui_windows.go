@@ -319,6 +319,15 @@ func IconButton(label string, icon Icon) bool {
 	return C.tc_icon_button(p, C.int(icon)) != 0
 }
 
+// IconButtonBadge is IconButton with a count badge in the button's top-right
+// corner; an empty badge draws the plain button.
+func IconButtonBadge(label string, icon Icon, badge string) bool {
+	p, b := C.CString(label), C.CString(badge)
+	defer releaseString(p)
+	defer releaseString(b)
+	return C.tc_icon_button_badge(p, C.int(icon), b) != 0
+}
+
 func Combo(id, preview string, width float32) bool {
 	p, t := C.CString("##"+id), C.CString(preview)
 	defer releaseString(p)

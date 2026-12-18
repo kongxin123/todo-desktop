@@ -206,18 +206,14 @@ func (v *imguiView) drawSidebar() {
 		}
 		v.taskEditor(tasks.Occurrence{Task: draft})
 	}
-	notificationsAt := ui.Vec{X: p.X + 4, Y: ui.Cursor().Y}
-	ui.Place(notificationsAt)
-	if ui.IconButton(tr("board.notifications"), ui.NotificationIcon) {
-		v.notificationPanel()
-	}
+	ui.Place(ui.Vec{X: p.X + 4, Y: ui.Cursor().Y})
 	unread := v.a.state.NotificationUnread()
+	badge := ""
 	if unread > 0 {
-		// A count badge, capped so it stays legible in the narrow sidebar.
-		ui.Box(ui.Vec{X: notificationsAt.X + 17, Y: notificationsAt.Y + 3},
-			ui.Vec{X: notificationsAt.X + 30, Y: notificationsAt.Y + 13}, ui.Accent, ui.NoColor, 5)
-		ui.TextAt(ui.Vec{X: notificationsAt.X + 17, Y: notificationsAt.Y + 2},
-			ui.Vec{X: notificationsAt.X + 30, Y: notificationsAt.Y + 13}, badgeText(unread), ui.OnAccent, 9, .5)
+		badge = badgeText(unread)
+	}
+	if ui.IconButtonBadge(tr("board.notifications"), ui.NotificationIcon, badge) {
+		v.notificationPanel()
 	}
 	settingsAt := ui.Vec{X: p.X + 4, Y: ui.Cursor().Y}
 	ui.Place(settingsAt)

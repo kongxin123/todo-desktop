@@ -68,6 +68,7 @@ void tc_tip(const char* text);
 int tc_button(const char* label, float width, int kind);
 enum tc_icon { TC_ICON_ADD, TC_ICON_SETTINGS, TC_ICON_INFO, TC_ICON_BELL };
 int tc_icon_button(const char* label, int icon);
+int tc_icon_button_badge(const char* label, int icon, const char* badge);
 void tc_disabled(int disabled);
 void tc_end_disabled(void);
 int tc_combo(const char* id, const char* preview, float width);
