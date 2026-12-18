@@ -354,6 +354,28 @@ func Input(id string, value *string, size Vec, flags InputFlags) bool {
 	return textInput(id, "", value, size, flags, nil)
 }
 
+// PasswordInput edits a secret field. Text stays masked like a password input
+// until revealed is true; an eye button inside the field's right edge toggles
+// revealed when clicked, and tip is that button's tooltip for the action it
+// performs now.
+func PasswordInput(id string, value *string, revealed *bool, tip string) bool {
+	p, old, hint := C.CString("##"+id), C.CString(*value), C.CString(tip)
+	defer releaseString(p)
+	defer releaseString(old)
+	defer releaseString(hint)
+	var toggled C.int
+	changed := C.tc_password_input(p, old, Vec{}.native(), cbool(*revealed), hint, &toggled)
+	if toggled != 0 {
+		*revealed = !*revealed
+	}
+	if changed == nil {
+		return false
+	}
+	defer releaseString(changed)
+	*value = C.GoString(changed)
+	return true
+}
+
 // InputSubmit edits a single-line field and returns true when Enter submits it.
 func InputSubmit(id string, value *string, size Vec) bool {
 	var submitted C.int

@@ -173,7 +173,7 @@ func (v *imguiView) settingsEditor() {
 	drawStartup := v.startupSetting()
 	modalID := v.modalID + 1
 	v.testResult = ""
-	tab, showSecrets := settingsGeneral, false
+	tab, revealSecrets := settingsGeneral, [2]bool{}
 	var themePreview int
 	reminders := newReminderDefaultsDraft(next)
 	// Only write the reminder draft back once its page was actually shown;
@@ -185,7 +185,7 @@ func (v *imguiView) settingsEditor() {
 		strip := imguiBoardRect{p.X, p.Y, ui.Available().X, epControlHeight}
 		selected := settingsTab(drawImguiTabs(strip, "settings-tab/", settingsTabKeys[:], int(tab)))
 		if selected != tab {
-			tab, showSecrets = selected, false
+			tab, revealSecrets = selected, [2]bool{}
 		}
 		ui.Place(ui.Vec{X: p.X, Y: p.Y + epControlHeight + 12})
 		if ui.Child("settings/"+settingsTabKeys[tab], imguiTaskDialogBodySize(), 0) {
@@ -209,7 +209,7 @@ func (v *imguiView) settingsEditor() {
 				remindersVisited = true
 				v.drawReminderDefaults(reminders)
 			case settingsDingTalk:
-				v.drawRobotSettings(&next.Robot, &showSecrets, modalID)
+				v.drawRobotSettings(&next.Robot, &revealSecrets, modalID)
 			}
 		}
 		ui.EndChild()
@@ -221,7 +221,7 @@ func (v *imguiView) settingsEditor() {
 		}
 		values, fixTab, err := prepareSettings(next, holidayYears)
 		if err != nil {
-			tab, showSecrets = fixTab, false
+			tab, revealSecrets = fixTab, [2]bool{}
 			v.warn(trError(err))
 			return
 		}
@@ -322,30 +322,46 @@ func (v *imguiView) drawTaskSettings(next *tasks.Settings) {
 	ui.Wrap(tr("settings.gestures.blank_hint"), ui.TextSmall)
 }
 
-func (v *imguiView) drawRobotSettings(next *dingtalk.Config, showSecrets *bool, modalID uint64) {
+type robotSettingsField struct {
+	id       string
+	labelKey string
+	value    *string
+	secret   *bool // nil for a field that is not masked
+}
+
+// robotSettingsFields describes the DingTalk credential rows. The Webhook and
+// signing secret are masked password fields with their own reveal state; the
+// optional keyword is an ordinary text field.
+func robotSettingsFields(next *dingtalk.Config, reveal *[2]bool) [3]robotSettingsField {
+	return [3]robotSettingsField{
+		{"robot/0", "settings.robot.webhook", &next.Webhook, &reveal[0]},
+		{"robot/1", "settings.robot.secret", &next.Secret, &reveal[1]},
+		{"robot/2", "settings.robot.keyword", &next.Keyword, nil},
+	}
+}
+
+func (v *imguiView) drawRobotSettings(next *dingtalk.Config, reveal *[2]bool, modalID uint64) {
 	a := v.a
 	ui.Text(tr("settings.robot.title"), ui.TextTitle)
 	imguiSettingsCheck("settings.robot.enabled", &next.Enabled, ui.Available().X)
-	// Visibility is a page-local option and is never saved.
-	imguiSettingsCheck("settings.robot.show_secrets", showSecrets, ui.Available().X)
-	flags := ui.InputPassword
-	if *showSecrets {
-		flags = 0
-	}
-	for i, field := range [...]struct {
-		labelKey string
-		val      *string
-		flags    ui.InputFlags
-	}{
-		{"settings.robot.webhook", &next.Webhook, flags},
-		{"settings.robot.secret", &next.Secret, flags},
-		{"settings.robot.keyword", &next.Keyword, 0},
-	} {
-		const labelWidth = 188
+	// Whether a credential is shown as plain text is a page-local option and
+	// is never saved. Each secret field has its own eye button.
+	const labelWidth = 188
+	for _, field := range robotSettingsFields(next, reveal) {
 		p := ui.Cursor()
-		ui.TextAt(p, ui.Vec{X: p.X + labelWidth, Y: p.Y + 32}, tr(field.labelKey), ui.TextColor, 14, 0)
+		label := tr(field.labelKey)
+		rowHeight := max(float32(32), ui.TextLinesHeight(label, labelWidth))
+		ui.TextAt(p, ui.Vec{X: p.X + labelWidth, Y: p.Y + rowHeight}, label, ui.TextColor, 14, 0)
 		ui.Place(ui.Vec{X: p.X + labelWidth + 8, Y: p.Y})
-		ui.Input("##robot/"+strconv.Itoa(i), field.val, ui.Vec{}, field.flags)
+		if field.secret != nil {
+			tipKey := "settings.robot.reveal"
+			if *field.secret {
+				tipKey = "settings.robot.hide"
+			}
+			ui.PasswordInput(field.id, field.value, field.secret, tr(tipKey))
+		} else {
+			ui.Input(field.id, field.value, ui.Vec{}, 0)
+		}
 	}
 	if ui.Button(tr("settings.robot.open_guide")+"###settings-robot-guide", 0, ui.Link) {
 		if !openURL(dingTalkSecurityDocURL) {

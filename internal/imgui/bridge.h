@@ -76,6 +76,7 @@ void tc_end_combo(void);
 int tc_option(const char* label, int selected);
 int tc_check(const char* label, int* checked);
 char* tc_input(const char* id, const char* hint, const char* value, tc_vec size, int flags, int* submitted);
+char* tc_password_input(const char* id, const char* value, tc_vec size, int revealed, const char* tip, int* toggled);
 float tc_text_lines_height(const char* text, float width);
 int tc_color_popup(const char* id, const char* label, uint32_t rgb, float width, float desired_height);
 void tc_end_color_popup(void);

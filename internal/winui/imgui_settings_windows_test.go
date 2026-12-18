@@ -3,6 +3,7 @@ package winui
 import (
 	"testing"
 
+	"todo-desktop/internal/dingtalk"
 	"todo-desktop/internal/tasks"
 )
 
@@ -39,5 +40,27 @@ func TestPrepareSettingsPreservesDraftFields(t *testing.T) {
 	}
 	if got.CalendarHolidayYears != (tasks.HolidayYears{From: 2027, To: 2029}) || got.Robot.Keyword != "test keyword" {
 		t.Fatalf("save did not apply the holiday year and robot fields: %+v", got)
+	}
+}
+
+// The Webhook and signing secret fields are password inputs with an eye
+// button. Each secret field keeps its own reveal state; the keyword field is
+// never masked. The state is page-local and is not part of saved settings.
+func TestRobotSecretFieldsRevealIndependently(t *testing.T) {
+	var cfg dingtalk.Config
+	reveal := [2]bool{}
+	fields := robotSettingsFields(&cfg, &reveal)
+	if len(fields) != 3 {
+		t.Fatalf("fields = %d, want 3", len(fields))
+	}
+	if fields[0].secret != &reveal[0] || fields[1].secret != &reveal[1] || fields[2].secret != nil {
+		t.Fatal("only the Webhook and signing secret fields should be masked")
+	}
+	if fields[0].value != &cfg.Webhook || fields[1].value != &cfg.Secret || fields[2].value != &cfg.Keyword {
+		t.Fatal("fields are bound to the wrong robot settings")
+	}
+	*fields[0].secret = true
+	if !reveal[0] || reveal[1] {
+		t.Fatalf("revealing the Webhook changed the signing secret: %v", reveal)
 	}
 }

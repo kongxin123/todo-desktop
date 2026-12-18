@@ -463,6 +463,77 @@ char* tc_input(const char* id, const char* hint, const char* value, tc_vec size,
     if (result) std::memcpy(result, draft.c_str(), n);
     return result;
 }
+
+// PasswordInput follows a NutUI-style password field: the value is masked
+// unless revealed, and an eye button inside the field's right edge toggles
+// plain text. The frame is drawn over the full width; the text area stops
+// before the eye column so the button never overlaps typed text and never
+// steals the caret position while the field is being edited.
+static void draw_password_eye(ImDrawList* draw, ImVec2 center, float s, ImU32 ink, bool revealed) {
+    const float stroke = 1.5f * s;
+    const auto pt = [&](float x, float y) { return ImVec2(center.x + x * s, center.y + y * s); };
+    draw->PathLineTo(pt(-8.0f, 0.0f));
+    draw->PathBezierQuadraticCurveTo(pt(0.0f, -8.6f), pt(8.0f, 0.0f));
+    draw->PathBezierQuadraticCurveTo(pt(0.0f, 8.6f), pt(-8.0f, 0.0f));
+    draw->PathStroke(ink, 0, stroke);
+    draw->AddCircleFilled(center, 2.4f * s, ink);
+    if (!revealed) draw->AddLine(pt(-7.4f, 7.4f), pt(7.4f, -7.4f), ink, stroke);
+}
+
+char* tc_password_input(const char* id, const char* value, tc_vec size, int revealed, const char* tip, int* toggled) {
+    if (toggled) *toggled = 0;
+    ImGuiWindow* window = ImGui::GetCurrentWindow();
+    if (window->SkipItems) return nullptr;
+    const ImGuiStyle& style = ImGui::GetStyle();
+    const float s = scale();
+    const float width = size.x > 0 ? size.x * s : ImGui::GetContentRegionAvail().x;
+    const float height = ImGui::GetFrameHeight();
+    const float button = height;
+    const ImVec2 frame_min = window->DC.CursorPos;
+    const ImVec2 frame_max(frame_min.x + width, frame_min.y + height);
+    const ImGuiID input_id = window->GetID(id);
+    auto* draw = window->DrawList;
+    draw->AddRectFilled(frame_min, frame_max, ImGui::GetColorU32(ImGuiCol_FrameBg), style.FrameRounding);
+
+    std::string draft(value);
+    ImGuiInputTextFlags mode = ImGuiInputTextFlags_CallbackResize;
+    if (!revealed) mode |= ImGuiInputTextFlags_Password;
+    // The input takes the text column only; the eye sits on the frame's
+    // right end. Both share one frame drawn by this widget.
+    ImGui::SetNextItemWidth(width - button);
+    ImGui::PushStyleColor(ImGuiCol_FrameBg, transparent);
+    ImGui::PushStyleColor(ImGuiCol_Text, rgba(palette().field_ink));
+    ImGui::PushStyleVar(ImGuiStyleVar_FrameBorderSize, 0.0f);
+    const bool hide_nav = window->DC.NavHideHighlightOneFrame;
+    window->DC.NavHideHighlightOneFrame = true;
+    const bool edited = ImGui::InputText(id, draft.data(), draft.capacity() + 1, mode, resize_input, &draft);
+    window->DC.NavHideHighlightOneFrame = hide_nav;
+    ImGui::PopStyleVar();
+    ImGui::PopStyleColor(2);
+    const bool active = ImGui::GetActiveID() == input_id;
+    draw->AddRect(frame_min, frame_max, color(active ? TC_FOCUS : TC_BORDER), style.FrameRounding, 0,
+                  std::max(1.0f, style.FrameBorderSize));
+
+    ImGui::PushID(id);
+    ImGui::SetCursorScreenPos(ImVec2(frame_max.x - button, frame_min.y));
+    const bool pressed = ImGui::InvisibleButton("##eye", ImVec2(button, height), ImGuiButtonFlags_EnableNav);
+    const bool eye_focused = ImGui::IsItemFocused() && ImGui::GetIO().NavVisible;
+    const bool eye_hovered = ImGui::IsItemHovered();
+    ImGui::PopID();
+    if (pressed && toggled) *toggled = 1;
+    if (eye_hovered) ImGui::SetMouseCursor(ImGuiMouseCursor_Hand);
+    const ImVec2 center(frame_max.x - button * 0.5f, (frame_min.y + frame_max.y) * 0.5f);
+    draw_password_eye(draw, center, s, color(eye_hovered || eye_focused ? TC_ACCENT_TEXT : TC_MUTED), revealed != 0);
+    if (eye_focused)
+        draw->AddRect(frame_min, frame_max, ImGui::GetColorU32(ImGuiCol_NavCursor), style.FrameRounding, 0, 2.0f);
+    if (eye_hovered && tip && *tip) ImGui::SetTooltip("%s", tip);
+
+    if (!edited) return nullptr;
+    const auto n = std::strlen(draft.c_str()) + 1;
+    auto* result = static_cast<char*>(std::malloc(n));
+    if (result) std::memcpy(result, draft.c_str(), n);
+    return result;
+}
 int tc_color_popup(const char* id, const char* label, uint32_t rgb, float width, float desired_height) {
     constexpr const char* popup = "##swatches";
     const float s = scale();

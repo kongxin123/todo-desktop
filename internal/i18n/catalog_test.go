@@ -115,3 +115,22 @@ func TestEmptySettingUsesTheLoadedDefaultLanguage(t *testing.T) {
 		t.Errorf("empty setting = %q, want the edited zh-cn text", got)
 	}
 }
+
+func TestRobotSecretFieldsHaveEyeTooltipsInEveryPack(t *testing.T) {
+	set, problems := i18n.Load(t.TempDir())
+	if len(problems) != 0 {
+		t.Fatalf("problems = %v", problems)
+	}
+	for _, id := range []string{"zh-cn", "zh-tw", "en"} {
+		catalog := set.Resolve(id)
+		for _, key := range []string{"settings.robot.reveal", "settings.robot.hide"} {
+			text := catalog.Text(key)
+			if text == key || strings.TrimSpace(text) == "" {
+				t.Errorf("%s is missing %s", id, key)
+			}
+		}
+		if text := catalog.Text("settings.robot.show_secrets"); text != "settings.robot.show_secrets" {
+			t.Errorf("%s still defines the removed plaintext switch: %q", id, text)
+		}
+	}
+}
