@@ -1,8 +1,36 @@
 {
   "page": 1,
   "pages": 7,
-  "total": 32,
+  "total": 33,
   "entries": [
+    {
+      "version": "v0.15.13",
+      "date": "2026-12-18",
+      "sections": [
+        {
+          "kind": "added",
+          "title": "新增",
+          "items": [
+            "「设置 → 任务 → 完成任务自动清理」新增自动清理已完成任务：清理方式可选「永不删除」（默认）或「指定时间后删除」。选择后者后可填写 1 分钟到 10 年的延迟（单位可选分钟、小时或天），任务标记为完成后超过该时长，应用运行期间每秒检查并自动删除，启动时也会立即检查；设置页会预览当前延迟和对应的截止时间。单次任务整条删除；周期任务只删除已完成的那些日期，系列和其他日期保留，已删除的日期不再出现在清单、日历、周期日程和重复任务中。完成时间按任务和周期日期分别记录；旧数据中没有完成时间的已完成任务会在首次检查时记录时间，再经过完整延迟才删除；把任务重新改为未完成会清除完成时间。"
+          ]
+        },
+        {
+          "kind": "improved",
+          "title": "改进",
+          "items": [
+            "日期选择器从三列滚轮改为带星期标题的月历网格：每一列对应周一到周日，每个日期下方显示农历，能直接看出每个日期是星期几；顶部可切换上一年、上个月、下个月、下一年；底部摘要显示选中日期的「YYYY-MM-DD 星期几」以及农历、节日和班休标记。今天用圆点和强调色标出，选中日期以强调底色显示；点击星期标题可直接选到本周对应的那一天。",
+            "农历选择与公历共用同一月历网格：农历日在上、公历日期在下，同样按星期列排列，支持 1900–2100 农历年（含闰月）并按月或年翻页；公历／农历切换移到日期输入框同一行，节省纵向空间。",
+            "数据库升级到 v27，为任务和周期日期新增完成时间字段，并新增已清理日期记录与清理延迟设置；升级保留已有任务、状态历史和设置。"
+          ]
+        },
+        {
+          "kind": "fixed",
+          "title": "修复",
+          "items": []
+        }
+      ],
+      "download": "https://github.com/kongxin123/todo-desktop/releases/download/v0.15.13/TaskCalendar-ImGui-v0.15.13-windows-x64.zip"
+    },
     {
       "version": "v0.15.12",
       "date": "2026-12-18",
@@ -106,32 +134,6 @@
         }
       ],
       "download": "https://github.com/kongxin123/todo-desktop/releases/download/v0.15.9/TaskCalendar-ImGui-v0.15.9-windows-x64.zip"
-    },
-    {
-      "version": "v0.15.8",
-      "date": "2026-12-17",
-      "sections": [
-        {
-          "kind": "added",
-          "title": "新增",
-          "items": []
-        },
-        {
-          "kind": "improved",
-          "title": "改进",
-          "items": [
-            "通知面板的列表行改为按行高统一排版：每条通知的标题、类型、时间、渠道和右侧按钮保持固定行距，滚轮滚动范围覆盖所有通知行。"
-          ]
-        },
-        {
-          "kind": "fixed",
-          "title": "修复",
-          "items": [
-            "修复打开通知面板时报出 Dear ImGui 错误「Code uses SetCursorPos()/SetCursorScreenPos() to extend window/parent boundaries」并弹出调试提示条的问题。原因是每行绘制结束后把光标移到下一行底部却没有提交任何控件，Dear ImGui 将其视为越界扩展窗口；现在按固定行距从头绘制各行，并在列表末尾提交一个零高度项收尾。"
-          ]
-        }
-      ],
-      "download": "https://github.com/kongxin123/todo-desktop/releases/download/v0.15.8/TaskCalendar-ImGui-v0.15.8-windows-x64.zip"
     }
   ]
 }

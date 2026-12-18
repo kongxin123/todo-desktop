@@ -1,8 +1,34 @@
 {
   "page": 2,
   "pages": 7,
-  "total": 32,
+  "total": 33,
   "entries": [
+    {
+      "version": "v0.15.8",
+      "date": "2026-12-17",
+      "sections": [
+        {
+          "kind": "added",
+          "title": "新增",
+          "items": []
+        },
+        {
+          "kind": "improved",
+          "title": "改进",
+          "items": [
+            "通知面板的列表行改为按行高统一排版：每条通知的标题、类型、时间、渠道和右侧按钮保持固定行距，滚轮滚动范围覆盖所有通知行。"
+          ]
+        },
+        {
+          "kind": "fixed",
+          "title": "修复",
+          "items": [
+            "修复打开通知面板时报出 Dear ImGui 错误「Code uses SetCursorPos()/SetCursorScreenPos() to extend window/parent boundaries」并弹出调试提示条的问题。原因是每行绘制结束后把光标移到下一行底部却没有提交任何控件，Dear ImGui 将其视为越界扩展窗口；现在按固定行距从头绘制各行，并在列表末尾提交一个零高度项收尾。"
+          ]
+        }
+      ],
+      "download": "https://github.com/kongxin123/todo-desktop/releases/download/v0.15.8/TaskCalendar-ImGui-v0.15.8-windows-x64.zip"
+    },
     {
       "version": "v0.15.7",
       "date": "2026-12-17",
@@ -132,36 +158,6 @@
         }
       ],
       "download": "https://github.com/kongxin123/todo-desktop/releases/download/v0.15.4/TaskCalendar-ImGui-v0.15.4-windows-x64.zip"
-    },
-    {
-      "version": "v0.15.3",
-      "date": "2026-12-15",
-      "sections": [
-        {
-          "kind": "added",
-          "title": "新增",
-          "items": [
-            "新增「已逾期」状态：设置了截止时间、尚未完成或取消的一次性任务，一旦超过截止时间就以红色的已逾期状态显示。清单列、周期日程、任务日历、重复任务和任务详情都会标出，悬停提示也会写明状态。顶部状态筛选新增「已逾期」一项，可以只看逾期未办的任务。",
-            "逾期在打开应用期间自动生效：到达截止时间后各视图立即切换为已逾期，不需要重启或手动刷新。应用关闭期间越过的截止时间，下次打开时同样显示为已逾期。"
-          ]
-        },
-        {
-          "kind": "improved",
-          "title": "改进",
-          "items": [
-            "已逾期由截止时间和当前时间推算，不会改写任务原有的待办或进行中状态。编辑任务、修改状态时看到的仍是原有状态，改成已完成或已取消后不再显示逾期。",
-            "「已完成」「已取消」的任务即使超过截止时间也不会被标成逾期，逾期判断只看未完成的一次性任务。"
-          ]
-        },
-        {
-          "kind": "fixed",
-          "title": "修复",
-          "items": [
-            "修复状态筛选只列出四种可保存状态的问题；现在筛选包含由截止时间推算的「已逾期」，而编辑任务时仍只能选择可保存的四种状态，避免把推算状态写进数据。"
-          ]
-        }
-      ],
-      "download": "https://github.com/kongxin123/todo-desktop/releases/download/v0.15.3/TaskCalendar-ImGui-v0.15.3-windows-x64.zip"
     }
   ]
 }
