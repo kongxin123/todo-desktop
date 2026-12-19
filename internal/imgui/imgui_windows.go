@@ -230,6 +230,10 @@ func ClosePopup()               { C.tc_close_popup() }
 func ClearActive()              { C.tc_clear_active() }
 func EndChild()                 { C.tc_end_child() }
 func SetScrollX(offset float32) { C.tc_set_scroll_x(C.float(offset)) }
+// PushClipRect restricts drawing and hit-testing to a logical rectangle until
+// the matching PopClipRect.
+func PushClipRect(from, to Vec) { C.tc_push_clip_rect(from.native(), to.native()) }
+func PopClipRect()              { C.tc_pop_clip_rect() }
 func Available() Vec            { return logical(C.tc_available()) }
 func Cursor() Vec               { return logical(C.tc_cursor()) }
 

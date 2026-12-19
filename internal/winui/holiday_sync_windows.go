@@ -128,6 +128,7 @@ func (a *app) tickHolidays(now time.Time) {
 				sync.cacheLabel = ""
 				if a.imgui != nil {
 					a.imgui.board.month = nil
+					a.imgui.board.previousMonth = nil
 				}
 			}
 			if a.imgui != nil {

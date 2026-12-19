@@ -1,6 +1,30 @@
 {
-  "version": "v0.15.13",
+  "version": "v0.15.14",
   "entries": [
+    {
+      "version": "v0.15.14",
+      "date": "2026-12-19",
+      "sections": [
+        {
+          "kind": "added",
+          "title": "新增",
+          "items": []
+        },
+        {
+          "kind": "improved",
+          "title": "改进",
+          "items": [
+            "任务日历的翻页与视图切换加入横向滑动动画：点击左右箭头、使用滚轮翻页，或在年视图、月视图、日视图之间切换时，日历卡片内的旧页面向一侧滑出、新页面从另一侧滑入，约 0.2 秒缓动结束。前进（下个月、下一年、下一个十年）或进入下一级视图时新页面从右侧进入；后退（上个月、上一年、上一个十年）或返回上一级视图时方向相反。连续快速翻页时从当前最新页面继续滑动，不会先跳回旧页面；在同一月份内点选其他日期不触发滑动。动画期间只裁剪日历卡片内容区，卡片边框和顶部日期、翻页按钮保持固定，右侧当天任务列表随选中日期立即更新；旧页面仅用于绘制，不响应鼠标操作。"
+          ]
+        },
+        {
+          "kind": "fixed",
+          "title": "修复",
+          "items": []
+        }
+      ],
+      "download": "https://github.com/kongxin123/todo-desktop/releases/download/v0.15.14/TaskCalendar-ImGui-v0.15.14-windows-x64.zip"
+    },
     {
       "version": "v0.15.13",
       "date": "2026-12-18",
@@ -53,34 +77,6 @@
         }
       ],
       "download": "https://github.com/kongxin123/todo-desktop/releases/download/v0.15.12/TaskCalendar-ImGui-v0.15.12-windows-x64.zip"
-    },
-    {
-      "version": "v0.15.11",
-      "date": "2026-12-18",
-      "sections": [
-        {
-          "kind": "added",
-          "title": "新增",
-          "items": []
-        },
-        {
-          "kind": "improved",
-          "title": "改进",
-          "items": [
-            "侧边栏的通知铃铛图标改为重新绘制的轮廓：圆弧与两侧连成一个整体，底部向两侧微微外扩，铃舌居中，左右完全对称；不再出现旧版圆弧与直线拼接处的台阶和一侧多出的毛刺。",
-            "通知按钮的未读数量徽标并入按钮控件本身：胶囊宽度随数字自动变宽，显示 `99+` 时不再被截断成「9…」；徽标贴在按钮右上角并向上延伸，带一圈按钮底色描边与铃铛轮廓隔开，鼠标悬停时随按钮一起变化。"
-          ]
-        },
-        {
-          "kind": "fixed",
-          "title": "修复",
-          "items": [
-            "修复侧边栏通知按钮的未读徽标只有固定 13 像素宽、数量超过两位数时数字被截断的问题。",
-            "修复通知铃铛图标左侧肩部在 1x 缩放下渲染出多余凸起、与右侧不对称的问题。"
-          ]
-        }
-      ],
-      "download": "https://github.com/kongxin123/todo-desktop/releases/download/v0.15.11/TaskCalendar-ImGui-v0.15.11-windows-x64.zip"
     }
   ]
 }

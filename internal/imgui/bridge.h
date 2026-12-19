@@ -54,6 +54,8 @@ void tc_clear_active(void);
 int tc_child(const char* id, tc_vec size, int flags);
 void tc_end_child(void);
 void tc_set_scroll_x(float offset);
+void tc_push_clip_rect(tc_vec min, tc_vec max);
+void tc_pop_clip_rect(void);
 tc_vec tc_available(void);
 tc_vec tc_cursor(void);
 void tc_place(tc_vec position);

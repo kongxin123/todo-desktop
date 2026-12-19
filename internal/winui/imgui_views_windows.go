@@ -51,13 +51,64 @@ func (view calendarView) adjacentPage(day tasks.Day, dir int) tasks.Day {
 
 func calendarFirstYear(year int) int { return year - year%calendarYearsPerPage }
 
+// calendarSlideDuration is how long a calendar page or view transition takes.
+const calendarSlideDuration = 200 * time.Millisecond
+
+// calendarSlide is the in-flight horizontal slide between two calendar pages.
+// The outgoing page keeps its own view and day so it can still be drawn while
+// it leaves the card. A zero dir means no animation is running.
+type calendarSlide struct {
+	fromView calendarView
+	fromDay  tasks.Day
+	dir      int // +1 forward (new page enters from the right), -1 backward.
+	started  time.Time
+}
+
+// calendarSlideDirection chooses the slide direction: moving deeper into the
+// calendar (year to month to day) or forward in time enters from the right,
+// moving back enters from the left. Zero means the page does not change, so
+// selecting another day inside the same month grid does not slide.
+func calendarSlideDirection(fromView calendarView, fromDay tasks.Day, toView calendarView, toDay tasks.Day) int {
+	if fromDay == "" || toDay == "" || (fromView == toView && fromDay == toDay) {
+		return 0
+	}
+	if toView < fromView {
+		return 1
+	}
+	if toView > fromView {
+		return -1
+	}
+	if calendarPageKey(fromView, fromDay) == calendarPageKey(toView, toDay) {
+		return 0
+	}
+	if toDay > fromDay {
+		return 1
+	}
+	return -1
+}
+
+// calendarPageKey identifies the page shown for a day in a view: the month in
+// the day grid, the year in the month overview and the decade in the year view.
+func calendarPageKey(view calendarView, day tasks.Day) int {
+	date := day.CalendarTime()
+	switch view {
+	case calendarYearView:
+		return calendarFirstYear(date.Year())
+	case calendarMonthView:
+		return date.Year()
+	default:
+		return date.Year()*12 + int(date.Month())
+	}
+}
+
 // imguiBoard caches projections of the current state, not task edits or selection.
+// The previous month and year stay cached so a slide can draw both pages.
 type imguiBoard struct {
-	month     *imguiBoardMonth
-	year      *imguiBoardYear
-	checklist *imguiBoardChecklist
-	schedule  *imguiBoardSchedule
-	series    *imguiBoardSeries
+	month, previousMonth *imguiBoardMonth
+	year, previousYear   *imguiBoardYear
+	checklist            *imguiBoardChecklist
+	schedule             *imguiBoardSchedule
+	series               *imguiBoardSeries
 }
 
 type imguiBoardYear struct {
@@ -92,6 +143,12 @@ func (v *imguiView) boardMonth(first time.Time) *imguiBoardMonth {
 	if m := v.board.month; m != nil && m.key == key {
 		return m
 	}
+	if m := v.board.previousMonth; m != nil && m.key == key {
+		// Promote the requested month so repeated frames of a backward slide
+		// keep both pages cached instead of rebuilding one every frame.
+		v.board.previousMonth, v.board.month = v.board.month, m
+		return m
+	}
 	m := &imguiBoardMonth{key: key}
 	start := first.AddDate(0, 0, -tasks.WeekdayIndex(first))
 	var from, to tasks.Day
@@ -124,7 +181,7 @@ func (v *imguiView) boardMonth(first time.Time) *imguiBoardMonth {
 			}
 		}
 	}
-	v.board.month = m
+	v.board.previousMonth, v.board.month = v.board.month, m
 	return m
 }
 
@@ -244,7 +301,7 @@ func (v *imguiView) setBoardMode(mode imguiBoardMode) {
 	}
 	v.cancelClick()
 	// Reopening the calendar starts on the day grid, with the same selected date.
-	v.calendarView, v.wheelAccum = calendarDayView, 0
+	v.calendarView, v.wheelAccum, v.calendarAnim, v.calendarShown = calendarDayView, 0, calendarSlide{}, false
 	v.mode = mode
 	if mode == imguiSchedule {
 		if v.scheduleStart == "" {
@@ -376,6 +433,7 @@ func imguiBoardOption(id, label string, selected bool) bool {
 }
 
 func (v *imguiView) drawBoardCalendar(r imguiBoardRect) int {
+	v.calendarShown = true
 	const gap, headerHeight = 18, 37
 	sideWidth := min(324, max(min(232, r.w/3), r.w/4))
 	card := imguiBoardRect{r.x, r.y, r.w - sideWidth - gap, r.h}
@@ -392,25 +450,89 @@ func (v *imguiView) drawBoardCalendar(r imguiBoardRect) int {
 
 	var rows []tasks.Occurrence
 	grid := imguiBoardRect{card.x + 8, card.y + headerHeight + 8, card.w - 16, card.h - headerHeight - 16}
-	date := v.a.day.CalendarTime()
-	switch v.calendarView {
-	case calendarYearView:
-		v.drawCalendarYears(grid, date)
-		rows = v.a.state.OnDate(v.a.day, v.filter, time.Now())
-	case calendarMonthView:
-		v.drawCalendarMonths(grid, date)
-		rows = v.a.state.OnDate(v.a.day, v.filter, time.Now())
-	default:
-		m := v.boardMonth(imguiBoardMonthStart(v.a.day))
-		grid.y += 17 // Make room for the weekday header above the day cells.
-		grid.h -= 17
-		v.drawMonthGrid(grid, m, date.Month())
-		// Adjacent dates are also cached, so the list updates immediately if
-		// one is picked. Its month will replace the grid on the next frame.
-		rows = m.byDay[v.a.day]
+	clip := imguiBoardRect{card.x + 1, card.y + headerHeight, card.w - 2, card.h - headerHeight - 1}
+	if progress, sliding := v.calendarSlideProgress(); sliding && grid.w > 0 && grid.h > 0 {
+		// Draw both pages inside the clipped card: the outgoing page leaves to
+		// the left on a forward slide and the incoming page enters from the
+		// right. A backward slide mirrors that. The outgoing page is painted
+		// only; the incoming page keeps its normal controls and hit testing.
+		ui.PushClipRect(clip.start(), clip.end())
+		out := v.calendarAnim
+		shiftOut := -progress * card.w
+		if out.dir < 0 {
+			shiftOut = progress * card.w
+		}
+		ui.PushID("calendar-slide-out")
+		v.drawCalendarPage(grid, out.fromView, out.fromDay, shiftOut, false)
+		ui.PopID()
+		shiftIn := (1 - progress) * card.w
+		if out.dir < 0 {
+			shiftIn = -shiftIn
+		}
+		v.drawCalendarPage(grid, v.calendarView, v.a.day, shiftIn, true)
+		ui.PopClipRect()
+	} else {
+		v.calendarAnim = calendarSlide{}
+		v.drawCalendarPage(grid, v.calendarView, v.a.day, 0, true)
 	}
+	rows = v.calendarDayRows(v.calendarView, v.a.day)
 	v.drawBoardDayTable(side, rows)
 	return len(rows)
+}
+
+// calendarSlideProgress returns the eased 0..1 progress of the running slide,
+// or false when no slide is in flight or it has finished.
+func (v *imguiView) calendarSlideProgress() (float32, bool) {
+	a := v.calendarAnim
+	if a.dir == 0 || a.started.IsZero() {
+		return 1, false
+	}
+	elapsed := time.Since(a.started)
+	if elapsed >= calendarSlideDuration {
+		return 1, false
+	}
+	if elapsed < 0 {
+		elapsed = 0
+	}
+	t := float64(elapsed) / float64(calendarSlideDuration)
+	// Cubic ease-out: fast start, gentle settle.
+	t = 1 - (1-t)*(1-t)*(1-t)
+	return float32(t), true
+}
+
+// drawCalendarPage paints one page of the calendar card, shifted horizontally
+// by dx logical pixels. interactive is false for the outgoing page of a
+// slide, which is painted only and must not react to the pointer.
+func (v *imguiView) drawCalendarPage(grid imguiBoardRect, view calendarView, day tasks.Day, dx float32, interactive bool) {
+	if day == "" {
+		return
+	}
+	grid.x += dx
+	date := day.CalendarTime()
+	switch view {
+	case calendarYearView:
+		v.drawCalendarYears(grid, date, interactive)
+	case calendarMonthView:
+		v.drawCalendarMonths(grid, date, interactive)
+	default:
+		m := v.boardMonth(imguiBoardMonthStart(day))
+		grid.y += 17 // Make room for the weekday header above the day cells.
+		grid.h -= 17
+		v.drawMonthGrid(grid, m, date.Month(), day, interactive)
+	}
+}
+
+func (v *imguiView) calendarDayRows(view calendarView, day tasks.Day) []tasks.Occurrence {
+	if day == "" {
+		return nil
+	}
+	if view == calendarDayView {
+		m := v.boardMonth(imguiBoardMonthStart(day))
+		if rows, ok := m.byDay[day]; ok {
+			return rows
+		}
+	}
+	return v.a.state.OnDate(day, v.filter, time.Now())
 }
 
 func imguiBoardMonthStart(day tasks.Day) time.Time {
@@ -420,8 +542,28 @@ func imguiBoardMonthStart(day tasks.Day) time.Time {
 
 func (v *imguiView) setBoardDay(day tasks.Day) {
 	if day != "" {
+		view := v.calendarView
+		v.startCalendarSlide(v.mode, view, v.a.day, view, day)
 		v.cancelClick()
 		v.a.day = day
+	}
+}
+
+// startCalendarSlide begins a slide from the current page to the next one.
+// A new transition during an in-flight slide starts from the page already
+// selected (v.a.day), so rapid arrow clicks keep advancing from the latest
+// page instead of the stale outgoing one. mode is the target board mode.
+func (v *imguiView) startCalendarSlide(mode imguiBoardMode, fromView calendarView, fromDay tasks.Day, toView calendarView, toDay tasks.Day) {
+	if mode != imguiCalendar || !v.calendarShown || len(v.modals) != 0 || v.alert != nil || fromDay == "" || toDay == "" {
+		return
+	}
+	dir := calendarSlideDirection(fromView, fromDay, toView, toDay)
+	if dir == 0 {
+		return
+	}
+	v.calendarAnim = calendarSlide{fromView: fromView, fromDay: fromDay, dir: dir, started: time.Now()}
+	if v.a.h != 0 {
+		v.main.scheduleFrames()
 	}
 }
 
@@ -429,8 +571,11 @@ func (v *imguiView) showCalendarView(view calendarView, day tasks.Day) {
 	if day == "" {
 		return
 	}
+	fromView, fromDay := v.calendarView, v.a.day
 	v.calendarView, v.wheelAccum = view, 0
-	v.setBoardDay(day)
+	v.cancelClick()
+	v.a.day = day
+	v.startCalendarSlide(imguiCalendar, fromView, fromDay, view, day)
 }
 
 func (v *imguiView) goToCalendarToday() {
@@ -529,7 +674,9 @@ func (v *imguiView) drawCalendarHeader(r imguiBoardRect) {
 }
 
 // drawMonthGrid paints the 7×6 cells of one month and its weekday header.
-func (v *imguiView) drawMonthGrid(grid imguiBoardRect, m *imguiBoardMonth, month time.Month) {
+// selected is the highlighted date: the current day on the active page, or
+// the same page's own date while an outgoing page slides away.
+func (v *imguiView) drawMonthGrid(grid imguiBoardRect, m *imguiBoardMonth, month time.Month, selected tasks.Day, interactive bool) {
 	if grid.w <= 0 || grid.h <= 0 {
 		return
 	}
@@ -542,20 +689,31 @@ func (v *imguiView) drawMonthGrid(grid imguiBoardRect, m *imguiBoardMonth, month
 		return imguiBoardRect{grid.x + float32(i%7)*cellWidth, grid.y + float32(i/7)*cellHeight, cellWidth, cellHeight}
 	}
 	var hits [42]ui.HitState
-	for i, day := range m.cells {
-		if day.date == "" {
-			continue
+	if interactive {
+		for i, day := range m.cells {
+			if day.date == "" {
+				continue
+			}
+			cell := cellBounds(i)
+			ui.Place(cell.start())
+			hits[i] = ui.Hit("calendar-day/"+string(day.date), cell.size())
+			if hits[i].Pressed {
+				// The entire cell, including each bar, just selects a day.
+				v.setBoardDay(day.date)
+			}
 		}
-		cell := cellBounds(i)
-		ui.Place(cell.start())
-		hits[i] = ui.Hit("calendar-day/"+string(day.date), cell.size())
-		if hits[i].Pressed {
-			// The entire cell, including each bar, just selects a day.
-			v.setBoardDay(day.date)
+	} else {
+		// The outgoing page still shows its hover highlight when the pointer
+		// rests over a cell, without registering any hit targets.
+		pos := ui.MousePos()
+		for i, day := range m.cells {
+			if day.date != "" && cellBounds(i).contains(pos) {
+				hits[i].Hovered = true
+			}
 		}
 	}
 	for i, day := range m.cells {
-		v.drawBoardCell(cellBounds(i), day, month, hits[i])
+		v.drawBoardCell(cellBounds(i), day, month, selected, hits[i])
 	}
 	for i := 0; i <= 7; i++ {
 		x := grid.x + float32(i)*cellWidth
@@ -602,12 +760,12 @@ func shiftDay(day tasks.Day, months, years int) tasks.Day {
 	return tasks.DayOf(target)
 }
 
-func (v *imguiView) drawCalendarYears(grid imguiBoardRect, date time.Time) {
+func (v *imguiView) drawCalendarYears(grid imguiBoardRect, date time.Time, interactive bool) {
 	first := calendarFirstYear(date.Year())
 	drawCalendarPeriods(grid, 5, calendarYearsPerPage/5, func(i int, cell imguiBoardRect) {
 		year := first + i
 		selected := year == date.Year()
-		if calendarPeriodHit(cell, "calendar-year/"+strconv.Itoa(year), selected) {
+		if calendarPeriodHit(cell, "calendar-year/"+strconv.Itoa(year), selected, interactive) {
 			v.chooseCalendarYear(year)
 		}
 		ink := ui.Ink
@@ -618,11 +776,11 @@ func (v *imguiView) drawCalendarYears(grid imguiBoardRect, date time.Time) {
 	})
 }
 
-func (v *imguiView) drawCalendarMonths(grid imguiBoardRect, date time.Time) {
+func (v *imguiView) drawCalendarMonths(grid imguiBoardRect, date time.Time, interactive bool) {
 	counts := v.yearMonthCounts(date.Year())
 	drawCalendarPeriods(grid, 4, 3, func(i int, cell imguiBoardRect) {
 		month := time.Date(date.Year(), time.Month(i+1), 1, 0, 0, 0, 0, time.UTC)
-		if calendarPeriodHit(cell, "calendar-month/"+month.Format("2006-01"), month.Month() == date.Month()) {
+		if calendarPeriodHit(cell, "calendar-month/"+month.Format("2006-01"), month.Month() == date.Month(), interactive) {
 			v.chooseCalendarMonth(month.Month())
 		}
 		imguiBoardRect{cell.x + 8, cell.y + 6, cell.w - 16, 20}.text(tr("month."+strconv.Itoa(i+1)), ui.Ink, epFontSize, 0)
@@ -638,7 +796,13 @@ func (v *imguiView) drawCalendarMonths(grid imguiBoardRect, date time.Time) {
 	})
 }
 
-func calendarPeriodHit(cell imguiBoardRect, id string, selected bool) bool {
+func calendarPeriodHit(cell imguiBoardRect, id string, selected bool, interactive bool) bool {
+	if !interactive {
+		if cell.contains(ui.MousePos()) {
+			cell.box(ui.AccentSoft, ui.NoColor, epRadius)
+		}
+		return false
+	}
 	ui.Place(cell.start())
 	hit := ui.Hit(id, cell.size())
 	if selected || hit.Hovered {
@@ -677,25 +841,29 @@ func (v *imguiView) yearMonthCounts(year int) [12]int {
 	if y := v.board.year; y != nil && y.key == key {
 		return y.counts
 	}
+	if y := v.board.previousYear; y != nil && y.key == key {
+		v.board.previousYear, v.board.year = v.board.year, y
+		return y.counts
+	}
 	y := &imguiBoardYear{key: key}
 	from := key.date
 	to := tasks.DayOf(time.Date(year, time.December, 31, 0, 0, 0, 0, time.Local))
 	for day, n := range v.a.state.DayCounts(from, to, v.filter, time.Now()) {
 		y.counts[day.CalendarTime().Month()-1] += n
 	}
-	v.board.year = y
+	v.board.previousYear, v.board.year = v.board.year, y
 	return y.counts
 }
 
 // calendarMarkHeight is the lunar/festival line height under the day number.
 const calendarMarkHeight = 15
 
-func (v *imguiView) drawBoardCell(r imguiBoardRect, cell calendarDay, month time.Month, hit ui.HitState) {
+func (v *imguiView) drawBoardCell(r imguiBoardRect, cell calendarDay, month time.Month, selected tasks.Day, hit ui.HitState) {
 	if cell.date == "" {
 		return
 	}
 	switch {
-	case cell.date == v.a.day:
+	case cell.date == selected:
 		r.box(ui.AccentSoft, ui.NoColor, 0)
 	case hit.Hovered:
 		r.box(ui.HoverFill, ui.NoColor, 0)
@@ -741,7 +909,7 @@ func (v *imguiView) drawBoardCell(r imguiBoardRect, cell calendarDay, month time
 		rgb := v.a.state.Color(row.Task.ColorID).RGB
 		barInk, _ := calendarBarColors(rgb)
 		surface := ui.Panel
-		if cell.date == v.a.day {
+		if cell.date == selected {
 			surface = ui.AccentSoft
 		} else if hit.Hovered {
 			surface = ui.HoverFill

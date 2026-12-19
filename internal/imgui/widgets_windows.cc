@@ -145,6 +145,10 @@ int tc_child(const char* id, tc_vec size, int flags) {
 }
 void tc_end_child() { ImGui::EndChild(); }
 void tc_set_scroll_x(float offset) { ImGui::SetScrollX(offset * scale()); }
+// Clips subsequent widgets and drawing to a logical rectangle. Used while a
+// calendar page slides in and out of the card.
+void tc_push_clip_rect(tc_vec min, tc_vec max) { ImGui::PushClipRect(vec(min), vec(max), true); }
+void tc_pop_clip_rect(void) { ImGui::PopClipRect(); }
 tc_vec tc_available() { return logical(ImGui::GetContentRegionAvail()); }
 tc_vec tc_cursor() { return logical(ImGui::GetCursorScreenPos()); }
 void tc_place(tc_vec pos) { ImGui::SetCursorScreenPos(vec(pos)); }
