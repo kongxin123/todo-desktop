@@ -1360,6 +1360,15 @@ func (v *imguiView) handleBoardRow(row tasks.Occurrence, hit ui.HitState) {
 		} else {
 			v.queueClick(ref)
 		}
+	case hit.Middle:
+		// The wheel button acts on press: a double-click cancels the pending
+		// single-click timer and runs only the double-click action.
+		selectRow()
+		if hit.MiddleDouble {
+			v.perform(ref, settings.WheelDoubleClick)
+		} else {
+			v.queueMiddleClick(ref)
+		}
 	case hit.Focused && !hit.Active && !ui.InputActive():
 		switch {
 		case ui.KeyPressed(ui.Enter):
@@ -1592,7 +1601,7 @@ func (v *imguiView) drawBoardHelp(r imguiBoardRect, count int) {
 			return actionText(action)
 		}
 		s := v.a.state.Settings
-		help = tr("board.help.shortcuts", name(s.SingleClick), name(s.RightClick), name(s.DoubleClick))
+		help = tr("board.help.shortcuts", name(s.SingleClick), name(s.RightClick), name(s.DoubleClick), name(s.WheelClick), name(s.WheelDoubleClick))
 	}
 	r.text(help, ui.MutedInk, epSmallFontSize, 0)
 }

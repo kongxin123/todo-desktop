@@ -433,8 +433,11 @@ func (v *imguiView) drawTaskSettings(next *tasks.Settings, cleanup *cleanupDraft
 		{"settings.gestures.left_click", &next.SingleClick},
 		{"settings.gestures.right_click", &next.RightClick},
 		{"settings.gestures.double_click", &next.DoubleClick},
+		{"settings.gestures.wheel_click", &next.WheelClick},
+		{"settings.gestures.wheel_double_click", &next.WheelDoubleClick},
 	}, tasks.Actions[:], actionText)
 	ui.Wrap(tr("settings.gestures.task_hint"), ui.TextSmall)
+	ui.Wrap(tr("settings.gestures.wheel_hint"), ui.TextSmall)
 	ui.Wrap(tr("settings.gestures.finish_hint"), ui.TextSmall)
 	drawSettingsActions("blank/", []settingsActionField{
 		{"settings.gestures.blank_click", &next.BlankClick},

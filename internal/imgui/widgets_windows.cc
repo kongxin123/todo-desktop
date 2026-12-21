@@ -646,7 +646,9 @@ unsigned tc_hit(const char* id, tc_vec size) {
         (hover && ImGui::IsMouseDoubleClicked(ImGuiMouseButton_Left) ? 32 : 0) |
         (ImGui::IsItemFocused() ? 64 : 0) |
         (pressed && ImGui::IsMouseReleased(ImGuiMouseButton_Left) && !ImGui::GetIO().AppFocusLost ? 128 : 0) |
-        (ImGui::GetIO().NavVisible ? 256 : 0);
+        (ImGui::GetIO().NavVisible ? 256 : 0) |
+        (hover && ImGui::IsMouseClicked(ImGuiMouseButton_Middle) ? 512 : 0) |
+        (hover && ImGui::IsMouseDoubleClicked(ImGuiMouseButton_Middle) ? 1024 : 0);
 }
 
 int tc_left_press_count() { return ImGui::GetMouseClickedCount(ImGuiMouseButton_Left); }

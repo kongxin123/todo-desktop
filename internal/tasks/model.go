@@ -284,6 +284,8 @@ type Settings struct {
 	SingleClick          Action          `json:"singleClick"`
 	RightClick           Action          `json:"rightClick"`
 	DoubleClick          Action          `json:"doubleClick"`
+	WheelClick           Action          `json:"wheelClick"`
+	WheelDoubleClick     Action          `json:"wheelDoubleClick"`
 	BlankClick           Action          `json:"blankClick"`
 	BlankDoubleClick     Action          `json:"blankDoubleClick"`
 	Robot                dingtalk.Config `json:"dingtalk"`
@@ -387,6 +389,14 @@ func (s *Settings) UnmarshalJSON(data []byte) error {
 	if s.BlankDoubleClick == "" {
 		s.BlankDoubleClick = BlankNewTask
 	}
+	// Middle-button (wheel) gestures had no action before; old data keeps
+	// them disabled until the user chooses an action.
+	if s.WheelClick == "" {
+		s.WheelClick = NoAction
+	}
+	if s.WheelDoubleClick == "" {
+		s.WheelDoubleClick = NoAction
+	}
 	// Old JSON has no calendar switches; keep the same defaults as the
 	// database migration: lunar dates and work/rest marks on, festivals off,
 	// and the wheel enabled.
@@ -425,6 +435,7 @@ type State struct {
 func DefaultState() State {
 	return State{Version: 1, Settings: Settings{
 		SingleClick: ViewTask, RightClick: EditTask, DoubleClick: FinishTask,
+		WheelClick: NoAction, WheelDoubleClick: NoAction,
 		BlankClick: BlankNewTask, BlankDoubleClick: BlankNewTask, ScheduleDays: DefaultScheduleDays,
 		CalendarLunar: true, CalendarWorkday: true, CalendarWheel: true,
 	}}
@@ -1203,7 +1214,7 @@ func (s State) validate() error {
 	if s.Version != 1 {
 		return i18n.Error("validation.version")
 	}
-	for _, action := range [...]Action{s.Settings.SingleClick, s.Settings.RightClick, s.Settings.DoubleClick} {
+	for _, action := range [...]Action{s.Settings.SingleClick, s.Settings.RightClick, s.Settings.DoubleClick, s.Settings.WheelClick, s.Settings.WheelDoubleClick} {
 		if !slices.Contains(Actions[:], action) {
 			return i18n.Error("validation.settings.mouseAction")
 		}

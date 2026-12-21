@@ -13,6 +13,9 @@ import (
 //go:embed schema_previous_status.sql
 var sqliteV26Migration string
 
+//go:embed schema_cleanup.sql
+var sqliteV27Migration string
+
 func TestCompletedCleanupNeverDeletesByDefault(t *testing.T) {
 	s := tasks.DefaultState()
 	if err := s.PutTaskAt(tasks.Task{Title: "已完成", Start: "2026-12-10", ColorID: tasks.DefaultColorID}, time.Now()); err != nil {
@@ -361,5 +364,63 @@ func TestCleanCompletedDropsReceiptsAndSubtaskProgressOfCleanedOccurrence(t *tes
 	// The next pending date of the series still appears.
 	if rows := s.OnDate("2026-12-02", tasks.Filter{}, doneAt); len(rows) != 1 || rows[0].Status != tasks.Pending {
 		t.Fatalf("next date = %+v, want pending", rows)
+	}
+}
+
+//go:embed schema_wheel_actions.sql
+var sqliteV28Migration string
+
+func TestSQLiteUpgradesV27WithWheelActionsDisabled(t *testing.T) {
+	path := filepath.Join(t.TempDir(), tasks.DatabaseName)
+	want := seedSQLiteV1(t, path)
+	execSQL(t, path, sqliteV2Migration+sqliteV3Migration+sqliteV4Migration+sqliteV5Migration+
+		sqliteV6Migration+sqliteV7Migration+sqliteV8Migration+sqliteV9Migration+sqliteV10Migration+
+		sqliteV11Migration+sqliteV12Migration+sqliteV13Migration+sqliteV14Migration+sqliteV15Migration+
+		sqliteV16Migration+sqliteV17Migration+sqliteV18Migration+sqliteV19Migration+sqliteV20Migration+
+		sqliteV21Migration+sqliteV22Migration+sqliteV23Migration+sqliteV24Migration+sqliteV25Migration+sqliteV26Migration+
+		sqliteV27Migration)
+	store := openDB(t, path, "")
+	got := store.Snapshot()
+	if !reflect.DeepEqual(got, want) {
+		t.Fatal("v28 upgrade changed existing tasks, history or settings")
+	}
+	if got.Settings.WheelClick != tasks.NoAction || got.Settings.WheelDoubleClick != tasks.NoAction {
+		t.Fatalf("existing databases should keep wheel actions disabled, got %q/%q",
+			got.Settings.WheelClick, got.Settings.WheelDoubleClick)
+	}
+	want.Settings.WheelClick, want.Settings.WheelDoubleClick = tasks.ViewTask, tasks.ToggleDone
+	if err := store.Update(func(s *tasks.State) error {
+		s.Settings.WheelClick, s.Settings.WheelDoubleClick = want.Settings.WheelClick, want.Settings.WheelDoubleClick
+		return nil
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if err := store.Close(); err != nil {
+		t.Fatal(err)
+	}
+	if got := openDB(t, path, "").Snapshot(); !reflect.DeepEqual(got, want) {
+		t.Fatal("reopening did not retain wheel actions with existing data")
+	}
+}
+
+func TestWheelActionsAreValidated(t *testing.T) {
+	path := filepath.Join(t.TempDir(), tasks.DatabaseName)
+	store := openDB(t, path, "")
+	defer store.Close()
+	for _, action := range []tasks.Action{tasks.ViewTask, tasks.EditTask, tasks.FinishTask, tasks.ToggleDone, tasks.StartTask, tasks.NoAction} {
+		if err := store.Update(func(s *tasks.State) error {
+			s.Settings.WheelClick, s.Settings.WheelDoubleClick = action, tasks.NoAction
+			return nil
+		}); err != nil {
+			t.Fatalf("valid wheel action %q was rejected: %v", action, err)
+		}
+	}
+	for _, action := range []tasks.Action{tasks.BlankNewTask, tasks.ClearSelection, ""} {
+		if err := store.Update(func(s *tasks.State) error {
+			s.Settings.WheelDoubleClick = action
+			return nil
+		}); err == nil {
+			t.Fatalf("invalid wheel action %q was accepted", action)
+		}
 	}
 }

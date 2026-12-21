@@ -19,11 +19,14 @@ const (
 	DatabaseName  = "tasks.sqlite3"
 	LegacyName    = "data.json"
 	applicationID = 0x54434c44
-	schemaVersion = 27
+	schemaVersion = 28
 )
 
 //go:embed schema_cleanup.sql
 var schemaCleanup string
+
+//go:embed schema_wheel_actions.sql
+var schemaWheelActions string
 
 //go:embed schema_previous_status.sql
 var schemaPreviousStatus string
@@ -312,6 +315,11 @@ func openSnapshot(db *sql.DB, seed *State, initial func() (State, error)) (*Stor
 				return nil, i18n.Wrap("storage.migrate.cleanup", err)
 			}
 		}
+		if version < 28 {
+			if _, err = tx.Exec(schemaWheelActions); err != nil {
+				return nil, i18n.Wrap("storage.migrate.wheelMouse", err)
+			}
+		}
 		s.state, s.revision, err = readSnapshot(tx)
 		if err != nil {
 			return nil, err
@@ -340,7 +348,7 @@ func openSnapshot(db *sql.DB, seed *State, initial func() (State, error)) (*Stor
 			schemaBlankActions, schemaCalendarMarks, schemaColumnWidths, schemaCalendarHolidaySync, schemaCalendarHolidayYears,
 			schemaChecklistMinColumns, schemaLanguage, schemaAutoCheckUpdates, schemaAccent, schemaCalendarWheel,
 			schemaCustomThemes, schemaLunarDates, schemaThemeColors, schemaThemePresets, schemaThemeMode,
-			schemaReminderRepeats, schemaPreviousStatus, schemaCleanup}, "\n")
+			schemaReminderRepeats, schemaPreviousStatus, schemaCleanup, schemaWheelActions}, "\n")
 		if _, err = tx.Exec(schema); err != nil {
 			return nil, err
 		}
@@ -370,7 +378,8 @@ func importJSON(paths ...string) (State, error) {
 		}
 		// Older JSON may not include the right-click or schedule display settings.
 		state := State{Settings: Settings{RightClick: EditTask, BlankClick: BlankNewTask,
-			BlankDoubleClick: BlankNewTask, ScheduleDays: DefaultScheduleDays,
+			BlankDoubleClick: BlankNewTask, WheelClick: NoAction, WheelDoubleClick: NoAction,
+			ScheduleDays: DefaultScheduleDays,
 			CalendarLunar: true, CalendarWorkday: true, CalendarWheel: true}}
 		// The same defaults apply when the JSON has no settings object at all,
 		// which skips Settings.UnmarshalJSON.

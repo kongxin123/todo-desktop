@@ -461,12 +461,14 @@ func ResolvePaint(paint uint32) uint32 {
 }
 
 // Left and Double describe presses; Click is a completed left mouse click.
-// Pressed also includes keyboard activation. Focused means the item holds
-// keyboard focus, which survives mouse clicks; NavVisible says whether the
-// keyboard/gamepad cursor is currently drawn. Draw focus rings only when both
-// are true, so a clicked row does not keep a stray outline.
+// Middle and MiddleDouble describe the wheel button (middle button) on the
+// same item. Pressed also includes keyboard activation. Focused means the item
+// holds keyboard focus, which survives mouse clicks; NavVisible says whether
+// the keyboard/gamepad cursor is currently drawn. Draw focus rings only when
+// both are true, so a clicked row does not keep a stray outline.
 type HitState struct {
 	Pressed, Left, Hovered, Active, Right, Double, Focused, Click, NavVisible bool
+	Middle, MiddleDouble                                                       bool
 }
 
 func Hit(id string, size Vec) HitState {
@@ -476,7 +478,9 @@ func Hit(id string, size Vec) HitState {
 	return HitState{
 		Pressed: hit&1 != 0, Left: hit&2 != 0, Hovered: hit&4 != 0, Active: hit&8 != 0,
 		Right: hit&16 != 0, Double: hit&32 != 0, Focused: hit&64 != 0, Click: hit&128 != 0,
-		NavVisible: hit&256 != 0,
+		NavVisible:   hit&256 != 0,
+		Middle:       hit&512 != 0,
+		MiddleDouble: hit&1024 != 0,
 	}
 }
 

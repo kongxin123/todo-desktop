@@ -53,7 +53,7 @@
     "board.help.emptySchedule": "当前日期范围内没有符合筛选条件的周期任务（需有任务时间或固定提醒时间）。可翻页、调整筛选，或新建周期任务。",
     "board.help.emptySeries": "没有符合筛选条件的重复任务。可在任务编辑器中设置重复规则，或更改分类、状态筛选。",
     "board.help.selectOnly": "仅选择",
-    "board.help.shortcuts": "左键：{1}    右键：{2}    双击：{3}    Enter：编辑    Delete：删除",
+    "board.help.shortcuts": "左键：{1}    右键：{2}    双击：{3}    滚轮单击：{4}    滚轮双击：{5}    Enter：编辑    Delete：删除",
     "board.newInList": "在「{1}」新建任务",
     "board.reminderClockSuffix": "{1}（提醒时间）",
     "board.savedOrder": "分类顺序已保存",
@@ -873,6 +873,10 @@
     "settings.tasks.cleanup.lead": "在任务完成",
     "settings.tasks.cleanup.mode": "清理方式",
     "settings.tasks.cleanup.afterMode": "指定时间后删除",
-    "settings.tasks.cleanup.trail": "后删除"
+    "settings.tasks.cleanup.trail": "后删除",
+    "settings.gestures.wheel_click": "滚轮单击",
+    "settings.gestures.wheel_double_click": "滚轮双击",
+    "settings.gestures.wheel_hint": "滚轮单击指按下鼠标滚轮（中键）。适用于任务清单、日历、周期日程和重复任务中的任务；单击会等待系统双击间隔，检测到双击时只执行双击动作。滚轮上下滚动翻页不受影响。",
+    "storage.migrate.wheelMouse": "无法升级滚轮鼠标动作设置：{1}"
   }
 }

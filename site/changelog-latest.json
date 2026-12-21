@@ -1,6 +1,33 @@
 {
-  "version": "v0.15.14",
+  "version": "v0.15.15",
   "entries": [
+    {
+      "version": "v0.15.15",
+      "date": "2026-12-21",
+      "sections": [
+        {
+          "kind": "added",
+          "title": "新增",
+          "items": [
+            "「设置 → 任务 → 列表鼠标动作」新增「滚轮单击」和「滚轮双击」两个动作选项，分别设置按下鼠标滚轮（中键）单击和双击时要执行的动作，可选「仅选择（不执行动作）」「查看任务」「编辑任务」「标记完成」「切换待办 / 完成」或「标记进行中」。适用于任务清单、任务日历右侧当天列表、周期日程和重复任务中的任务；滚轮上下滚动翻页不受影响。滚轮单击会等待系统双击间隔，检测到双击时只执行双击动作；默认两项均为不执行动作，已有数据升级后保持这一默认。"
+          ]
+        },
+        {
+          "kind": "improved",
+          "title": "改进",
+          "items": [
+            "任务视图底部提示补充显示「滚轮单击」和「滚轮双击」当前对应的动作，设置页新增滚轮中键的操作说明；简体中文、繁體中文和英文语言包同步更新。",
+            "数据库升级到 v28，新增滚轮单击和滚轮双击动作字段，升级保留已有任务、状态历史和鼠标动作设置。"
+          ]
+        },
+        {
+          "kind": "fixed",
+          "title": "修复",
+          "items": []
+        }
+      ],
+      "download": "https://github.com/kongxin123/todo-desktop/releases/download/v0.15.15/TaskCalendar-ImGui-v0.15.15-windows-x64.zip"
+    },
     {
       "version": "v0.15.14",
       "date": "2026-12-19",
@@ -52,31 +79,6 @@
         }
       ],
       "download": "https://github.com/kongxin123/todo-desktop/releases/download/v0.15.13/TaskCalendar-ImGui-v0.15.13-windows-x64.zip"
-    },
-    {
-      "version": "v0.15.12",
-      "date": "2026-12-18",
-      "sections": [
-        {
-          "kind": "added",
-          "title": "新增",
-          "items": []
-        },
-        {
-          "kind": "improved",
-          "title": "改进",
-          "items": [
-            "钉钉推送设置页的 Webhook 和加签密钥改为密码输入框：默认以掩码显示，每个输入框右侧内置眼睛按钮，点击即可单独查看该字段的明文，再次点击恢复掩码；明文时眼睛为睁开样式，掩码时为带斜线样式，悬停提示随状态显示「显示明文 / 隐藏明文」，并支持键盘焦点。",
-            "移除「显示 Webhook 和加签密钥明文」复选框；明文查看状态仅在当前设置页有效、不会保存，切换标签页或重新打开设置后恢复掩码；点击眼睛不会打断正在编辑的输入框光标位置，关键词仍为普通文本框。简体中文、繁體中文、英文语言包与 README 说明同步更新。"
-          ]
-        },
-        {
-          "kind": "fixed",
-          "title": "修复",
-          "items": []
-        }
-      ],
-      "download": "https://github.com/kongxin123/todo-desktop/releases/download/v0.15.12/TaskCalendar-ImGui-v0.15.12-windows-x64.zip"
     }
   ]
 }

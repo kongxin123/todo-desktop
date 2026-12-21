@@ -53,7 +53,7 @@
     "board.help.emptySchedule": "當前日期範圍內沒有符合篩選條件的週期任務（需有任務時間或固定提醒時間）。可翻頁、調整篩選，或新建週期任務。",
     "board.help.emptySeries": "沒有符合篩選條件的重複任務。可在任務編輯器中設定重複規則，或更改分類、狀態篩選。",
     "board.help.selectOnly": "僅選擇",
-    "board.help.shortcuts": "左鍵：{1}    右鍵：{2}    雙擊：{3}    Enter：編輯    Delete：刪除",
+    "board.help.shortcuts": "左鍵：{1}    右鍵：{2}    雙擊：{3}    滾輪單擊：{4}    滾輪雙擊：{5}    Enter：編輯    Delete：刪除",
     "board.newInList": "在「{1}」新建任務",
     "board.reminderClockSuffix": "{1}（提醒時間）",
     "board.savedOrder": "分類順序已儲存",
@@ -873,6 +873,10 @@
     "settings.tasks.cleanup.lead": "在任務完成",
     "settings.tasks.cleanup.mode": "清理方式",
     "settings.tasks.cleanup.afterMode": "指定時間後刪除",
-    "settings.tasks.cleanup.trail": "後刪除"
+    "settings.tasks.cleanup.trail": "後刪除",
+    "settings.gestures.wheel_click": "滾輪單擊",
+    "settings.gestures.wheel_double_click": "滾輪雙擊",
+    "settings.gestures.wheel_hint": "滾輪單擊指按下滑鼠滾輪（中鍵）。適用於任務清單、日曆、週期日程和重複任務中的任務；單擊會等待系統雙擊間隔，檢測到雙擊時只執行雙擊動作。滾輪上下滾動翻頁不受影響。",
+    "storage.migrate.wheelMouse": "無法升級滾輪滑鼠動作設定：{1}"
   }
 }

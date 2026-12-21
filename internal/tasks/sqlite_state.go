@@ -97,13 +97,15 @@ func readSnapshot(tx *sql.Tx) (State, int64, error) {
 	s := DefaultState()
 	var revision int64
 	cfg := &s.Settings
-	err := tx.QueryRow(`SELECT revision, single_click, right_click, double_click, blank_click, blank_double_click,
+	err := tx.QueryRow(`SELECT revision, single_click, right_click, double_click, wheel_click, wheel_double_click,
+		blank_click, blank_double_click,
 		robot_enabled, webhook, secret, keyword, schedule_days, dark_mode, font_size, font_style,
 		calendar_lunar, calendar_festival, calendar_workday, calendar_holiday_sync, calendar_holiday_from, calendar_holiday_to,
 		checklist_min_columns, language, auto_check_updates, calendar_wheel, COALESCE(theme_id, ''), theme_preset,
 		theme_mode, system_light, system_dark, overdue_reminder, advance_reminder, completed_cleanup_minutes
 		FROM settings WHERE id = 1`).Scan(
-		&revision, &cfg.SingleClick, &cfg.RightClick, &cfg.DoubleClick, &cfg.BlankClick, &cfg.BlankDoubleClick,
+		&revision, &cfg.SingleClick, &cfg.RightClick, &cfg.DoubleClick, &cfg.WheelClick, &cfg.WheelDoubleClick,
+		&cfg.BlankClick, &cfg.BlankDoubleClick,
 		&cfg.Robot.Enabled, &cfg.Robot.Webhook, &cfg.Robot.Secret, &cfg.Robot.Keyword, &cfg.ScheduleDays, &cfg.DarkMode,
 		&cfg.FontSize, &cfg.FontStyle, &cfg.CalendarLunar, &cfg.CalendarFestival, &cfg.CalendarWorkday, &cfg.CalendarHolidaySync,
 		&cfg.CalendarHolidayYears.From, &cfg.CalendarHolidayYears.To, &cfg.ChecklistMinColumns, &cfg.Language,
@@ -490,14 +492,17 @@ func writeSnapshot(tx *sql.Tx, before, after State, revision int64) error {
 		return err
 	}
 	cfg := after.Settings
-	return exec(`INSERT INTO settings (id, revision, single_click, right_click, double_click, blank_click, blank_double_click,
+	return exec(`INSERT INTO settings (id, revision, single_click, right_click, double_click, wheel_click, wheel_double_click,
+		blank_click, blank_double_click,
 		robot_enabled, webhook, secret, keyword, schedule_days, dark_mode, font_size, font_style,
 		calendar_lunar, calendar_festival, calendar_workday, calendar_holiday_sync, calendar_holiday_from, calendar_holiday_to,
 		checklist_min_columns, language, auto_check_updates, calendar_wheel, theme_id, theme_preset,
 		theme_mode, system_light, system_dark, overdue_reminder, advance_reminder, completed_cleanup_minutes)
-		VALUES (1, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, NULLIF(?, ''), ?, ?, ?, ?, ?, ?, ?)
+		VALUES (1, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, NULLIF(?, ''), ?, ?, ?, ?, ?, ?, ?)
 		ON CONFLICT(id) DO UPDATE SET revision = excluded.revision, single_click = excluded.single_click,
-		right_click = excluded.right_click, double_click = excluded.double_click, blank_click = excluded.blank_click,
+		right_click = excluded.right_click, double_click = excluded.double_click,
+		wheel_click = excluded.wheel_click, wheel_double_click = excluded.wheel_double_click,
+		blank_click = excluded.blank_click,
 		blank_double_click = excluded.blank_double_click, robot_enabled = excluded.robot_enabled,
 		webhook = excluded.webhook, secret = excluded.secret, keyword = excluded.keyword, schedule_days = excluded.schedule_days,
 		dark_mode = excluded.dark_mode, font_size = excluded.font_size, font_style = excluded.font_style,
@@ -510,7 +515,8 @@ func writeSnapshot(tx *sql.Tx, before, after State, revision int64) error {
 		theme_mode = excluded.theme_mode, system_light = excluded.system_light, system_dark = excluded.system_dark,
 		overdue_reminder = excluded.overdue_reminder, advance_reminder = excluded.advance_reminder,
 		completed_cleanup_minutes = excluded.completed_cleanup_minutes`,
-		revision, cfg.SingleClick, cfg.RightClick, cfg.DoubleClick, cfg.BlankClick, cfg.BlankDoubleClick, cfg.Robot.Enabled,
+		revision, cfg.SingleClick, cfg.RightClick, cfg.DoubleClick, cfg.WheelClick, cfg.WheelDoubleClick,
+		cfg.BlankClick, cfg.BlankDoubleClick, cfg.Robot.Enabled,
 		cfg.Robot.Webhook, cfg.Robot.Secret, cfg.Robot.Keyword, cfg.ScheduleDays, cfg.DarkMode, cfg.FontSize, cfg.FontStyle,
 		cfg.CalendarLunar, cfg.CalendarFestival, cfg.CalendarWorkday, cfg.CalendarHolidaySync,
 		cfg.CalendarHolidayYears.From, cfg.CalendarHolidayYears.To, cfg.ChecklistMinColumns, cfg.Language,

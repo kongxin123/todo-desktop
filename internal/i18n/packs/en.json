@@ -53,7 +53,7 @@
     "board.help.emptySchedule": "No matching recurring tasks with a task or fixed reminder time. Try another date range or filter, or create a recurring task.",
     "board.help.emptySeries": "No matching recurring tasks. Set a repeat rule in the task editor or change the filters.",
     "board.help.selectOnly": "Select only",
-    "board.help.shortcuts": "Left click: {1}    Right click: {2}    Double-click: {3}    Enter: Edit    Delete: Delete",
+    "board.help.shortcuts": "Left click: {1}    Right click: {2}    Double-click: {3}    Middle click: {4}    Middle double-click: {5}    Enter: Edit    Delete: Delete",
     "board.newInList": "New task in “{1}”",
     "board.reminderClockSuffix": "{1} (reminder time)",
     "board.savedOrder": "Category order saved",
@@ -873,6 +873,10 @@
     "settings.tasks.cleanup.lead": "Delete completed tasks",
     "settings.tasks.cleanup.mode": "Cleanup rule",
     "settings.tasks.cleanup.afterMode": "Delete after a delay",
-    "settings.tasks.cleanup.trail": "after completion"
+    "settings.tasks.cleanup.trail": "after completion",
+    "settings.gestures.wheel_click": "Middle-click (wheel button)",
+    "settings.gestures.wheel_double_click": "Middle double-click",
+    "settings.gestures.wheel_hint": "The wheel button (middle button) works on tasks in the task list, calendar, schedule, and repeating series. Single-click waits for the system double-click interval; double-click runs only the double-click action.",
+    "storage.migrate.wheelMouse": "Could not upgrade wheel mouse action settings: {1}"
   }
 }

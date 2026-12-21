@@ -50,7 +50,14 @@ type imguiView struct {
 	clickRef     tasks.Ref
 	clickAt      ui.Vec    // cursor position of the pending click's release
 	doubleRef    tasks.Ref // second press of a double-click, not yet released
-	blankClick   string    // column with a pending blank-area single click
+	// Middle-button (wheel button) gestures use their own pending timer so
+	// they never cancel a pending left click and vice versa.
+	middleClickID     uintptr
+	middleClickSeq    uintptr
+	middleClickAction func()
+	middleClickRef    tasks.Ref
+	middleClickAt     ui.Vec
+	blankClick        string // column with a pending blank-area single click
 	blankDouble  string    // same column required on the second release
 	dragTask     tasks.Ref
 	dragCategory string
@@ -100,6 +107,7 @@ type imguiWindow struct {
 
 func (v *imguiView) setup() error {
 	v.clickSeq = firstClickTimerID
+	v.middleClickSeq = firstClickTimerID + 0x100000
 	return v.main.init(v, v.a.h, true, v.drawDesktop)
 }
 
@@ -301,6 +309,15 @@ func (v *imguiView) message(m uint32, w, l uintptr) (uintptr, bool) {
 				}
 				return 0, true
 			}
+		case v.middleClickID:
+			if w != 0 {
+				action := v.middleClickAction
+				v.cancelMiddleClick()
+				if a.canClose() && visible(a.h) && !minimized(a.h) {
+					action()
+				}
+				return 0, true
+			}
 		}
 	case wmKillFocus:
 		if v.blankClick != "" {
@@ -339,6 +356,7 @@ func (v *imguiView) onFrame(action func()) { v.after = append(v.after, action) }
 func (v *imguiView) drawDesktop() {
 	v.dividers = v.dividers[:0] // Only the checklist drawn this frame can offer resizing.
 	v.clickMovedPastSlop()
+	v.middleClickMovedPastSlop()
 	if count := ui.LeftPressCount(); count != 0 {
 		v.blankDouble = ""
 		if column := v.blankClick; column != "" {
@@ -703,7 +721,43 @@ func (v *imguiView) cancelClick() {
 	}
 	v.clickAction = nil
 	v.clickRef, v.doubleRef = tasks.Ref{}, tasks.Ref{}
+	v.cancelMiddleClick()
 	v.blankClick, v.blankDouble = "", ""
+}
+
+func (v *imguiView) queueMiddleClick(ref tasks.Ref) {
+	v.cancelMiddleClick()
+	v.middleClickSeq++
+	v.middleClickID, _, _ = pSetTimer.Call(uintptr(v.a.h), v.middleClickSeq, singleClickDelay(), 0)
+	if v.middleClickID == 0 {
+		v.perform(ref, v.a.state.Settings.WheelClick)
+		return
+	}
+	v.middleClickAction = func() { v.perform(ref, v.a.state.Settings.WheelClick) }
+	v.middleClickRef, v.middleClickAt = ref, ui.MousePos()
+}
+
+func (v *imguiView) middleClickMovedPastSlop() {
+	if v.middleClickID == 0 || v.middleClickAction == nil {
+		return
+	}
+	pos, slop := ui.MousePos(), ui.MouseClickSlop()
+	dx, dy := pos.X-v.middleClickAt.X, pos.Y-v.middleClickAt.Y
+	if dx*dx+dy*dy <= slop*slop {
+		return
+	}
+	action := v.middleClickAction
+	v.cancelMiddleClick()
+	action()
+}
+
+func (v *imguiView) cancelMiddleClick() {
+	if v.middleClickID != 0 {
+		pKillTimer.Call(uintptr(v.a.h), v.middleClickID)
+		v.middleClickID = 0
+	}
+	v.middleClickAction = nil
+	v.middleClickRef = tasks.Ref{}
 }
 
 func (v *imguiView) perform(ref tasks.Ref, action tasks.Action) {
