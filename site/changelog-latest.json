@@ -1,6 +1,32 @@
 {
-  "version": "v0.15.16",
+  "version": "v0.15.17",
   "entries": [
+    {
+      "version": "v0.15.17",
+      "date": "2026-12-21",
+      "sections": [
+        {
+          "kind": "added",
+          "title": "新增",
+          "items": []
+        },
+        {
+          "kind": "improved",
+          "title": "改进",
+          "items": [
+            "优化新建和编辑任务弹窗中的子任务进度列表：每个子任务整行（勾选框和标题）都是可点击区域，点击标题也能切换完成状态，避免小复选框难以点中的问题；勾选状态仍随「保存」写入，周期任务只保存到当前这一次，新建任务按起始日期记录。"
+          ]
+        },
+        {
+          "kind": "fixed",
+          "title": "修复",
+          "items": [
+            "修复新建或编辑任务弹窗中点击子任务复选框无法切换勾选状态的问题；改用整行命中区域后，子任务进度可在保存任务前一并设置。"
+          ]
+        }
+      ],
+      "download": "https://github.com/kongxin123/todo-desktop/releases/download/v0.15.17/TaskCalendar-ImGui-v0.15.17-windows-x64.zip"
+    },
     {
       "version": "v0.15.16",
       "date": "2026-12-21",
@@ -56,30 +82,6 @@
         }
       ],
       "download": "https://github.com/kongxin123/todo-desktop/releases/download/v0.15.15/TaskCalendar-ImGui-v0.15.15-windows-x64.zip"
-    },
-    {
-      "version": "v0.15.14",
-      "date": "2026-12-19",
-      "sections": [
-        {
-          "kind": "added",
-          "title": "新增",
-          "items": []
-        },
-        {
-          "kind": "improved",
-          "title": "改进",
-          "items": [
-            "任务日历的翻页与视图切换加入横向滑动动画：点击左右箭头、使用滚轮翻页，或在年视图、月视图、日视图之间切换时，日历卡片内的旧页面向一侧滑出、新页面从另一侧滑入，约 0.2 秒缓动结束。前进（下个月、下一年、下一个十年）或进入下一级视图时新页面从右侧进入；后退（上个月、上一年、上一个十年）或返回上一级视图时方向相反。连续快速翻页时从当前最新页面继续滑动，不会先跳回旧页面；在同一月份内点选其他日期不触发滑动。动画期间只裁剪日历卡片内容区，卡片边框和顶部日期、翻页按钮保持固定，右侧当天任务列表随选中日期立即更新；旧页面仅用于绘制，不响应鼠标操作。"
-          ]
-        },
-        {
-          "kind": "fixed",
-          "title": "修复",
-          "items": []
-        }
-      ],
-      "download": "https://github.com/kongxin123/todo-desktop/releases/download/v0.15.14/TaskCalendar-ImGui-v0.15.14-windows-x64.zip"
     }
   ]
 }

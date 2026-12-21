@@ -78,6 +78,39 @@ func imguiTaskDialogCheck(id, label string, checked *bool, width float32) {
 	ui.TextAt(point(22, 0), point(width, 24), label, ink, epFontSize, 0)
 }
 
+// imguiTaskDialogSubtaskCheck draws an inline subtask checkbox row. The
+// checkbox and the title form one hit target, so clicking the title toggles
+// completion too. id must be stable across frames even when the subtask IDs
+// were just generated in the definitions dialog.
+func imguiTaskDialogSubtaskCheck(id, label string, checked *bool) bool {
+	pos := ui.Cursor()
+	width := max(1, ui.Available().X)
+	hit := ui.Hit(id, ui.Vec{X: width, Y: 24})
+	if hit.Pressed {
+		*checked = !*checked
+	}
+	point := func(x, y float32) ui.Vec { return ui.Vec{X: pos.X + x, Y: pos.Y + y} }
+	fill, edge := ui.Field, ui.Border
+	if hit.Hovered || *checked {
+		edge = ui.Accent
+	}
+	if *checked {
+		fill = ui.AccentFill
+	}
+	ui.Box(point(0, 5), point(14, 19), fill, edge, 2)
+	if *checked {
+		ui.Rule(point(3.5, 12), point(6, 15), ui.OnAccent)
+		ui.Rule(point(6, 15), point(10.5, 9), ui.OnAccent)
+	}
+	textInk := ui.TextColor
+	if *checked {
+		textInk = ui.MutedInk
+	}
+	ui.TextAt(point(22, 0), point(width, 24), label, textInk, epFontSize, 0)
+	ui.Space(24)
+	return hit.Pressed
+}
+
 func imguiTaskCategoryCombo(a *app, id *string, width float32) {
 	if ui.Combo("category", a.categoryText(*id), width) {
 		if imguiTaskDialogOption("uncategorized", a.categoryText(""), *id == "") {
@@ -602,23 +635,15 @@ func (v *imguiView) taskEditor(row tasks.Occurrence) {
 			if ui.Button(tr("subtask.editor.button")+"###edit-subtasks", 128, ui.Plain) {
 				v.editSubtaskDefinitions(&draft)
 			}
-			for _, item := range draft.Subtasks {
+			for i, item := range draft.Subtasks {
 				if strings.TrimSpace(item.Title) == "" || item.ID == "" {
 					continue
 				}
-				ui.PushID("subtask-check/" + imguiBoardIDs.Replace(item.ID))
 				checked := checks[item.ID]
-				if ui.Check("", &checked) {
+				if imguiTaskDialogSubtaskCheck("subtask-check/"+strconv.Itoa(i), item.Title, &checked) {
 					checks[item.ID] = checked
 					touched[item.ID] = true
 				}
-				ui.SameLine()
-				ink := ui.TextRegular
-				if checked {
-					ink = ui.TextMuted
-				}
-				ui.Wrap(item.Title, ink)
-				ui.PopID()
 			}
 			if len(draft.Subtasks) > 0 {
 				ui.Wrap(tr("task.editor.subtaskProgressHint"), ui.TextSmall)
