@@ -1,8 +1,37 @@
 {
   "page": 7,
-  "pages": 7,
-  "total": 35,
+  "pages": 8,
+  "total": 36,
   "entries": [
+    {
+      "version": "v0.10.3",
+      "date": "2026-12-11",
+      "sections": [
+        {
+          "kind": "added",
+          "title": "新增",
+          "items": [
+            "任务日历新增日视图，可在日、月、年三个视图之间直接切换。日视图显示当月日历；年视图每页列出十个年份，点年份即可查看该年的月份。"
+          ]
+        },
+        {
+          "kind": "improved",
+          "title": "改进",
+          "items": [
+            "月视图显示所选年份的 12 个月，保留每月任务数和农历预览。点月份打开当月日历，保留原来的日号，遇到短月时选中月末。",
+            "左右箭头和滚轮随当前视图按月、按年或按十年翻页。仍可在设置中关闭滚轮翻页，不影响按钮操作。"
+          ]
+        },
+        {
+          "kind": "fixed",
+          "title": "修复",
+          "items": [
+            "在任一视图点击「今天」，都会直接切回日视图、选中并高亮当天，右侧同步显示当天的任务。"
+          ]
+        }
+      ],
+      "download": "https://github.com/kongxin123/todo-desktop/releases/download/v0.10.3/TaskCalendar-ImGui-v0.10.3-windows-x64.zip"
+    },
     {
       "version": "v0.10.2",
       "date": "2026-12-11",
@@ -105,33 +134,6 @@
         }
       ],
       "download": "https://github.com/kongxin123/todo-desktop/releases/download/v0.9.1/TaskCalendar-ImGui-v0.9.1-windows-x64.zip"
-    },
-    {
-      "version": "v0.9.0",
-      "date": "2026-12-10",
-      "sections": [
-        {
-          "kind": "added",
-          "title": "新增",
-          "items": [
-            "「设置 → 软件更新」显示当前版本。点击「检查更新」可查看是否有新的 Windows x64 正式版；如有新版，可打开对应的 GitHub 发布页面查看说明并手动下载。",
-            "新增「自动检测更新」开关，默认关闭。勾选并保存后，程序在启动时和保持运行期间每 24 小时检查，发现新版时在设置齿轮上显示提示点。"
-          ]
-        },
-        {
-          "kind": "improved",
-          "title": "改进",
-          "items": [
-            "检查在后台进行，与任务管理互不阻塞。只读取公开发布信息，不上传本机版本号、任务或设置，也不会自动下载或安装更新。"
-          ]
-        },
-        {
-          "kind": "fixed",
-          "title": "修复",
-          "items": []
-        }
-      ],
-      "download": "https://github.com/kongxin123/todo-desktop/releases/download/v0.9.0/TaskCalendar-ImGui-v0.9.0-windows-x64.zip"
     }
   ]
 }

@@ -614,6 +614,15 @@ func (s *State) PutTaskAt(t Task, now time.Time) error {
 			return err
 		}
 		t.ID = id
+		// A new one-off task may be created directly in another status. The
+		// status was reset above, so apply the requested one only now that the
+		// task shape is known. Repeating tasks keep per-date history instead.
+		if !t.Repeats() && slices.Contains(Statuses[:], requestedStatus) {
+			t.Status = requestedStatus
+			if requestedStatus == Done {
+				t.CompletedAt = now.Unix()
+			}
+		}
 		s.Tasks = append(s.Tasks, t)
 		return nil
 	}

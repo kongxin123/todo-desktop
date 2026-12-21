@@ -84,6 +84,10 @@ func (v *imguiView) editSubtaskDefinitions(draft *tasks.Task) {
 		}
 		if v.taskDialogFooter(tr("common.cancel"), tr("common.confirm")) {
 			draft.Subtasks = savedSubtasks(rows)
+			if err := draft.EnsureSubtaskIDs(); err != nil {
+				v.warn(trError(err))
+				return
+			}
 			v.close()
 		}
 	})

@@ -135,6 +135,41 @@ func imguiTaskDialogTime(row tasks.Occurrence) string {
 	return string(row.Day)
 }
 
+// taskCommitDay returns the occurrence date that the editor should select and
+// show after saving next. It mirrors the original board-aware date choice so
+// subtask progress and a changed status are applied to the same occurrence.
+func (v *imguiView) taskCommitDay(next, original tasks.Task, keep tasks.Ref) tasks.Day {
+	day := next.Start
+	if !next.Repeats() {
+		return day
+	}
+	a := v.a
+	switch {
+	case v.mode == imguiSchedule:
+		day = a.day
+		if day == "" || next.NextDate(day) != day {
+			day = next.NextDate(v.scheduleStart)
+			if day == "" {
+				day = next.PrevDate(v.scheduleStart)
+			}
+		}
+	case v.mode == imguiCalendar:
+		day = a.day
+		if day == "" || next.NextDate(day) != day {
+			day = next.NextDate(next.Start)
+		}
+	case keep.TaskID == next.ID && keep.Day != "" && next.NextDate(keep.Day) == keep.Day &&
+		(original.History[keep.Day] != "" || (next.Repeat == original.Repeat && next.Start == original.Start)):
+		day = keep.Day
+	default:
+		day = next.NextDate(a.today)
+		if day == "" {
+			day = next.PrevDate(a.today)
+		}
+	}
+	return day
+}
+
 func (v *imguiView) taskEditor(row tasks.Occurrence) {
 	original := row.Task
 	titleKey := "task.editor.title.new"
@@ -189,6 +224,21 @@ func (v *imguiView) taskEditor(row tasks.Occurrence) {
 	status := originalStatus
 	changedStatus := func() bool { return status != originalStatus }
 
+	// Checkboxes in the editor mirror the subtask progress of the occurrence
+	// being edited. Only items the user toggles are written back after saving,
+	// so unchanged progress of other occurrences is never copied to a new date.
+	// Keys are subtask IDs; new subtasks get IDs when the definitions dialog
+	// is confirmed.
+	checks := make(map[string]bool, len(draft.Subtasks))
+	touched := make(map[string]bool, len(draft.Subtasks))
+	if original.ID != "" {
+		for _, item := range draft.Subtasks {
+			if item.ID != "" {
+				checks[item.ID] = row.SubtaskDone(item)
+			}
+		}
+	}
+
 	// The editor is a draft: every edit stays local until Save. Compare the
 	// current form with its opening values so closing with unsaved edits can
 	// ask before discarding them.
@@ -198,6 +248,8 @@ func (v *imguiView) taskEditor(row tasks.Occurrence) {
 			b.WriteString(item.ID)
 			b.WriteByte(':')
 			b.WriteString(item.Title)
+			b.WriteByte(':')
+			fmt.Fprintf(&b, "%t", checks[item.ID])
 			b.WriteByte('\n')
 		}
 		return b.String()
@@ -222,50 +274,67 @@ func (v *imguiView) taskEditor(row tasks.Occurrence) {
 		// PutTask validates dates, time and the schedule, and retains history on surviving dates.
 		// Pass the chosen status for this occurrence. For a one-off task the
 		// store keeps the restored previous status when the editor did not
-		// change it.
-		if original.ID != "" && !original.Repeats() && (changedStatus() || (status == originalStatus && originalStatus != tasks.Pending)) {
+		// change it; a new one-off task takes the chosen status directly.
+		if !next.Repeats() && (changedStatus() || original.ID == "" || (status == originalStatus && originalStatus != tasks.Pending)) {
 			next.Status = status
 		} else {
 			next.Status = ""
 		}
-		if err := v.update(func(s *tasks.State) error { return s.PutTask(next) }); err != nil {
+		var saved tasks.Task
+		if err := v.update(func(s *tasks.State) error {
+			if err := s.PutTask(next); err != nil {
+				return err
+			}
+			if next.ID == "" {
+				saved = s.Tasks[len(s.Tasks)-1]
+			} else {
+				for _, item := range s.Tasks {
+					if item.ID == next.ID {
+						saved = item
+						break
+					}
+				}
+			}
+			// A new task records progress on its start day. For an existing
+			// repeating task prefer the occurrence that was open, so checkbox
+			// edits never spill onto another date.
+			day := row.Day
+			if original.ID == "" {
+				day = saved.Start
+			} else if !saved.Repeats() {
+				day = saved.Start
+			} else if day == "" || saved.NextDate(day) != day {
+				day = v.taskCommitDay(saved, original, keep)
+			}
+			if saved.Repeats() && (day == "" || saved.NextDate(day) != day) {
+				return nil
+			}
+			ref := tasks.Ref{TaskID: saved.ID, Day: day}
+			for _, item := range saved.Subtasks {
+				if item.ID == "" || !touched[item.ID] {
+					continue
+				}
+				if err := s.SetSubtaskDone(ref, item.ID, checks[item.ID]); err != nil {
+					return err
+				}
+			}
+			return nil
+		}); err != nil {
 			v.warn(trError(err))
 			return
 		}
-		a := v.a
-		if next.ID == "" {
-			next = a.state.Tasks[len(a.state.Tasks)-1]
-		}
-		day := next.Start
-		if next.Repeats() {
-			switch {
-			case v.mode == imguiSchedule:
-				day = a.day
-				if day == "" || next.NextDate(day) != day {
-					day = next.NextDate(v.scheduleStart)
-					if day == "" {
-						day = next.PrevDate(v.scheduleStart)
-					}
-				}
-			case v.mode == imguiCalendar:
-				day = a.day
-				if day == "" || next.NextDate(day) != day {
-					day = next.NextDate(next.Start)
-				}
-			case keep.TaskID == next.ID && keep.Day != "" && next.NextDate(keep.Day) == keep.Day &&
-				(original.History[keep.Day] != "" || (next.Repeat == original.Repeat && next.Start == original.Start)):
-				day = keep.Day
-			default:
-				day = next.NextDate(a.today)
-				if day == "" {
-					day = next.PrevDate(a.today)
-				}
-			}
-		}
+		next = saved
+		day := v.taskCommitDay(next, original, keep)
 		if changedStatus() && (next.Repeats() || original.Repeats()) {
+			// Status changes are per occurrence. A new recurring task uses its
+			// first date; an existing one uses the occurrence that was open or
+			// the date now shown for the series.
 			statusDay := row.Day
+			if original.ID == "" {
+				statusDay = next.Start
+			}
 			ref := tasks.Ref{TaskID: next.ID, Day: statusDay}
-			valid := statusDay != "" && (!next.Repeats() && next.Start == statusDay || next.NextDate(statusDay) == statusDay)
+			valid := statusDay != "" && (!next.Repeats() && next.Start == statusDay || next.Repeats() && next.NextDate(statusDay) == statusDay)
 			if !valid && next.Repeats() {
 				statusDay = day
 				ref = tasks.Ref{TaskID: next.ID, Day: statusDay}
@@ -410,22 +479,20 @@ func (v *imguiView) taskEditor(row tasks.Occurrence) {
 			ui.Space(4)
 
 			width := ui.Available().X
-			if original.ID != "" {
-				ui.Text(tr("task.field.status"), ui.TextRegular)
-				ui.SameLine()
-				if ui.Combo("status", statusText(status), 136) {
-					for _, option := range tasks.Statuses {
-						if imguiTaskDialogOption(string(option), statusText(option), status == option) {
-							status = option
-						}
+			ui.Text(tr("task.field.status"), ui.TextRegular)
+			ui.SameLine()
+			if ui.Combo("status", statusText(status), 136) {
+				for _, option := range tasks.Statuses {
+					if imguiTaskDialogOption(string(option), statusText(option), status == option) {
+						status = option
 					}
-					ui.EndCombo()
 				}
-				if original.Repeats() {
-					ui.Wrap(tr("task.status.occurrenceScope"), ui.TextMuted)
-				}
-				ui.Space(4)
+				ui.EndCombo()
 			}
+			if original.ID != "" && original.Repeats() {
+				ui.Wrap(tr("task.status.occurrenceScope"), ui.TextMuted)
+			}
+			ui.Space(4)
 			ui.Text(tr("task.field.category"), ui.TextRegular)
 			ui.SameLine()
 			imguiTaskCategoryCombo(v.a, &draft.CategoryID, min(196, width*0.4))
@@ -534,6 +601,27 @@ func (v *imguiView) taskEditor(row tasks.Occurrence) {
 			ui.SameLine()
 			if ui.Button(tr("subtask.editor.button")+"###edit-subtasks", 128, ui.Plain) {
 				v.editSubtaskDefinitions(&draft)
+			}
+			for _, item := range draft.Subtasks {
+				if strings.TrimSpace(item.Title) == "" || item.ID == "" {
+					continue
+				}
+				ui.PushID("subtask-check/" + imguiBoardIDs.Replace(item.ID))
+				checked := checks[item.ID]
+				if ui.Check("", &checked) {
+					checks[item.ID] = checked
+					touched[item.ID] = true
+				}
+				ui.SameLine()
+				ink := ui.TextRegular
+				if checked {
+					ink = ui.TextMuted
+				}
+				ui.Wrap(item.Title, ink)
+				ui.PopID()
+			}
+			if len(draft.Subtasks) > 0 {
+				ui.Wrap(tr("task.editor.subtaskProgressHint"), ui.TextSmall)
 			}
 			ui.Space(4)
 			ui.Text(tr("task.field.notes"), ui.TextRegular)

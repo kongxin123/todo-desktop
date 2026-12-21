@@ -877,6 +877,7 @@
     "settings.gestures.wheel_click": "滚轮单击",
     "settings.gestures.wheel_double_click": "滚轮双击",
     "settings.gestures.wheel_hint": "滚轮单击指按下鼠标滚轮（中键）。适用于任务清单、日历、周期日程和重复任务中的任务；单击会等待系统双击间隔，检测到双击时只执行双击动作。滚轮上下滚动翻页不受影响。",
-    "storage.migrate.wheelMouse": "无法升级滚轮鼠标动作设置：{1}"
+    "storage.migrate.wheelMouse": "无法升级滚轮鼠标动作设置：{1}",
+    "task.editor.subtaskProgressHint": "勾选子任务的完成状态，保存任务后生效；周期任务的勾选进度只保存到当前这一次。"
   }
 }

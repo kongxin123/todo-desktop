@@ -877,6 +877,7 @@
     "settings.gestures.wheel_click": "滾輪單擊",
     "settings.gestures.wheel_double_click": "滾輪雙擊",
     "settings.gestures.wheel_hint": "滾輪單擊指按下滑鼠滾輪（中鍵）。適用於任務清單、日曆、週期日程和重複任務中的任務；單擊會等待系統雙擊間隔，檢測到雙擊時只執行雙擊動作。滾輪上下滾動翻頁不受影響。",
-    "storage.migrate.wheelMouse": "無法升級滾輪滑鼠動作設定：{1}"
+    "storage.migrate.wheelMouse": "無法升級滾輪滑鼠動作設定：{1}",
+    "task.editor.subtaskProgressHint": "勾選子任務的完成狀態，儲存任務後生效；週期任務的勾選進度只儲存到當前這一次。"
   }
 }

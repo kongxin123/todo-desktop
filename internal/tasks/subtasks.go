@@ -68,6 +68,23 @@ func (s *Subtask) complete(day Day) {
 	s.Completed[day] = struct{}{}
 }
 
+// EnsureSubtaskIDs assigns stable IDs to subtask definitions that were just
+// added in an editor dialog, so their checkboxes can be toggled before the
+// task is saved.
+func (t *Task) EnsureSubtaskIDs() error {
+	for i := range t.Subtasks {
+		if t.Subtasks[i].ID != "" {
+			continue
+		}
+		id, err := newID()
+		if err != nil {
+			return err
+		}
+		t.Subtasks[i].ID = id
+	}
+	return nil
+}
+
 func subtaskDefinitions(items []Subtask) ([]Subtask, error) {
 	var definitions []Subtask
 	for _, item := range items {

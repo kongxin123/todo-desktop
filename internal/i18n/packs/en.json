@@ -877,6 +877,7 @@
     "settings.gestures.wheel_click": "Middle-click (wheel button)",
     "settings.gestures.wheel_double_click": "Middle double-click",
     "settings.gestures.wheel_hint": "The wheel button (middle button) works on tasks in the task list, calendar, schedule, and repeating series. Single-click waits for the system double-click interval; double-click runs only the double-click action.",
-    "storage.migrate.wheelMouse": "Could not upgrade wheel mouse action settings: {1}"
+    "storage.migrate.wheelMouse": "Could not upgrade wheel mouse action settings: {1}",
+    "task.editor.subtaskProgressHint": "Check subtasks to record their progress; changes take effect when you save. For recurring tasks, checkmarks apply only to this occurrence."
   }
 }

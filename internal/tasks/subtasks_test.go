@@ -127,3 +127,20 @@ func TestBlankSubtaskCannotBeSaved(t *testing.T) {
 		t.Fatalf("invalid subtask partially saved its parent (error: %v)", err)
 	}
 }
+
+func TestEnsureSubtaskIDsAssignsMissingIDsOnly(t *testing.T) {
+	task := tasks.Task{Subtasks: []tasks.Subtask{{Title: "新增一"}, {ID: "keep", Title: "保留"}}}
+	if err := task.EnsureSubtaskIDs(); err != nil {
+		t.Fatal(err)
+	}
+	if task.Subtasks[0].ID == "" || task.Subtasks[1].ID != "keep" {
+		t.Fatalf("subtask IDs = %q/%q, want a generated ID and the existing ID", task.Subtasks[0].ID, task.Subtasks[1].ID)
+	}
+	first := task.Subtasks[0].ID
+	if err := task.EnsureSubtaskIDs(); err != nil {
+		t.Fatal(err)
+	}
+	if task.Subtasks[0].ID != first {
+		t.Fatalf("second EnsureSubtaskIDs changed ID %q to %q", first, task.Subtasks[0].ID)
+	}
+}
