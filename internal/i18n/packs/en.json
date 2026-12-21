@@ -878,7 +878,7 @@
     "settings.gestures.wheel_double_click": "Middle double-click",
     "settings.gestures.wheel_hint": "The wheel button (middle button) works on tasks in the task list, calendar, schedule, and repeating series. Single-click waits for the system double-click interval; double-click runs only the double-click action.",
     "storage.migrate.wheelMouse": "Could not upgrade wheel mouse action settings: {1}",
-    "task.editor.subtaskProgressHint": "Check a subtask to mark it completed, or choose Pending, In progress, Completed or Canceled on the right; changes take effect when you save. For recurring tasks, statuses apply only to this occurrence.",
+    "task.editor.subtaskProgressHint": "Choose each subtask's status on the right: Pending, In progress, Completed or Canceled; changes take effect when you save. For recurring tasks, statuses apply only to this occurrence.",
     "storage.migrate.subtaskStatus": "Could not upgrade subtask status data: {1}",
     "validation.subtask.status": "The subtask status is invalid.",
     "subtask.status.updated": "Subtask status updated: {1}"

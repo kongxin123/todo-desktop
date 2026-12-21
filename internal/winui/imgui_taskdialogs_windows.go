@@ -79,43 +79,15 @@ func imguiTaskDialogCheck(id, label string, checked *bool, width float32) {
 	ui.TextAt(point(22, 0), point(width, 24), label, ink, epFontSize, 0)
 }
 
-// imguiTaskDialogSubtaskStatus draws one editable subtask row: the checkbox
-// and title form one hit target for toggling done/pending, and the status
-// button on the right opens the four-status menu. id must be stable across
-// frames even when the subtask IDs were just generated in the definitions
-// dialog.
-func imguiTaskDialogSubtaskStatus(id, label string, status *tasks.Status) bool {
+// imguiTaskDialogSubtaskStatus draws one editable subtask row: the item
+// title on the left and the status selector on the right. There is no
+// checkbox; the selector is the only status control.
+func imguiTaskDialogSubtaskStatus(label string, status *tasks.Status) bool {
 	pos := ui.Cursor()
 	width := max(1, ui.Available().X)
 	const statusWidth = 112
 	textWidth := max(1, width-statusWidth-8)
 	rowHeight := max(float32(32), ui.TextLinesHeight(label, textWidth))
-	done := *status == tasks.Done
-	hit := ui.Hit(id, ui.Vec{X: textWidth, Y: rowHeight})
-	changed := false
-	if hit.Pressed {
-		next := tasks.Done
-		if done {
-			next = tasks.Pending
-		}
-		if *status != next {
-			*status = next
-			changed = true
-		}
-	}
-	point := func(x, y float32) ui.Vec { return ui.Vec{X: pos.X + x, Y: pos.Y + y} }
-	fill, edge := ui.Field, ui.Border
-	if hit.Hovered || done {
-		edge = ui.Accent
-	}
-	if done {
-		fill = ui.AccentFill
-	}
-	ui.Box(point(0, 5), point(14, 19), fill, edge, 2)
-	if done {
-		ui.Rule(point(3.5, 12), point(6, 15), ui.OnAccent)
-		ui.Rule(point(6, 15), point(10.5, 9), ui.OnAccent)
-	}
 	textInk := ui.TextColor
 	switch *status {
 	case tasks.Done, tasks.Canceled:
@@ -135,15 +107,12 @@ func imguiTaskDialogSubtaskStatus(id, label string, status *tasks.Status) bool {
 		}
 		ui.Wrap(label, textKind)
 	} else {
-		ui.TextAt(point(22, 0), point(textWidth, 24), label, textInk, epFontSize, 0)
+		// Center the single line on the 32-high status combo.
+		ui.TextAt(ui.Vec{X: pos.X, Y: pos.Y}, ui.Vec{X: pos.X + textWidth, Y: pos.Y + 32}, label, textInk, epFontSize, 0)
 	}
 	// The combo is 32 high and defines the row height.
 	ui.Place(ui.Vec{X: pos.X + width - statusWidth, Y: pos.Y})
-	ui.PushID("status")
-	if imguiSubtaskStatusCombo("subtask-status", status, statusWidth) {
-		changed = true
-	}
-	ui.PopID()
+	changed := imguiSubtaskStatusCombo("subtask-status", status, statusWidth)
 	// The combo advanced the cursor by its 32-high frame. Reserve the full
 	// row height for wrapped titles; the zero-height dummy keeps a real item
 	// after the placement so ImGui has no pending cursor move.
@@ -191,20 +160,11 @@ func imguiTaskDialogSwatch(pos ui.Vec, rgb uint32) {
 	imguiColorSwatch(imguiBoardRect{pos.X, pos.Y, 14, 14}, rgb, 3)
 }
 
-// imguiTaskDialogSubtask draws one read-only subtask line: a ticked or empty
-// box, the item title and its status.
+// imguiTaskDialogSubtask draws one read-only subtask line: the item title
+// and its status tag, without a checkbox.
 func imguiTaskDialogSubtask(title string, status tasks.Status) {
 	pos := ui.Cursor()
-	const size, rowHeight = 15, float32(24)
-	centerY := pos.Y + size/2
-	done := status == tasks.Done
-	if done {
-		ui.Box(pos, ui.Vec{X: pos.X + size, Y: pos.Y + size}, ui.SuccessSoft, ui.SuccessEdge, 3)
-		ui.Rule(ui.Vec{X: pos.X + 3, Y: centerY}, ui.Vec{X: pos.X + 6, Y: centerY + 4}, ui.SuccessInk)
-		ui.Rule(ui.Vec{X: pos.X + 6, Y: centerY + 4}, ui.Vec{X: pos.X + 12, Y: centerY - 4}, ui.SuccessInk)
-	} else {
-		ui.Box(pos, ui.Vec{X: pos.X + size, Y: pos.Y + size}, ui.NoColor, ui.Border, 3)
-	}
+	const rowHeight = float32(24)
 	ink := ui.TextColor
 	switch status {
 	case tasks.Done, tasks.Canceled:
@@ -216,8 +176,7 @@ func imguiTaskDialogSubtask(title string, status tasks.Status) {
 	// Right-align the status tag: its pill width follows the label length.
 	label := statusText(status)
 	tagWidth := min(float32(18+utf8.RuneCountInString(label)*epSmallFontSize), width/2)
-	// Center the text line on the checkbox: the 14px font is about 19px tall.
-	ui.TextAt(ui.Vec{X: pos.X + size + 8, Y: pos.Y - 1}, ui.Vec{X: pos.X + width - tagWidth - 6, Y: pos.Y + size + 1}, title, ink, 14, 0)
+	ui.TextAt(ui.Vec{X: pos.X, Y: pos.Y - 1}, ui.Vec{X: pos.X + width - tagWidth - 6, Y: pos.Y + rowHeight - 1}, title, ink, 14, 0)
 	imguiBoardStatusTag(imguiBoardRect{pos.X + width - tagWidth, pos.Y, tagWidth, rowHeight}, status)
 	ui.Space(rowHeight)
 }
@@ -714,7 +673,7 @@ func (v *imguiView) taskEditor(row tasks.Occurrence) {
 					status = tasks.Pending
 				}
 				ui.PushID("subtask-row/" + strconv.Itoa(i))
-				if imguiTaskDialogSubtaskStatus("row", item.Title, &status) {
+				if imguiTaskDialogSubtaskStatus(item.Title, &status) {
 					subtaskStatus[item.ID] = status
 					touched[item.ID] = true
 				}
