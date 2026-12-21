@@ -227,8 +227,15 @@ func decodePack(data []byte, fallback *Catalog) (*Catalog, error) {
 			return nil, fmt.Errorf("invalid text for %q", key)
 		}
 		m, err := compile(text)
-		if err != nil || known && m.slots != base.slots {
+		if err != nil {
 			return nil, fmt.Errorf("invalid placeholders for %q", key)
+		}
+		if known && m.slots != base.slots {
+			// An older installed pack may still use the previous placeholder
+			// set for a message whose wording gained slots in this release.
+			// Keep the built-in text for that message instead of rejecting the
+			// whole pack, so the rest of the translations remain available.
+			continue
 		}
 		c.messages[key] = m
 	}

@@ -134,3 +134,25 @@ func TestRobotSecretFieldsHaveEyeTooltipsInEveryPack(t *testing.T) {
 		}
 	}
 }
+
+// An installed pack from an earlier release can carry a message whose
+// placeholder set changed in this release. The rest of that pack must still
+// load, and only that message falls back to the built-in text of its language.
+func TestExternalPackKeepsOtherMessagesWhenOneHasOldPlaceholders(t *testing.T) {
+	dir := t.TempDir()
+	old := `{"version":1,"locale":"zh-cn","name":"简体中文（自定义）","messages":{"settings.title":"自定义设置","board.help.shortcuts":"左键：{1}    右键：{2}    双击：{3}"}}`
+	if err := os.WriteFile(filepath.Join(dir, "zh-cn.json"), []byte(old), 0600); err != nil {
+		t.Fatal(err)
+	}
+	set, problems := i18n.Load(dir)
+	if len(problems) != 0 {
+		t.Fatalf("problems = %v", problems)
+	}
+	zh := set.Resolve("zh-cn")
+	if got := zh.Text("settings.title"); got != "自定义设置" {
+		t.Fatalf("edited text = %q", got)
+	}
+	if got := zh.Text("board.help.shortcuts", "a", "b", "c", "d", "e"); !strings.Contains(got, "滚轮单击：d") || !strings.Contains(got, "滚轮双击：e") {
+		t.Fatalf("outdated shortcuts text = %q, want built-in text with all five slots", got)
+	}
+}
