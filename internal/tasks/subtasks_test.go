@@ -1,6 +1,7 @@
 package tasks_test
 
 import (
+	"encoding/json"
 	"errors"
 	"path/filepath"
 	"reflect"
@@ -142,5 +143,69 @@ func TestEnsureSubtaskIDsAssignsMissingIDsOnly(t *testing.T) {
 	}
 	if task.Subtasks[0].ID != first {
 		t.Fatalf("second EnsureSubtaskIDs changed ID %q to %q", first, task.Subtasks[0].ID)
+	}
+}
+
+func TestSubtaskStatusesPersistAndStayIndependentPerOccurrence(t *testing.T) {
+	path := filepath.Join(t.TempDir(), tasks.DatabaseName)
+	store := openDB(t, path, "")
+	updateTaskState(t, store, func(s *tasks.State) error {
+		return s.PutTask(tasks.Task{Title: "每日检查", ColorID: tasks.DefaultColorID, Start: "2026-12-07",
+			Repeat: tasks.Repeat{Unit: tasks.Daily, Every: 1}, Subtasks: []tasks.Subtask{{Title: "整理"}, {Title: "核对"}}})
+	})
+	task := store.Snapshot().Tasks[0]
+	first := tasks.Ref{TaskID: task.ID, Day: "2026-12-07"}
+	second := tasks.Ref{TaskID: task.ID, Day: "2026-12-08"}
+	firstItem, secondItem := task.Subtasks[0].ID, task.Subtasks[1].ID
+	for _, status := range []tasks.Status{tasks.Active, tasks.Canceled, tasks.Done, tasks.Pending} {
+		updateTaskState(t, store, func(s *tasks.State) error { return s.SetSubtaskStatus(first, firstItem, status) })
+		row, _ := store.Snapshot().Occurrence(first, time.Time{})
+		if got := row.SubtaskStatus(row.Task.Subtasks[0]); got != status {
+			t.Fatalf("subtask status = %q, want %q", got, status)
+		}
+		if other, _ := store.Snapshot().Occurrence(second, time.Time{}); other.SubtaskStatus(other.Task.Subtasks[0]) != tasks.Pending {
+			t.Fatalf("status on %s spilled to %s", first.Day, second.Day)
+		}
+		if row.SubtaskDone(row.Task.Subtasks[0]) != (status == tasks.Done) {
+			t.Fatalf("done checkbox disagrees with status %q", status)
+		}
+	}
+	updateTaskState(t, store, func(s *tasks.State) error { return s.SetSubtaskStatus(first, secondItem, tasks.Active) })
+	if err := store.Update(func(s *tasks.State) error { return s.SetSubtaskStatus(first, firstItem, tasks.Overdue) }); err == nil {
+		t.Fatal("accepted a derived overdue subtask status")
+	}
+	if err := store.Close(); err != nil {
+		t.Fatal(err)
+	}
+	reopened := openDB(t, path, "")
+	row, _ := reopened.Snapshot().Occurrence(first, time.Time{})
+	if row.SubtaskStatus(row.Task.Subtasks[0]) != tasks.Pending || row.SubtaskStatus(row.Task.Subtasks[1]) != tasks.Active {
+		t.Fatalf("reopened subtask statuses = %q/%q", row.SubtaskStatus(row.Task.Subtasks[0]), row.SubtaskStatus(row.Task.Subtasks[1]))
+	}
+}
+
+func TestSubtaskStatusUpgradesLegacyCompletedJSONAndKeepsStatusesOnEdit(t *testing.T) {
+	var task tasks.Task
+	legacy := `{"id":"t","title":"旧任务","subtasks":[{"id":"a","title":"准备","completed":{"":{}}},{"id":"b","title":"核对","completed":{"2026-12-07":{}}}]}`
+	if err := json.Unmarshal([]byte(legacy), &task); err != nil {
+		t.Fatal(err)
+	}
+	if task.Subtasks[0].Statuses[""] != tasks.Done || task.Subtasks[1].Statuses["2026-12-07"] != tasks.Done {
+		t.Fatalf("legacy completed subtasks did not become Done: %+v", task.Subtasks)
+	}
+	store := openDB(t, filepath.Join(t.TempDir(), tasks.DatabaseName), "")
+	updateTaskState(t, store, func(s *tasks.State) error {
+		return s.PutTask(tasks.Task{Title: "整理", ColorID: tasks.DefaultColorID, Start: "2026-12-07",
+			Subtasks: []tasks.Subtask{{ID: "a", Title: "准备"}, {ID: "b", Title: "核对"}}})
+	})
+	ref := tasks.Ref{TaskID: store.Snapshot().Tasks[0].ID, Day: "2026-12-07"}
+	updateTaskState(t, store, func(s *tasks.State) error { return s.SetSubtaskStatus(ref, "a", tasks.Active) })
+	updateTaskState(t, store, func(s *tasks.State) error { return s.SetSubtaskStatus(ref, "b", tasks.Canceled) })
+	next := store.Snapshot().Tasks[0]
+	next.Title = "整理（改）"
+	updateTaskState(t, store, func(s *tasks.State) error { return s.PutTask(next) })
+	row, _ := store.Snapshot().Occurrence(ref, time.Time{})
+	if row.SubtaskStatus(row.Task.Subtasks[0]) != tasks.Active || row.SubtaskStatus(row.Task.Subtasks[1]) != tasks.Canceled {
+		t.Fatalf("editing the task lost subtask statuses: %+v", row.Task.Subtasks)
 	}
 }

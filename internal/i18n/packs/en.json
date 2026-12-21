@@ -569,7 +569,7 @@
     "subtask.checklist.title": "Subtasks",
     "subtask.count": "Subtasks: {1}",
     "subtask.editor.button": "Edit subtasks…",
-    "subtask.editor.help": "The last blank row waits for input; typing in it adds another blank row below. Press Enter to move to the next row, or Alt+Enter to add a line break in the name. Changes take effect when you save the task; for recurring tasks, the checklist applies to the whole series.",
+    "subtask.editor.help": "The last blank row waits for input; typing in it adds another blank row below. Press Enter to move to the next row, or Alt+Enter to add a line break in the name. Changes take effect when you save the task; for recurring tasks, the checklist applies to the whole series, and subtask statuses are set per occurrence in the task dialog or subtask dialog.",
     "subtask.editor.placeholder": "Type a subtask; a new row is added automatically",
     "subtask.editor.remove": "Remove",
     "subtask.editor.title": "Edit subtasks",
@@ -878,6 +878,9 @@
     "settings.gestures.wheel_double_click": "Middle double-click",
     "settings.gestures.wheel_hint": "The wheel button (middle button) works on tasks in the task list, calendar, schedule, and repeating series. Single-click waits for the system double-click interval; double-click runs only the double-click action.",
     "storage.migrate.wheelMouse": "Could not upgrade wheel mouse action settings: {1}",
-    "task.editor.subtaskProgressHint": "Check subtasks to record their progress; changes take effect when you save. For recurring tasks, checkmarks apply only to this occurrence."
+    "task.editor.subtaskProgressHint": "Check a subtask to mark it completed, or choose Pending, In progress, Completed or Canceled on the right; changes take effect when you save. For recurring tasks, statuses apply only to this occurrence.",
+    "storage.migrate.subtaskStatus": "Could not upgrade subtask status data: {1}",
+    "validation.subtask.status": "The subtask status is invalid.",
+    "subtask.status.updated": "Subtask status updated: {1}"
   }
 }

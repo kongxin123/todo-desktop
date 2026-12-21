@@ -94,9 +94,9 @@ func (s *State) CleanCompleted(now time.Time) (removed int, changed bool) {
 				delete(t.Receipts, day)
 				delete(t.AdvanceReceipts, day)
 				for i := range t.Subtasks {
-					delete(t.Subtasks[i].Completed, day)
-					if len(t.Subtasks[i].Completed) == 0 {
-						t.Subtasks[i].Completed = nil
+					delete(t.Subtasks[i].Statuses, day)
+					if len(t.Subtasks[i].Statuses) == 0 {
+						t.Subtasks[i].Statuses = nil
 					}
 				}
 				if t.Cleaned == nil {

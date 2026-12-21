@@ -494,7 +494,7 @@ func (s State) clone() State {
 		}
 		t.Subtasks = slices.Clone(t.Subtasks)
 		for i := range t.Subtasks {
-			t.Subtasks[i].Completed = maps.Clone(t.Subtasks[i].Completed)
+			t.Subtasks[i].Statuses = maps.Clone(t.Subtasks[i].Statuses)
 		}
 	}
 	return s

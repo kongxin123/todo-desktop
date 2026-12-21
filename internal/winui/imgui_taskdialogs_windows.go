@@ -8,6 +8,7 @@ import (
 	"strconv"
 	"strings"
 	"time"
+	"unicode/utf8"
 
 	ui "todo-desktop/internal/imgui"
 	"todo-desktop/internal/tasks"
@@ -78,37 +79,98 @@ func imguiTaskDialogCheck(id, label string, checked *bool, width float32) {
 	ui.TextAt(point(22, 0), point(width, 24), label, ink, epFontSize, 0)
 }
 
-// imguiTaskDialogSubtaskCheck draws an inline subtask checkbox row. The
-// checkbox and the title form one hit target, so clicking the title toggles
-// completion too. id must be stable across frames even when the subtask IDs
-// were just generated in the definitions dialog.
-func imguiTaskDialogSubtaskCheck(id, label string, checked *bool) bool {
+// imguiTaskDialogSubtaskStatus draws one editable subtask row: the checkbox
+// and title form one hit target for toggling done/pending, and the status
+// button on the right opens the four-status menu. id must be stable across
+// frames even when the subtask IDs were just generated in the definitions
+// dialog.
+func imguiTaskDialogSubtaskStatus(id, label string, status *tasks.Status) bool {
 	pos := ui.Cursor()
 	width := max(1, ui.Available().X)
-	hit := ui.Hit(id, ui.Vec{X: width, Y: 24})
+	const statusWidth = 112
+	textWidth := max(1, width-statusWidth-8)
+	rowHeight := max(float32(32), ui.TextLinesHeight(label, textWidth))
+	done := *status == tasks.Done
+	hit := ui.Hit(id, ui.Vec{X: textWidth, Y: rowHeight})
+	changed := false
 	if hit.Pressed {
-		*checked = !*checked
+		next := tasks.Done
+		if done {
+			next = tasks.Pending
+		}
+		if *status != next {
+			*status = next
+			changed = true
+		}
 	}
 	point := func(x, y float32) ui.Vec { return ui.Vec{X: pos.X + x, Y: pos.Y + y} }
 	fill, edge := ui.Field, ui.Border
-	if hit.Hovered || *checked {
+	if hit.Hovered || done {
 		edge = ui.Accent
 	}
-	if *checked {
+	if done {
 		fill = ui.AccentFill
 	}
 	ui.Box(point(0, 5), point(14, 19), fill, edge, 2)
-	if *checked {
+	if done {
 		ui.Rule(point(3.5, 12), point(6, 15), ui.OnAccent)
 		ui.Rule(point(6, 15), point(10.5, 9), ui.OnAccent)
 	}
 	textInk := ui.TextColor
-	if *checked {
+	switch *status {
+	case tasks.Done, tasks.Canceled:
 		textInk = ui.MutedInk
+	case tasks.Active:
+		textInk = ui.AccentText
 	}
-	ui.TextAt(point(22, 0), point(width, 24), label, textInk, epFontSize, 0)
-	ui.Space(24)
-	return hit.Pressed
+	// Multi-line subtask names show every line in the editable row; wrapped
+	// lines keep the same status ink as single-line titles.
+	if strings.Contains(label, "\n") {
+		textKind := ui.TextRegular
+		switch *status {
+		case tasks.Done, tasks.Canceled:
+			textKind = ui.TextMuted
+		case tasks.Active:
+			textKind = ui.TextTitle
+		}
+		ui.Wrap(label, textKind)
+	} else {
+		ui.TextAt(point(22, 0), point(textWidth, 24), label, textInk, epFontSize, 0)
+	}
+	// The combo is 32 high and defines the row height.
+	ui.Place(ui.Vec{X: pos.X + width - statusWidth, Y: pos.Y})
+	ui.PushID("status")
+	if imguiSubtaskStatusCombo("subtask-status", status, statusWidth) {
+		changed = true
+	}
+	ui.PopID()
+	// The combo advanced the cursor by its 32-high frame. Reserve the full
+	// row height for wrapped titles; the zero-height dummy keeps a real item
+	// after the placement so ImGui has no pending cursor move.
+	if rowHeight > 32 {
+		ui.Place(ui.Vec{X: pos.X, Y: pos.Y + rowHeight})
+		ui.Space(0)
+	}
+	return changed
+}
+
+// imguiSubtaskStatusCombo draws the status picker used by subtask rows. The
+// id is scoped by the caller's PushID, so each row has its own popup.
+func imguiSubtaskStatusCombo(id string, status *tasks.Status, width float32) bool {
+	if !ui.Combo(id, statusText(*status), width) {
+		return false
+	}
+	changed := false
+	for _, option := range tasks.Statuses {
+		if imguiTaskDialogOption(string(option), statusText(option), *status == option) {
+			if *status != option {
+				*status = option
+				changed = true
+			}
+		}
+	}
+	ui.EndCombo()
+	return changed
 }
 
 func imguiTaskCategoryCombo(a *app, id *string, width float32) {
@@ -129,12 +191,13 @@ func imguiTaskDialogSwatch(pos ui.Vec, rgb uint32) {
 	imguiColorSwatch(imguiBoardRect{pos.X, pos.Y, 14, 14}, rgb, 3)
 }
 
-// imguiTaskDialogSubtask draws one read-only checklist line: a ticked or empty
-// box followed by the item title, which is muted once completed.
-func imguiTaskDialogSubtask(title string, done bool) {
+// imguiTaskDialogSubtask draws one read-only subtask line: a ticked or empty
+// box, the item title and its status.
+func imguiTaskDialogSubtask(title string, status tasks.Status) {
 	pos := ui.Cursor()
-	const size = 15
+	const size, rowHeight = 15, float32(24)
 	centerY := pos.Y + size/2
+	done := status == tasks.Done
 	if done {
 		ui.Box(pos, ui.Vec{X: pos.X + size, Y: pos.Y + size}, ui.SuccessSoft, ui.SuccessEdge, 3)
 		ui.Rule(ui.Vec{X: pos.X + 3, Y: centerY}, ui.Vec{X: pos.X + 6, Y: centerY + 4}, ui.SuccessInk)
@@ -143,12 +206,20 @@ func imguiTaskDialogSubtask(title string, done bool) {
 		ui.Box(pos, ui.Vec{X: pos.X + size, Y: pos.Y + size}, ui.NoColor, ui.Border, 3)
 	}
 	ink := ui.TextColor
-	if done {
+	switch status {
+	case tasks.Done, tasks.Canceled:
 		ink = ui.MutedInk
+	case tasks.Active:
+		ink = ui.AccentText
 	}
+	width := max(1, ui.Available().X)
+	// Right-align the status tag: its pill width follows the label length.
+	label := statusText(status)
+	tagWidth := min(float32(18+utf8.RuneCountInString(label)*epSmallFontSize), width/2)
 	// Center the text line on the checkbox: the 14px font is about 19px tall.
-	ui.TextAt(ui.Vec{X: pos.X + size + 8, Y: pos.Y - 1}, ui.Vec{X: pos.X + ui.Available().X, Y: pos.Y + size + 1}, title, ink, 14, 0)
-	ui.Space(size)
+	ui.TextAt(ui.Vec{X: pos.X + size + 8, Y: pos.Y - 1}, ui.Vec{X: pos.X + width - tagWidth - 6, Y: pos.Y + size + 1}, title, ink, 14, 0)
+	imguiBoardStatusTag(imguiBoardRect{pos.X + width - tagWidth, pos.Y, tagWidth, rowHeight}, status)
+	ui.Space(rowHeight)
 }
 
 func imguiTaskDialogColorOption(c tasks.Color, selected bool) bool {
@@ -256,18 +327,17 @@ func (v *imguiView) taskEditor(row tasks.Occurrence) {
 	}
 	status := originalStatus
 	changedStatus := func() bool { return status != originalStatus }
-
-	// Checkboxes in the editor mirror the subtask progress of the occurrence
-	// being edited. Only items the user toggles are written back after saving,
-	// so unchanged progress of other occurrences is never copied to a new date.
-	// Keys are subtask IDs; new subtasks get IDs when the definitions dialog
-	// is confirmed.
-	checks := make(map[string]bool, len(draft.Subtasks))
+	// Subtask statuses in the editor mirror the occurrence being edited. Only
+	// items the user changes are written back after saving, so unchanged
+	// statuses of other occurrences are never copied to a new date. Keys are
+	// subtask IDs; new subtasks get IDs when the definitions dialog is
+	// confirmed.
+	subtaskStatus := make(map[string]tasks.Status, len(draft.Subtasks))
 	touched := make(map[string]bool, len(draft.Subtasks))
 	if original.ID != "" {
 		for _, item := range draft.Subtasks {
 			if item.ID != "" {
-				checks[item.ID] = row.SubtaskDone(item)
+				subtaskStatus[item.ID] = row.SubtaskStatus(item)
 			}
 		}
 	}
@@ -282,7 +352,7 @@ func (v *imguiView) taskEditor(row tasks.Occurrence) {
 			b.WriteByte(':')
 			b.WriteString(item.Title)
 			b.WriteByte(':')
-			fmt.Fprintf(&b, "%t", checks[item.ID])
+			b.WriteString(string(subtaskStatus[item.ID]))
 			b.WriteByte('\n')
 		}
 		return b.String()
@@ -347,7 +417,7 @@ func (v *imguiView) taskEditor(row tasks.Occurrence) {
 				if item.ID == "" || !touched[item.ID] {
 					continue
 				}
-				if err := s.SetSubtaskDone(ref, item.ID, checks[item.ID]); err != nil {
+				if err := s.SetSubtaskStatus(ref, item.ID, subtaskStatus[item.ID]); err != nil {
 					return err
 				}
 			}
@@ -485,7 +555,7 @@ func (v *imguiView) taskEditor(row tasks.Occurrence) {
 		}
 		next.OverdueReminder, next.AdvanceReminder = policies.options(next.Deadline)
 		if original.Repeats() && (original.Repeat != next.Repeat || original.Start != next.Start) {
-			hasChecks := slices.ContainsFunc(original.Subtasks, func(item tasks.Subtask) bool { return len(item.Completed) > 0 })
+			hasChecks := slices.ContainsFunc(original.Subtasks, func(item tasks.Subtask) bool { return len(item.Statuses) > 0 })
 			if len(original.History) > 0 || hasChecks {
 				v.confirm(tr("task.repeat.changeSeries"), tr("task.repeat.changeSeriesBody"), func() {
 					commit(next)
@@ -639,11 +709,16 @@ func (v *imguiView) taskEditor(row tasks.Occurrence) {
 				if strings.TrimSpace(item.Title) == "" || item.ID == "" {
 					continue
 				}
-				checked := checks[item.ID]
-				if imguiTaskDialogSubtaskCheck("subtask-check/"+strconv.Itoa(i), item.Title, &checked) {
-					checks[item.ID] = checked
+				status := subtaskStatus[item.ID]
+				if status == "" {
+					status = tasks.Pending
+				}
+				ui.PushID("subtask-row/" + strconv.Itoa(i))
+				if imguiTaskDialogSubtaskStatus("row", item.Title, &status) {
+					subtaskStatus[item.ID] = status
 					touched[item.ID] = true
 				}
+				ui.PopID()
 			}
 			if len(draft.Subtasks) > 0 {
 				ui.Wrap(tr("task.editor.subtaskProgressHint"), ui.TextSmall)
@@ -734,7 +809,7 @@ func (v *imguiView) taskViewer(row tasks.Occurrence) {
 		// The detail lists every subtask, so the dialog grows with the list
 		// until the body starts scrolling instead. The summary line sits above
 		// the list and the button to update progress sits below it.
-		height += 80 + min(float32(n)*23, 184)
+		height += 80 + min(float32(n)*24, 184)
 		if t.Repeats() {
 			height += 22
 		}
@@ -801,7 +876,7 @@ func (v *imguiView) taskViewer(row tasks.Occurrence) {
 				done, total := current.SubtaskProgress()
 				ui.Text(tr("subtask.summaryProgress", done, total), ui.TextRegular)
 				for _, item := range current.Task.Subtasks {
-					imguiTaskDialogSubtask(item.Title, current.SubtaskDone(item))
+					imguiTaskDialogSubtask(item.Title, current.SubtaskStatus(item))
 				}
 				if current.Task.Repeats() {
 					ui.Wrap(tr("subtask.checklist.occurrenceScope", current.Day), ui.TextMuted)

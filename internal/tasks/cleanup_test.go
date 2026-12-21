@@ -147,8 +147,8 @@ func TestCompletedCleanupRemovesRecurringOccurrenceOnly(t *testing.T) {
 	if _, ok := task.PreviousHistory[day]; ok {
 		t.Fatal("cleaned occurrence stayed in the previous history")
 	}
-	if len(task.Subtasks[0].Completed) != 0 {
-		t.Fatalf("subtask completion for the cleaned date = %v", task.Subtasks[0].Completed)
+	if len(task.Subtasks[0].Statuses) != 0 {
+		t.Fatalf("subtask status for the cleaned date = %v", task.Subtasks[0].Statuses)
 	}
 	// The cleaned date is hidden from every view and from direct lookups.
 	if _, ok := s.Occurrence(ref, doneAt); ok {
@@ -349,8 +349,8 @@ func TestCleanCompletedDropsReceiptsAndSubtaskProgressOfCleanedOccurrence(t *tes
 	if _, ok := task.PreviousHistory[day]; ok {
 		t.Fatal("previous status survived cleanup")
 	}
-	if len(task.Subtasks[0].Completed) != 0 {
-		t.Fatalf("subtask completion survived cleanup: %v", task.Subtasks[0].Completed)
+	if len(task.Subtasks[0].Statuses) != 0 {
+		t.Fatalf("subtask status survived cleanup: %v", task.Subtasks[0].Statuses)
 	}
 	if len(task.CompletedHistory) != 0 || len(task.History) != 0 {
 		t.Fatalf("history maps not cleaned: %v %v", task.History, task.CompletedHistory)

@@ -25,17 +25,18 @@ func readSubtasks(tx *sql.Tx, parents map[string]*Task) error {
 	}); err != nil {
 		return err
 	}
-	return eachRow(tx, `SELECT task_id, subtask_id, day FROM subtask_completion`, func(r *sql.Rows) error {
+	return eachRow(tx, `SELECT task_id, subtask_id, day, status FROM subtask_status`, func(r *sql.Rows) error {
 		var k key
 		var day Day
-		if err := r.Scan(&k.task, &k.item, &day); err != nil {
+		var status Status
+		if err := r.Scan(&k.task, &k.item, &day, &status); err != nil {
 			return err
 		}
 		i, ok := positions[k]
 		if !ok {
 			return i18n.Error("storage.completionMissingSubtask")
 		}
-		parents[k.task].Subtasks[i].complete(day)
+		parents[k.task].Subtasks[i].setStatus(day, status)
 		return nil
 	})
 }
@@ -48,12 +49,13 @@ func syncSubtasks(exec func(string, ...any) error, taskID string, before, after 
 				ON CONFLICT(task_id, id) DO UPDATE SET position = excluded.position, title = excluded.title`, taskID, item.ID, pos, item.Title); err != nil {
 				return err
 			}
-			return syncDays(old.Completed, item.Completed,
+			return syncDays(old.Statuses, item.Statuses,
 				func(day Day) error {
-					return exec(`DELETE FROM subtask_completion WHERE task_id = ? AND subtask_id = ? AND day = ?`, taskID, item.ID, day)
+					return exec(`DELETE FROM subtask_status WHERE task_id = ? AND subtask_id = ? AND day = ?`, taskID, item.ID, day)
 				},
-				func(day Day, _ struct{}) error {
-					return exec(`INSERT INTO subtask_completion (task_id, subtask_id, day) VALUES (?, ?, ?)`, taskID, item.ID, day)
+				func(day Day, status Status) error {
+					return exec(`INSERT INTO subtask_status (task_id, subtask_id, day, status) VALUES (?, ?, ?, ?)
+						ON CONFLICT(task_id, subtask_id, day) DO UPDATE SET status = excluded.status`, taskID, item.ID, day, status)
 				})
 		})
 }

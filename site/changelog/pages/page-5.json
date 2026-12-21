@@ -1,8 +1,37 @@
 {
   "page": 5,
   "pages": 8,
-  "total": 38,
+  "total": 39,
   "entries": [
+    {
+      "version": "v0.14.2",
+      "date": "2026-12-14",
+      "sections": [
+        {
+          "kind": "added",
+          "title": "新增",
+          "items": [
+            "官网顶栏新增「跟随系统 / 浅色 / 深色」三档外观切换，替换原来的单个月亮/太阳按钮。默认跟随系统，系统切换明暗时页面实时更新；手动选择浅色或深色后会记住，刷新和下次访问都保持。按钮带图标与提示文字，支持左右方向键、Home、End 操作，简体、繁体、英文三种界面同步生效。"
+          ]
+        },
+        {
+          "kind": "improved",
+          "title": "改进",
+          "items": [
+            "官网的界面截图、外观预览和浏览器主题色跟随新的外观模式：选择「跟随系统」时按系统偏好显示对应明暗截图，手动选择后固定为所选配色。极窄屏幕下顶栏收紧语言与外观按钮，避免横向溢出。",
+            "官网说明文档同步更新外观模式的行为与存储方式，便于后续维护。"
+          ]
+        },
+        {
+          "kind": "fixed",
+          "title": "修复",
+          "items": [
+            "修复官网外观按钮只有「亮/暗」两态、无法回到跟随系统的问题；此前手动切换后只能按页面记住的选择显示，系统偏好变化不再生效。"
+          ]
+        }
+      ],
+      "download": "https://github.com/kongxin123/todo-desktop/releases/download/v0.14.2/TaskCalendar-ImGui-v0.14.2-windows-x64.zip"
+    },
     {
       "version": "v0.14.1",
       "date": "2026-12-14",
@@ -108,34 +137,6 @@
         }
       ],
       "download": "https://github.com/kongxin123/todo-desktop/releases/download/v0.13.1/TaskCalendar-ImGui-v0.13.1-windows-x64.zip"
-    },
-    {
-      "version": "v0.13.0",
-      "date": "2026-12-11",
-      "sections": [
-        {
-          "kind": "added",
-          "title": "新增",
-          "items": [
-            "「设置 → 通用 → 界面语言」新增内置「繁體中文」，选择并保存后立即切换整套界面，无需下载语言包；简体中文、英文和旧数据保持不变。繁体文案由 Windows 简繁转换接口生成，并按台湾用语习惯校正了「設定」「檔案」「儲存」「程式」「日曆」等词汇；语言包模板同步补齐繁体版。"
-          ]
-        },
-        {
-          "kind": "improved",
-          "title": "改进",
-          "items": [
-            "语言包模板现在包含简体中文、繁體中文和英文三份完整 JSON；制作新语言时可以直接复制繁体模板作为起点。内置繁体包额外校正了农历月日名称和重复、提醒等界面用语，避免逐字转换产生的地区差异。"
-          ]
-        },
-        {
-          "kind": "fixed",
-          "title": "修复",
-          "items": [
-            "取色面板打开时按 Esc 只关闭面板，不会一起取消编辑；危险按钮根据底色选取可读的文字颜色，接近背景色的任务色块也会显示清晰边线。"
-          ]
-        }
-      ],
-      "download": "https://github.com/kongxin123/todo-desktop/releases/download/v0.13.0/TaskCalendar-ImGui-v0.13.0-windows-x64.zip"
     }
   ]
 }

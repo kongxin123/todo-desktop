@@ -569,7 +569,7 @@
     "subtask.checklist.title": "子任务",
     "subtask.count": "子任务：{1} 项",
     "subtask.editor.button": "编辑子任务…",
-    "subtask.editor.help": "最后一行空白行等待输入，输入内容后会自动在下方新增一行。按 Enter 转到下一行，Alt+Enter 在子任务名称中换行。保存主任务后生效，周期任务的子任务清单适用于整个系列。",
+    "subtask.editor.help": "最后一行空白行等待输入，输入内容后会自动在下方新增一行。按 Enter 转到下一行，Alt+Enter 在子任务名称中换行。保存主任务后生效，周期任务的子任务清单适用于整个系列；子任务状态在任务弹窗或子任务对话框中按本次任务设置。",
     "subtask.editor.placeholder": "输入子任务名称，新的一行会自动添加",
     "subtask.editor.remove": "移除",
     "subtask.editor.title": "编辑子任务",
@@ -878,6 +878,9 @@
     "settings.gestures.wheel_double_click": "滚轮双击",
     "settings.gestures.wheel_hint": "滚轮单击指按下鼠标滚轮（中键）。适用于任务清单、日历、周期日程和重复任务中的任务；单击会等待系统双击间隔，检测到双击时只执行双击动作。滚轮上下滚动翻页不受影响。",
     "storage.migrate.wheelMouse": "无法升级滚轮鼠标动作设置：{1}",
-    "task.editor.subtaskProgressHint": "勾选子任务的完成状态，保存任务后生效；周期任务的勾选进度只保存到当前这一次。"
+    "task.editor.subtaskProgressHint": "勾选子任务可切换已完成，也可在右侧选择待办、进行中、已完成或已取消；保存任务后生效。周期任务的状态只保存到当前这一次。",
+    "storage.migrate.subtaskStatus": "无法升级子任务状态数据：{1}",
+    "validation.subtask.status": "子任务状态无效",
+    "subtask.status.updated": "子任务状态已更新：{1}"
   }
 }

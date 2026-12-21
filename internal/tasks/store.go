@@ -19,7 +19,7 @@ const (
 	DatabaseName  = "tasks.sqlite3"
 	LegacyName    = "data.json"
 	applicationID = 0x54434c44
-	schemaVersion = 28
+	schemaVersion = 29
 )
 
 //go:embed schema_cleanup.sql
@@ -27,6 +27,9 @@ var schemaCleanup string
 
 //go:embed schema_wheel_actions.sql
 var schemaWheelActions string
+
+//go:embed schema_subtask_status.sql
+var schemaSubtaskStatus string
 
 //go:embed schema_previous_status.sql
 var schemaPreviousStatus string
@@ -320,6 +323,11 @@ func openSnapshot(db *sql.DB, seed *State, initial func() (State, error)) (*Stor
 				return nil, i18n.Wrap("storage.migrate.wheelMouse", err)
 			}
 		}
+		if version < 29 {
+			if _, err = tx.Exec(schemaSubtaskStatus); err != nil {
+				return nil, i18n.Wrap("storage.migrate.subtaskStatus", err)
+			}
+		}
 		s.state, s.revision, err = readSnapshot(tx)
 		if err != nil {
 			return nil, err
@@ -352,6 +360,9 @@ func openSnapshot(db *sql.DB, seed *State, initial func() (State, error)) (*Stor
 		if _, err = tx.Exec(schema); err != nil {
 			return nil, err
 		}
+		if _, err = tx.Exec(schemaSubtaskStatus); err != nil {
+			return nil, err
+		}
 		if err = writeSnapshot(tx, State{}, s.state, 0); err != nil {
 			return nil, err
 		}
@@ -379,7 +390,7 @@ func importJSON(paths ...string) (State, error) {
 		// Older JSON may not include the right-click or schedule display settings.
 		state := State{Settings: Settings{RightClick: EditTask, BlankClick: BlankNewTask,
 			BlankDoubleClick: BlankNewTask, WheelClick: NoAction, WheelDoubleClick: NoAction,
-			ScheduleDays: DefaultScheduleDays,
+			ScheduleDays:  DefaultScheduleDays,
 			CalendarLunar: true, CalendarWorkday: true, CalendarWheel: true}}
 		// The same defaults apply when the JSON has no settings object at all,
 		// which skips Settings.UnmarshalJSON.

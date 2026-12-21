@@ -64,8 +64,8 @@ func TestSQLiteUpgradesV1AndRetainsExistingTaskData(t *testing.T) {
 	}
 	defer db.Close()
 	var version int
-	if err = db.QueryRow("PRAGMA user_version").Scan(&version); err != nil || version != 28 {
-		t.Fatalf("upgraded database schema version = %d, want 28 (error: %v)", version, err)
+	if err = db.QueryRow("PRAGMA user_version").Scan(&version); err != nil || version != 29 {
+		t.Fatalf("upgraded database schema version = %d, want 29 (error: %v)", version, err)
 	}
 }
 
@@ -77,7 +77,7 @@ func TestSQLiteUpgradesV2AndPersistsScheduleDaysWithoutChangingTasks(t *testing.
 		INSERT INTO subtask_completion (task_id, subtask_id, day) VALUES ('weekly', 'prepare', '2026-12-07');
 	`)
 	want.Tasks[0].Subtasks = []tasks.Subtask{{
-		ID: "prepare", Title: "准备材料", Completed: map[tasks.Day]struct{}{"2026-12-07": {}},
+		ID: "prepare", Title: "准备材料", Statuses: map[tasks.Day]tasks.Status{"2026-12-07": tasks.Done},
 	}}
 
 	store := openDB(t, path, "")
@@ -120,7 +120,7 @@ func TestSQLiteUpgradesV3AndPersistsBlankAreaActions(t *testing.T) {
 	`)
 	want.Settings.ScheduleDays = 12
 	want.Tasks[0].Subtasks = []tasks.Subtask{{
-		ID: "prepare", Title: "准备材料", Completed: map[tasks.Day]struct{}{"2026-12-07": {}},
+		ID: "prepare", Title: "准备材料", Statuses: map[tasks.Day]tasks.Status{"2026-12-07": tasks.Done},
 	}}
 
 	store := openDB(t, path, "")
@@ -162,7 +162,7 @@ func TestSQLiteUpgradesV4AndPersistsThemeWithoutChangingExistingData(t *testing.
 	want.Settings.ScheduleDays = 12
 	want.Settings.BlankClick, want.Settings.BlankDoubleClick = tasks.NoAction, tasks.NoAction
 	want.Tasks[0].Subtasks = []tasks.Subtask{{
-		ID: "prepare", Title: "准备材料", Completed: map[tasks.Day]struct{}{"2026-12-07": {}},
+		ID: "prepare", Title: "准备材料", Statuses: map[tasks.Day]tasks.Status{"2026-12-07": tasks.Done},
 	}}
 
 	store := openDB(t, path, "")
@@ -336,8 +336,8 @@ func TestSQLiteUpgradesV8AndPersistsDeadlines(t *testing.T) {
 	if err := db.QueryRow(`SELECT count(*) FROM pragma_table_info('tasks') WHERE name IN ('deadline', 'deadline_clock', 'reminder_anchor')`).Scan(&taskColumns); err != nil {
 		t.Fatal(err)
 	}
-	if version != 28 || receiptTables != 1 || taskColumns != 3 {
-		t.Fatalf("v8 upgrade schema version = %d (want 28), receipt tables = %d, deadline columns = %d", version, receiptTables, taskColumns)
+	if version != 29 || receiptTables != 1 || taskColumns != 3 {
+		t.Fatalf("v8 upgrade schema version = %d (want 29), receipt tables = %d, deadline columns = %d", version, receiptTables, taskColumns)
 	}
 }
 
@@ -668,3 +668,29 @@ var sqliteV24Migration string
 
 //go:embed schema_reminder_repeats.sql
 var sqliteV25Migration string
+
+func TestSQLiteUpgradesV28AndMigratesSubtaskCompletionToStatuses(t *testing.T) {
+	path := filepath.Join(t.TempDir(), tasks.DatabaseName)
+	want := seedSQLiteV1(t, path)
+	execSQL(t, path, sqliteV2Migration+`
+		INSERT INTO subtasks (task_id, id, position, title) VALUES ('weekly', 'prepare', 0, '准备材料');
+		INSERT INTO subtask_completion (task_id, subtask_id, day) VALUES ('weekly', 'prepare', '2026-12-07');
+	`)
+	want.Tasks[0].Subtasks = []tasks.Subtask{{
+		ID: "prepare", Title: "准备材料", Statuses: map[tasks.Day]tasks.Status{"2026-12-07": tasks.Done},
+	}}
+	store := openDB(t, path, "")
+	if got := store.Snapshot(); !reflect.DeepEqual(got, want) {
+		t.Fatalf("v29 upgrade did not migrate checked subtasks to Done statuses: %+v", got.Tasks[0].Subtasks)
+	}
+	ref := tasks.Ref{TaskID: "weekly", Day: "2026-12-07"}
+	if err := store.Update(func(s *tasks.State) error { return s.SetSubtaskStatus(ref, "prepare", tasks.Active) }); err != nil {
+		t.Fatal(err)
+	}
+	if err := store.Close(); err != nil {
+		t.Fatal(err)
+	}
+	if got := openDB(t, path, "").Snapshot(); got.Tasks[0].Subtasks[0].Statuses["2026-12-07"] != tasks.Active {
+		t.Fatalf("reopened subtask status = %+v, want active", got.Tasks[0].Subtasks[0].Statuses)
+	}
+}

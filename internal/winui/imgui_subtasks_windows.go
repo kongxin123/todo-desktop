@@ -100,8 +100,9 @@ func (v *imguiView) editSubtaskDefinitions(draft *tasks.Task) {
 	})
 }
 
-// The read-only task view is separate from this dialog. Ticking an item here
-// saves immediately against the occurrence the user opened.
+// The read-only task view is separate from this dialog. Checking an item or
+// changing its status here saves immediately against the occurrence the user
+// opened.
 func (v *imguiView) subtaskChecklist(ref tasks.Ref) {
 	v.open(tr("subtask.checklist.title"), ui.Vec{X: 550, Y: 426}, func() {
 		row, ok := v.a.state.Occurrence(ref, time.Now())
@@ -117,23 +118,16 @@ func (v *imguiView) subtaskChecklist(ref tasks.Ref) {
 				ui.Text(tr("subtask.checklist.progress", done, total), ui.TextRegular)
 				ui.Line()
 				for _, item := range row.Task.Subtasks {
-					checked := row.SubtaskDone(item)
+					status := row.SubtaskStatus(item)
 					ui.PushID(imguiBoardIDs.Replace(item.ID))
-					changed := ui.Check("", &checked)
-					ui.SameLine()
-					ink := ui.TextRegular
-					if checked {
-						ink = ui.TextMuted
-					}
-					ui.Wrap(item.Title, ink)
-					ui.PopID()
-					if changed {
-						if err := v.update(func(s *tasks.State) error { return s.SetSubtaskDone(ref, item.ID, checked) }); err != nil {
+					if imguiTaskDialogSubtaskStatus("item", item.Title, &status) {
+						if err := v.update(func(s *tasks.State) error { return s.SetSubtaskStatus(ref, item.ID, status) }); err != nil {
 							v.warn(trError(err))
 						} else {
-							v.notice(tr("subtask.checklist.saved"))
+							v.notice(tr("subtask.status.updated", statusText(status)))
 						}
 					}
+					ui.PopID()
 				}
 			}
 		}
