@@ -684,7 +684,7 @@ func (v *imguiView) taskEditor(row tasks.Occurrence) {
 			}
 			ui.Space(4)
 			ui.Text(tr("task.field.notes"), ui.TextRegular)
-			ui.Input("notes", &draft.Notes, ui.Vec{Y: 112}, ui.InputMultiline)
+			ui.Input("notes", &draft.Notes, ui.Vec{Y: 112}, ui.InputMultiline|ui.InputWordWrap)
 		}
 		ui.EndChild()
 		if v.taskDialogFooter(tr("common.cancel"), tr("common.save")) {
@@ -846,7 +846,7 @@ func (v *imguiView) taskViewer(row tasks.Occurrence) {
 			}
 			ui.Space(4)
 			ui.Text(tr("task.field.notes"), ui.TextMuted)
-			ui.Input("notes", &notes, ui.Vec{Y: max(120, ui.Available().Y-4)}, ui.InputReadOnly|ui.InputMultiline)
+			ui.Input("notes", &notes, ui.Vec{Y: max(120, ui.Available().Y-4)}, ui.InputReadOnly|ui.InputMultiline|ui.InputWordWrap)
 		}
 		ui.EndChild()
 		v.taskDialogFooter(tr("common.close"), "")

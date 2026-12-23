@@ -414,6 +414,8 @@ char* tc_input(const char* id, const char* hint, const char* value, tc_vec size,
     ImGuiInputTextFlags mode = ImGuiInputTextFlags_CallbackResize;
     if (flags & 1) mode |= ImGuiInputTextFlags_Password;
     if (flags & 4) mode |= ImGuiInputTextFlags_ReadOnly;
+    // Flag 16: wrap long lines in a multi-line field instead of scrolling horizontally.
+    if ((flags & 16) && multiline) mode |= ImGuiInputTextFlags_WordWrap;
     if (lines) mode |= ImGuiInputTextFlags_CallbackAlways;
     // Split fields report Enter from the callback instead: EnterReturnsTrue
     // would also deactivate the field on Alt+Enter.

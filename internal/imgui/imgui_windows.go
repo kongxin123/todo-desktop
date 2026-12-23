@@ -203,6 +203,9 @@ const (
 	InputPassword InputFlags = 1 << iota
 	InputMultiline
 	InputReadOnly
+	// InputWordWrap wraps long lines in a multi-line field instead of
+	// scrolling horizontally. Bit 3 is reserved for inputFormLines.
+	InputWordWrap InputFlags = 1 << 4
 )
 
 type Key uint8
