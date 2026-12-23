@@ -110,6 +110,7 @@ type imguiBoard struct {
 	checklist            *imguiBoardChecklist
 	schedule             *imguiBoardSchedule
 	series               *imguiBoardSeries
+	calendarCells        *imguiBoardCalendarCells
 }
 
 type imguiBoardYear struct {
@@ -117,8 +118,14 @@ type imguiBoardYear struct {
 	counts [12]int
 }
 
-// imguiBoardPeriod is the grouped task list for the year view (one group per
-// year of the decade page) and the month view (one group per month).
+type imguiBoardCalendarCells struct {
+	key   imguiBoardKey
+	view  calendarView
+	cells map[int][]tasks.Occurrence
+}
+
+// imguiBoardPeriod is the grouped task list for the selected year (one group
+// per month) or selected month (one group per date).
 type imguiBoardPeriod struct {
 	key    imguiBoardKey
 	view   calendarView
@@ -498,9 +505,8 @@ func (v *imguiView) drawBoardCalendar(r imguiBoardRect) int {
 	return len(rows)
 }
 
-// boardCalendarPeriod returns the grouped list shown beside the year and
-// month views, or nil for the day view. The year view groups the decade page
-// by year; the month view groups the selected year by month.
+// boardCalendarPeriod returns only the selected cell's tasks: a year grouped
+// by month in year view, or a month grouped by date in month view.
 func (v *imguiView) boardCalendarPeriod() *imguiBoardPeriod {
 	if v.a.day == "" {
 		return nil
@@ -510,37 +516,34 @@ func (v *imguiView) boardCalendarPeriod() *imguiBoardPeriod {
 		return nil
 	}
 	date := v.a.day.CalendarTime()
-	startYear, endYear := date.Year(), date.Year()
-	if view == calendarYearView {
-		startYear = calendarFirstYear(date.Year())
-		endYear = startYear + calendarYearsPerPage - 1
+	start := time.Date(date.Year(), time.January, 1, 0, 0, 0, 0, time.UTC)
+	end := start.AddDate(1, 0, -1)
+	if view == calendarMonthView {
+		start = imguiBoardMonthStart(v.a.day)
+		end = start.AddDate(0, 1, -1)
 	}
-	key := imguiBoardKey{tasks.DayOf(time.Date(startYear, time.January, 1, 0, 0, 0, 0, time.UTC)), v.revision}
+	key := imguiBoardKey{tasks.DayOf(start), v.revision}
 	if p := v.board.period; p != nil && p.key == key && p.view == view {
 		return p
 	}
 	p := &imguiBoardPeriod{key: key, view: view}
 	now := time.Now()
-	// One range query covers the whole page; occurrences are bucketed into
-	// year or month groups in day order.
-	from := tasks.DayOf(time.Date(startYear, time.January, 1, 0, 0, 0, 0, time.UTC))
-	to := tasks.DayOf(time.Date(endYear, time.December, 31, 0, 0, 0, 0, time.UTC))
-	byDay := v.a.state.OnDates(from, to, v.filter, now)
+	byDay := v.a.state.OnDates(tasks.DayOf(start), tasks.DayOf(end), v.filter, now)
 	days := make([]tasks.Day, 0, len(byDay))
 	for day := range byDay {
 		days = append(days, day)
 	}
 	slices.Sort(days)
-	groupCount := calendarYearsPerPage
+	groupCount := 12
 	if view == calendarMonthView {
-		groupCount = 12
+		groupCount = end.Day()
 	}
 	buckets := make([][]tasks.Occurrence, groupCount)
 	for _, day := range days {
 		d := day.CalendarTime()
 		index := int(d.Month() - 1)
-		if view == calendarYearView {
-			index = d.Year() - startYear
+		if view == calendarMonthView {
+			index = d.Day() - 1
 		}
 		if index >= 0 && index < len(buckets) {
 			buckets[index] = append(buckets[index], byDay[day]...)
@@ -551,8 +554,8 @@ func (v *imguiView) boardCalendarPeriod() *imguiBoardPeriod {
 			continue
 		}
 		label := tr("month." + strconv.Itoa(i+1))
-		if view == calendarYearView {
-			label = tr("calendar.yearHeading", startYear+i)
+		if view == calendarMonthView {
+			label = string(tasks.DayOf(start.AddDate(0, 0, i)))
 		}
 		p.groups = append(p.groups, imguiBoardPeriodGroup{label: label, rows: buckets[i]})
 		p.rows = append(p.rows, buckets[i]...)
@@ -572,10 +575,9 @@ func (v *imguiView) drawBoardPeriodTable(r imguiBoardRect, p *imguiBoardPeriod) 
 		date := v.a.day.CalendarTime()
 		switch p.view {
 		case calendarYearView:
-			first := calendarFirstYear(date.Year())
-			heading = tr("calendar.decadeHeading", first, first+calendarYearsPerPage-1)
-		default:
 			heading = tr("calendar.yearHeading", date.Year())
+		default:
+			heading = monthText(date)
 		}
 		heading += " · " + tr("board.count", len(p.rows))
 		imguiBoardRect{r.x, r.y + 9, r.w, 24}.text(heading, ui.Ink, epFontSize, 0)
@@ -681,6 +683,66 @@ func (v *imguiView) drawCalendarPage(grid imguiBoardRect, view calendarView, day
 		grid.h -= 17
 		v.drawMonthGrid(grid, m, date.Month(), day, interactive)
 	}
+}
+
+func (v *imguiView) boardCalendarCells(view calendarView, date time.Time) *imguiBoardCalendarCells {
+	start := time.Date(date.Year(), time.January, 1, 0, 0, 0, 0, time.UTC)
+	end := start.AddDate(1, 0, -1)
+	if view == calendarYearView {
+		start = time.Date(calendarFirstYear(date.Year()), time.January, 1, 0, 0, 0, 0, time.UTC)
+		end = start.AddDate(calendarYearsPerPage, 0, -1)
+	}
+	key := imguiBoardKey{tasks.DayOf(start), v.revision}
+	if c := v.board.calendarCells; c != nil && c.key == key && c.view == view {
+		return c
+	}
+	c := &imguiBoardCalendarCells{key: key, view: view, cells: make(map[int][]tasks.Occurrence)}
+	byDay := v.a.state.OnDates(tasks.DayOf(start), tasks.DayOf(end), v.filter, time.Now())
+	for day, rows := range byDay {
+		date := day.CalendarTime()
+		index := int(date.Month())
+		if view == calendarYearView {
+			index = date.Year()
+		}
+		c.cells[index] = append(c.cells[index], rows...)
+	}
+	for index := range c.cells {
+		slices.SortFunc(c.cells[index], func(a, b tasks.Occurrence) int {
+			if a.Day < b.Day {
+				return -1
+			}
+			if a.Day > b.Day {
+				return 1
+			}
+			return strings.Compare(a.Task.Title, b.Task.Title)
+		})
+	}
+	v.board.calendarCells = c
+	return c
+}
+
+func calendarPeriodCellDay(view calendarView, selected tasks.Day, cell int) tasks.Day {
+	if selected == "" {
+		return ""
+	}
+	d := selected.CalendarTime()
+	if view == calendarYearView {
+		return shiftDay(selected, 0, cell-d.Year())
+	}
+	return shiftDay(selected, cell-int(d.Month()), 0)
+}
+
+func (v *imguiView) calendarPeriodCellRows(view calendarView, date time.Time, cell int) []tasks.Occurrence {
+	rows := v.boardCalendarCells(view, date).cells[cell]
+	if len(v.filter.Statuses) != 0 {
+		return rows
+	}
+	for i, row := range rows {
+		if row.Status.Closed() {
+			return rows[:i]
+		}
+	}
+	return rows
 }
 
 func (v *imguiView) calendarDayRows(view calendarView, day tasks.Day) []tasks.Occurrence {
@@ -926,14 +988,16 @@ func (v *imguiView) drawCalendarYears(grid imguiBoardRect, date time.Time, inter
 	drawCalendarPeriods(grid, 5, calendarYearsPerPage/5, func(i int, cell imguiBoardRect) {
 		year := first + i
 		selected := year == date.Year()
-		if calendarPeriodHit(cell, "calendar-year/"+strconv.Itoa(year), selected, interactive) {
-			v.chooseCalendarYear(year)
-		}
+		hit := calendarPeriodHit(cell, "calendar-year/"+strconv.Itoa(year), selected, interactive)
+		v.handleCalendarPeriodCell(hit, "year/"+strconv.Itoa(year),
+			func() { v.setBoardDay(calendarPeriodCellDay(calendarYearView, v.a.day, year)) },
+			func() { v.chooseCalendarYear(year) })
 		ink := ui.Ink
 		if selected {
 			ink = ui.AccentText
 		}
 		cell.inset(4, 0).text(tr("calendar.yearHeading", year), ink, epFontSize, .5)
+		v.drawCalendarPeriodTasks(cell, v.calendarPeriodCellRows(calendarYearView, date, year))
 	})
 }
 
@@ -941,9 +1005,10 @@ func (v *imguiView) drawCalendarMonths(grid imguiBoardRect, date time.Time, inte
 	counts := v.yearMonthCounts(date.Year())
 	drawCalendarPeriods(grid, 4, 3, func(i int, cell imguiBoardRect) {
 		month := time.Date(date.Year(), time.Month(i+1), 1, 0, 0, 0, 0, time.UTC)
-		if calendarPeriodHit(cell, "calendar-month/"+month.Format("2006-01"), month.Month() == date.Month(), interactive) {
-			v.chooseCalendarMonth(month.Month())
-		}
+		hit := calendarPeriodHit(cell, "calendar-month/"+month.Format("2006-01"), month.Month() == date.Month(), interactive)
+		v.handleCalendarPeriodCell(hit, "month/"+month.Format("2006-01"),
+			func() { v.setBoardDay(calendarPeriodCellDay(calendarMonthView, v.a.day, i+1)) },
+			func() { v.chooseCalendarMonth(month.Month()) })
 		imguiBoardRect{cell.x + 8, cell.y + 6, cell.w - 16, 20}.text(tr("month."+strconv.Itoa(i+1)), ui.Ink, epFontSize, 0)
 		if v.a.state.Settings.CalendarLunar {
 			mark := v.a.holidays.Mark(tasks.DayOf(month))
@@ -954,15 +1019,37 @@ func (v *imguiView) drawCalendarMonths(grid imguiBoardRect, date time.Time, inte
 		if count := counts[i]; count > 0 {
 			imguiBoardRect{cell.x + 8, cell.y + cell.h - 25, cell.w - 16, 19}.text(tr("board.count", count), ui.MutedInk, epSmallFontSize, 1)
 		}
+		v.drawCalendarPeriodTasks(cell, v.calendarPeriodCellRows(calendarMonthView, date, i+1))
 	})
 }
 
-func calendarPeriodHit(cell imguiBoardRect, id string, selected bool, interactive bool) bool {
+func (v *imguiView) handleCalendarPeriodCell(hit ui.HitState, id string, single, double func()) {
+	if !hit.Left && !hit.Click {
+		return
+	}
+	ref := tasks.Ref{TaskID: "calendar-cell/" + id}
+	if hit.Left && hit.Double && v.clickRef == ref {
+		v.doubleRef = ref
+	}
+	if !hit.Click {
+		return
+	}
+	second := v.doubleRef == ref
+	if second {
+		v.cancelClick()
+		double()
+		return
+	}
+	v.queueSingleClick(single)
+	v.clickRef = ref
+}
+
+func calendarPeriodHit(cell imguiBoardRect, id string, selected bool, interactive bool) ui.HitState {
 	if !interactive {
 		if cell.contains(ui.MousePos()) {
 			cell.box(ui.AccentSoft, ui.NoColor, epRadius)
 		}
-		return false
+		return ui.HitState{}
 	}
 	ui.Place(cell.start())
 	hit := ui.Hit(id, cell.size())
@@ -972,7 +1059,28 @@ func calendarPeriodHit(cell imguiBoardRect, id string, selected bool, interactiv
 	if hit.Focused && hit.NavVisible {
 		cell.box(ui.NoColor, ui.Accent, epRadius)
 	}
-	return hit.Pressed
+	return hit
+}
+
+func (v *imguiView) drawCalendarPeriodTasks(cell imguiBoardRect, rows []tasks.Occurrence) {
+	const barHeight, pitch = 15, 17
+	if len(rows) == 0 {
+		return
+	}
+	x, width := cell.x+8, cell.w-16
+	// Leave room for the month label and optional lunar preview.
+	top := cell.y + 46
+	shown := min(len(rows), max(0, int((cell.y+cell.h-top-18)/pitch)))
+	for i, row := range rows[:shown] {
+		bar := imguiBoardRect{x, top + float32(i)*pitch, width, barHeight}
+		rgb := v.a.state.Color(row.Task.ColorID).RGB
+		barInk, _ := calendarBarColors(rgb)
+		bar.box(rgb, imguiColorEdge(rgb, ui.Panel), epRadius)
+		bar.inset(4, 0).text(row.Task.Title, barInk, epSmallFontSize, 0)
+	}
+	if more := len(rows) - shown; more > 0 {
+		imguiBoardRect{x, top + float32(shown)*pitch, width, barHeight}.text("+"+strconv.Itoa(more), ui.MutedInk, epSmallFontSize, 1)
+	}
 }
 
 func drawCalendarPeriods(grid imguiBoardRect, columns, rows int, draw func(int, imguiBoardRect)) {

@@ -40,7 +40,7 @@ func TestCalendarPeriodListShowsTasksInYearAndMonthViews(t *testing.T) {
 		t.Fatal("day view must keep the selected-day list")
 	}
 
-	// Month view: every matching task of the selected year, grouped by month.
+	// Month view shows only the selected month, grouped by date.
 	v.calendarView = calendarMonthView
 	p := v.boardCalendarPeriod()
 	if p == nil || p.view != calendarMonthView {
@@ -50,40 +50,26 @@ func TestCalendarPeriodListShowsTasksInYearAndMonthViews(t *testing.T) {
 		t.Fatal("month view list is empty")
 	}
 	for _, row := range p.rows {
-		if row.Day.CalendarTime().Year() != 2026 {
-			t.Fatalf("month view included a task outside 2026: %s %s", row.Task.Title, row.Day)
+		if row.Day < "2026-03-01" || row.Day > "2026-03-31" {
+			t.Fatalf("month view included a task outside March: %s %s", row.Task.Title, row.Day)
 		}
 	}
-	for _, title := range []string{"一月单次", "三月任务", "跨年每日"} {
-		if !calendarPeriodTitles(p.rows)[title] {
-			t.Errorf("month view list is missing %q", title)
-		}
+	if len(p.rows) != 32 || !calendarPeriodTitles(p.rows)["三月任务"] || calendarPeriodTitles(p.rows)["一月单次"] {
+		t.Fatalf("March must contain its 31 daily tasks and one single task, got %d rows", len(p.rows))
 	}
-	if len(p.groups) != 12 {
-		t.Fatalf("month view groups = %d, want 12", len(p.groups))
-	}
-	if p.groups[0].label != tr("month.1") || len(p.groups[0].rows) == 0 {
-		t.Fatalf("first month group = %q with %d rows", p.groups[0].label, len(p.groups[0].rows))
-	}
-	// The daily task fills every day of February (28 days in 2026).
-	if len(p.groups[1].rows) != 28 {
-		t.Fatalf("February should have 28 daily rows, got %d", len(p.groups[1].rows))
-	}
-	if p.groups[2].label != tr("month.3") || len(p.groups[2].rows) == 0 {
-		t.Fatalf("March group = %q with %d rows", p.groups[2].label, len(p.groups[2].rows))
+	if len(p.groups) != 31 || p.groups[0].label != "2026-03-01" || len(p.groups[9].rows) != 2 {
+		t.Fatalf("March must group its tasks by date, got %d groups", len(p.groups))
 	}
 
-	// Year view: every matching task of the decade page, grouped by year.
+	// Year view shows only the selected year, grouped by month.
 	v.calendarView = calendarYearView
 	years := v.boardCalendarPeriod()
 	if years == nil || years.view != calendarYearView {
 		t.Fatal("year view has no grouped task list")
 	}
-	first := calendarFirstYear(2026)
 	for _, row := range years.rows {
-		year := row.Day.CalendarTime().Year()
-		if year < first || year > first+calendarYearsPerPage-1 {
-			t.Fatalf("year view included a task outside the decade: %s %s", row.Task.Title, row.Day)
+		if row.Day.CalendarTime().Year() != 2026 {
+			t.Fatalf("year view included a task outside 2026: %s %s", row.Task.Title, row.Day)
 		}
 	}
 	for _, title := range []string{"一月单次", "三月任务", "跨年每日"} {
@@ -91,11 +77,50 @@ func TestCalendarPeriodListShowsTasksInYearAndMonthViews(t *testing.T) {
 			t.Errorf("year view list is missing %q", title)
 		}
 	}
-	// Empty years are skipped, so the first group is the first year with tasks.
-	if len(years.groups) != 3 || years.groups[0].label != tr("calendar.yearHeading", 2025) ||
-		years.groups[1].label != tr("calendar.yearHeading", 2026) ||
-		years.groups[2].label != tr("calendar.yearHeading", 2027) {
-		t.Fatalf("year view groups = %+v", years.groups)
+	if len(years.rows) != 367 || len(years.groups) != 12 || years.groups[0].label != tr("month.1") || len(years.groups[1].rows) != 28 {
+		t.Fatalf("2026 must contain 367 tasks grouped into 12 months, got %d rows, %d groups", len(years.rows), len(years.groups))
+	}
+}
+
+func TestCalendarPeriodCellsContainOnlyTheirYearOrMonth(t *testing.T) {
+	v := &imguiView{a: &app{state: calendarPeriodTestState(t), today: "2026-12-23", day: "2026-03-10"}}
+	date := v.a.day.CalendarTime()
+	yearRows := v.calendarPeriodCellRows(calendarYearView, date, 2026)
+	if len(yearRows) != 367 {
+		t.Fatalf("2026 year cell has %d rows, want 367", len(yearRows))
+	}
+	for _, row := range yearRows {
+		if row.Day.CalendarTime().Year() != 2026 {
+			t.Fatalf("year cell contains %s from %s", row.Task.Title, row.Day)
+		}
+	}
+	monthRows := v.calendarPeriodCellRows(calendarMonthView, date, 3)
+	if len(monthRows) != 32 {
+		t.Fatalf("March month cell has %d rows, want 32", len(monthRows))
+	}
+	for _, row := range monthRows {
+		if row.Day < "2026-03-01" || row.Day > "2026-03-31" {
+			t.Fatalf("month cell contains %s from %s", row.Task.Title, row.Day)
+		}
+	}
+}
+
+func TestCalendarPeriodCellSelectionKeepsOverviewAndClampsDates(t *testing.T) {
+	for _, test := range []struct {
+		name     string
+		view     calendarView
+		selected tasks.Day
+		cell     int
+		want     tasks.Day
+	}{
+		{"year overview", calendarYearView, "2026-03-31", 2024, "2024-03-31"},
+		{"month overview", calendarMonthView, "2026-03-31", 2, "2026-02-28"},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			if got := calendarPeriodCellDay(test.view, test.selected, test.cell); got != test.want {
+				t.Fatalf("calendarPeriodCellDay(%v, %s, %d) = %s, want %s", test.view, test.selected, test.cell, got, test.want)
+			}
+		})
 	}
 }
 
