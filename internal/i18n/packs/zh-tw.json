@@ -881,6 +881,25 @@
     "task.editor.subtaskProgressHint": "在右側選擇子任務的狀態：待辦、進行中、已完成或已取消；儲存任務後生效。週期任務的狀態只儲存到當前這一次。",
     "storage.migrate.subtaskStatus": "無法升級子任務狀態資料：{1}",
     "validation.subtask.status": "子任務狀態無效",
-    "subtask.status.updated": "子任務狀態已更新：{1}"
+    "subtask.status.updated": "子任務狀態已更新：{1}",
+    "board.sort": "排序",
+    "board.sort.default": "預設",
+    "board.sort.manual": "手動",
+    "board.sort.title": "依名稱",
+    "board.sort.status": "依狀態",
+    "board.sort.saved": "排序方式已儲存：{1}",
+    "board.action.pin": "置頂",
+    "board.action.unpin": "取消置頂",
+    "board.pinned": "已置頂：{1}",
+    "board.unpinned": "已取消置頂：{1}",
+    "board.pinnedMark": "已置頂",
+    "board.savedTaskOrder": "任務順序已儲存",
+    "board.dragOrder": "拖動任務調整順序",
+    "board.dragOrderAndLists": "拖動標題調整分類順序 · 拖動任務調整順序",
+    "task.field.pinned": "置頂",
+    "task.field.pinnedHelp": "置頂的任務會在各種排序方式下固定顯示在所屬清單頂部。",
+    "task.details.pinned": "已置頂",
+    "validation.settings.taskSort": "任務排序方式無效",
+    "storage.migrate.taskSort": "無法升級任務排序資料：{1}"
   }
 }

@@ -881,6 +881,25 @@
     "task.editor.subtaskProgressHint": "在右侧选择子任务的状态：待办、进行中、已完成或已取消；保存任务后生效。周期任务的状态只保存到当前这一次。",
     "storage.migrate.subtaskStatus": "无法升级子任务状态数据：{1}",
     "validation.subtask.status": "子任务状态无效",
-    "subtask.status.updated": "子任务状态已更新：{1}"
+    "subtask.status.updated": "子任务状态已更新：{1}",
+    "board.sort": "排序",
+    "board.sort.default": "默认",
+    "board.sort.manual": "手动",
+    "board.sort.title": "按名称",
+    "board.sort.status": "按状态",
+    "board.sort.saved": "排序方式已保存：{1}",
+    "board.action.pin": "置顶",
+    "board.action.unpin": "取消置顶",
+    "board.pinned": "已置顶：{1}",
+    "board.unpinned": "已取消置顶：{1}",
+    "board.pinnedMark": "已置顶",
+    "board.savedTaskOrder": "任务顺序已保存",
+    "board.dragOrder": "拖动任务调整顺序",
+    "board.dragOrderAndLists": "拖动标题调整分类顺序 · 拖动任务调整顺序",
+    "task.field.pinned": "置顶",
+    "task.field.pinnedHelp": "置顶的任务会在各种排序方式下固定显示在所在清单顶部。",
+    "task.details.pinned": "已置顶",
+    "validation.settings.taskSort": "任务排序方式无效",
+    "storage.migrate.taskSort": "无法升级任务排序数据：{1}"
   }
 }

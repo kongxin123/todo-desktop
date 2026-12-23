@@ -323,7 +323,7 @@ func (v *imguiView) taskEditor(row tasks.Occurrence) {
 			draft.LunarStart, draft.LunarDeadline, repeat, bounded, every, until, untilLunar, weekdays,
 			reminder.enabled, reminder.mode, reminder.clock, reminder.lead, reminder.delivery,
 			policies.overdueMode, policies.desktop, policies.dingtalk, policies.offsets,
-			subtaskSignature(draft.Subtasks), status,
+			subtaskSignature(draft.Subtasks), status, draft.Pinned,
 		} {
 			fmt.Fprintf(&b, "%#v;", v)
 		}
@@ -565,6 +565,10 @@ func (v *imguiView) taskEditor(row tasks.Occurrence) {
 			ui.SameLine()
 			v.drawTaskColorPicker(&draft.ColorID, max(1, ui.Available().X))
 
+			imguiTaskDialogCheck("task-pinned", tr("task.field.pinned"), &draft.Pinned, max(1, width))
+			ui.Wrap(tr("task.field.pinnedHelp"), ui.TextSmall)
+			ui.Space(4)
+
 			ui.Text(tr("task.field.startDate"), ui.TextRegular)
 			ui.SameLine()
 			v.imguiDateField("start", &start, 136, "task-start-picker", tr("datePicker.title.start"), v.a.today, &draft.LunarStart, true)
@@ -789,6 +793,9 @@ func (v *imguiView) taskViewer(row tasks.Occurrence) {
 			ui.Input("title", &title, ui.Vec{}, ui.InputReadOnly)
 			ui.Space(4)
 			ui.Text(tr("task.details.status", statusText(row.Status)), ui.TextRegular)
+			if t.Pinned {
+				ui.Text(tr("task.details.pinned"), ui.TextRegular)
+			}
 			ui.Text(tr("task.details.time", imguiTaskDialogTime(row)), ui.TextRegular)
 			ui.Wrap(tr("task.details.category", v.a.categoryText(t.CategoryID)), ui.TextRegular)
 			color := v.a.state.Color(t.ColorID)

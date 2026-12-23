@@ -19,8 +19,11 @@ const (
 	DatabaseName  = "tasks.sqlite3"
 	LegacyName    = "data.json"
 	applicationID = 0x54434c44
-	schemaVersion = 29
+	schemaVersion = 30
 )
+
+//go:embed schema_task_sort.sql
+var schemaTaskSort string
 
 //go:embed schema_cleanup.sql
 var schemaCleanup string
@@ -328,6 +331,11 @@ func openSnapshot(db *sql.DB, seed *State, initial func() (State, error)) (*Stor
 				return nil, i18n.Wrap("storage.migrate.subtaskStatus", err)
 			}
 		}
+		if version < 30 {
+			if _, err = tx.Exec(schemaTaskSort); err != nil {
+				return nil, i18n.Wrap("storage.migrate.taskSort", err)
+			}
+		}
 		s.state, s.revision, err = readSnapshot(tx)
 		if err != nil {
 			return nil, err
@@ -361,6 +369,9 @@ func openSnapshot(db *sql.DB, seed *State, initial func() (State, error)) (*Stor
 			return nil, err
 		}
 		if _, err = tx.Exec(schemaSubtaskStatus); err != nil {
+			return nil, err
+		}
+		if _, err = tx.Exec(schemaTaskSort); err != nil {
 			return nil, err
 		}
 		if err = writeSnapshot(tx, State{}, s.state, 0); err != nil {

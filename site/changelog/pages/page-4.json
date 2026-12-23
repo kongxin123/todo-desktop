@@ -1,8 +1,40 @@
 {
   "page": 4,
   "pages": 9,
-  "total": 41,
+  "total": 42,
   "entries": [
+    {
+      "version": "v0.15.7",
+      "date": "2026-12-17",
+      "sections": [
+        {
+          "kind": "added",
+          "title": "新增",
+          "items": [
+            "任务编辑窗口新增「状态」下拉框：右键单击任务选择「编辑任务」或点击下方「编辑所选…」后，可直接把状态改为待办、进行中、已完成或已取消，点「保存」生效。周期任务只修改当前这一次的状态，不影响其他日期。",
+            "编辑任务、设置状态或编辑子任务时，如果有尚未保存的修改，点击取消、标题栏关闭按钮或按 Esc 会先弹出「未保存的修改」确认框，可选择「继续编辑」或「放弃并关闭」，避免误关丢失修改。",
+            "通知面板中每条通知的「打开任务」改为与「标为已读」「置顶」相同的按钮样式，并在同一行对齐显示。"
+          ]
+        },
+        {
+          "kind": "improved",
+          "title": "改进",
+          "items": [
+            "通知面板的「打开任务」按任务本身查找对应日期：截止提醒、逾期提醒和提前提醒记录的日期与任务起始日期不同时也能正确打开任务详情；任务确实已删除时会弹出提示说明。",
+            "对已完成的任务再次选择「已完成」不会覆盖之前记录的可还原状态，再次执行「标记完成」仍能还原到最初保存的待办或进行中状态。"
+          ]
+        },
+        {
+          "kind": "fixed",
+          "title": "修复",
+          "items": [
+            "修复通知面板点击「打开任务」没有反应、只在底部提示任务已被删除的问题。",
+            "修复通知面板「打开任务」使用小号链接样式，与「标为已读」「置顶」按钮样式不一致的问题。"
+          ]
+        }
+      ],
+      "download": "https://github.com/kongxin123/todo-desktop/releases/download/v0.15.7/TaskCalendar-ImGui-v0.15.7-windows-x64.zip"
+    },
     {
       "version": "v0.15.6",
       "date": "2026-12-17",
@@ -130,32 +162,6 @@
         }
       ],
       "download": "https://github.com/kongxin123/todo-desktop/releases/download/v0.15.3/TaskCalendar-ImGui-v0.15.3-windows-x64.zip"
-    },
-    {
-      "version": "v0.15.2",
-      "date": "2026-12-14",
-      "sections": [
-        {
-          "kind": "added",
-          "title": "新增",
-          "items": []
-        },
-        {
-          "kind": "improved",
-          "title": "改进",
-          "items": [
-            "官网静态资源引用的版本号查询参数在每次发布时正确更新，避免新版上线后浏览器继续使用旧缓存。"
-          ]
-        },
-        {
-          "kind": "fixed",
-          "title": "修复",
-          "items": [
-            "修复更新日志页在部分浏览器上因缓存了旧脚本导致首次打开不显示版本列表的问题。"
-          ]
-        }
-      ],
-      "download": "https://github.com/kongxin123/todo-desktop/releases/download/v0.15.2/TaskCalendar-ImGui-v0.15.2-windows-x64.zip"
     }
   ]
 }

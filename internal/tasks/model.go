@@ -133,14 +133,17 @@ type Task struct {
 	OverdueReminder *OverdueOptions `json:"overdueReminder,omitempty"`
 	AdvanceReminder *AdvanceOptions `json:"advanceReminder,omitempty"`
 	Subtasks        []Subtask       `json:"subtasks,omitempty"`
+	// Pinned tasks stay at the top of their checklist column in every sort
+	// mode.
+	Pinned bool `json:"pinned,omitempty"`
 
-	Status          Status                  `json:"status"`
+	Status Status `json:"status"`
 	// PreviousStatus and PreviousHistory remember the status an occurrence
 	// had before it was marked done, so the finish action can restore it.
 	// They are only set while the occurrence is done.
-	PreviousStatus  Status                  `json:"previousStatus,omitempty"`
-	PreviousHistory map[Day]Status          `json:"previousOccurrenceStatus,omitempty"`
-	History         map[Day]Status          `json:"occurrenceStatus,omitempty"`
+	PreviousStatus  Status         `json:"previousStatus,omitempty"`
+	PreviousHistory map[Day]Status `json:"previousOccurrenceStatus,omitempty"`
+	History         map[Day]Status `json:"occurrenceStatus,omitempty"`
 	// CompletedAt records when a one-off task was marked done. Zero means the
 	// time is unknown (data saved before completion times were tracked), so
 	// cleanup waits one full delay before removing it.
@@ -150,13 +153,13 @@ type Task struct {
 	CompletedHistory map[Day]int64 `json:"completedOccurrenceAt,omitempty"`
 	// Cleaned lists occurrence dates of a repeating task removed by automatic
 	// cleanup. They no longer occur in any view and never become pending again.
-	Cleaned map[Day]struct{} `json:"cleanedOccurrences,omitempty"`
-	Receipts        map[Day]ReminderReceipt `json:"reminderReceipts,omitempty"`
+	Cleaned  map[Day]struct{}        `json:"cleanedOccurrences,omitempty"`
+	Receipts map[Day]ReminderReceipt `json:"reminderReceipts,omitempty"`
 	// AdvanceReceipts and OverdueReceipts record the new delivery kinds
 	// without changing the meaning of Receipts.
-	AdvanceReceipts AdvanceReceipts `json:"advanceReceipts,omitempty"`
+	AdvanceReceipts AdvanceReceipts          `json:"advanceReceipts,omitempty"`
 	OverdueReceipts map[int64]AdvanceReceipt `json:"overdueReceipts,omitempty"`
-	DeadlineReceipt *DeadlineReceipt        `json:"deadlineReceipt,omitempty"`
+	DeadlineReceipt *DeadlineReceipt         `json:"deadlineReceipt,omitempty"`
 }
 
 func (t Task) Repeats() bool { return t.Repeat.Unit != NoRepeat }
@@ -280,6 +283,47 @@ const (
 	MaxChecklistMinColumns     = 6
 )
 
+// TaskSort chooses the order of rows inside each checklist column. Pinned
+// tasks always come first; the zero value keeps the original smart order.
+type TaskSort string
+
+const (
+	TaskSortDefault TaskSort = ""
+	TaskSortManual  TaskSort = "manual"
+	TaskSortTitle   TaskSort = "title"
+	TaskSortStatus  TaskSort = "status"
+)
+
+var TaskSorts = [...]TaskSort{TaskSortDefault, TaskSortManual, TaskSortTitle, TaskSortStatus}
+
+// code maps a sort mode to its saved integer, and back. The zero code is the
+// default order.
+func (m TaskSort) code() int {
+	switch m {
+	case TaskSortManual:
+		return 1
+	case TaskSortTitle:
+		return 2
+	case TaskSortStatus:
+		return 3
+	default:
+		return 0
+	}
+}
+
+func taskSortFromCode(code int) TaskSort {
+	switch code {
+	case 1:
+		return TaskSortManual
+	case 2:
+		return TaskSortTitle
+	case 3:
+		return TaskSortStatus
+	default:
+		return TaskSortDefault
+	}
+}
+
 type Settings struct {
 	SingleClick          Action          `json:"singleClick"`
 	RightClick           Action          `json:"rightClick"`
@@ -315,7 +359,8 @@ type Settings struct {
 	AdvanceReminder *AdvanceOptions `json:"advanceReminder,omitempty"`
 	// CompletedCleanupMinutes deletes completed tasks this many minutes after
 	// they were marked done. Zero means never delete them.
-	CompletedCleanupMinutes int `json:"completedCleanupMinutes,omitempty"`
+	CompletedCleanupMinutes int      `json:"completedCleanupMinutes,omitempty"`
+	TaskSort                TaskSort `json:"taskSort,omitempty"`
 }
 
 // EffectiveChecklistMinColumns resolves zero, which means the setting was
@@ -829,6 +874,58 @@ func (s *State) MoveTask(id, categoryID string) error {
 	return nil
 }
 
+// SetTaskPinned pins or unpins a task. Pinned tasks sort first in their
+// checklist column in every sort mode.
+func (s *State) SetTaskPinned(id string, pinned bool) error {
+	i := s.taskIndex(id)
+	if i < 0 {
+		return i18n.Error("validation.task.notFound")
+	}
+	s.Tasks[i].Pinned = pinned
+	return nil
+}
+
+// MoveTaskWithinCategory puts task id before or after another task in the same
+// category. It changes only the order of State.Tasks; the other fields of both
+// tasks stay as they are. Tasks in other categories keep their relative order.
+func (s *State) MoveTaskWithinCategory(id, before, after string) error {
+	from := s.taskIndex(id)
+	if from < 0 {
+		return i18n.Error("validation.task.notFound")
+	}
+	moved := s.Tasks[from]
+	source := moved.CategoryID
+	if before != "" {
+		to := s.taskIndex(before)
+		if to < 0 {
+			return i18n.Error("validation.task.notFound")
+		}
+		if s.Tasks[to].CategoryID != source {
+			return i18n.Error("validation.task.invalidPosition")
+		}
+		rest := slices.Delete(slices.Clone(s.Tasks), from, from+1)
+		index := slices.IndexFunc(rest, func(t Task) bool { return t.ID == before })
+		rest = slices.Insert(rest, index, moved)
+		s.Tasks = rest
+		return nil
+	}
+	if after != "" {
+		to := s.taskIndex(after)
+		if to < 0 {
+			return i18n.Error("validation.task.notFound")
+		}
+		if s.Tasks[to].CategoryID != source {
+			return i18n.Error("validation.task.invalidPosition")
+		}
+		rest := slices.Delete(slices.Clone(s.Tasks), from, from+1)
+		index := slices.IndexFunc(rest, func(t Task) bool { return t.ID == after })
+		rest = slices.Insert(rest, index+1, moved)
+		s.Tasks = rest
+		return nil
+	}
+	return i18n.Error("validation.task.invalidPosition")
+}
+
 func (s *State) DeleteTask(id string) error {
 	i := s.taskIndex(id)
 	if i < 0 {
@@ -942,6 +1039,7 @@ func (f Filter) matchesStatus(s Status) bool {
 
 // Checklist includes all one-off tasks, a current item per series, and any
 // occurrences with explicitly set statuses. The calendar expands every date.
+// Pinned tasks come first; the rest follow the saved checklist sort mode.
 func (s State) Checklist(today Day, f Filter, now time.Time) []Occurrence {
 	var out []Occurrence
 	for _, t := range s.Tasks {
@@ -977,8 +1075,116 @@ func (s State) Checklist(today Day, f Filter, now time.Time) []Occurrence {
 			appendOn(day)
 		}
 	}
-	sortOccurrences(out)
+	sortChecklist(out, s.Settings.TaskSort)
 	return out
+}
+
+// statusRank orders statuses for the status sort: open tasks first in their
+// workflow order, then closed ones.
+func statusRank(s Status) int {
+	switch s {
+	case Pending:
+		return 0
+	case Active:
+		return 1
+	case Overdue:
+		return 2
+	case Done:
+		return 3
+	case Canceled:
+		return 4
+	default:
+		return 5
+	}
+}
+
+// sortChecklist orders checklist rows: pinned tasks first, then the chosen
+// mode. Manual order is the saved task order; the checklist is built from
+// State.Tasks in that order, so the rows keep it.
+func sortChecklist(rows []Occurrence, mode TaskSort) {
+	if mode == TaskSortManual {
+		// Rows already arrive in saved task order, which is the manual order.
+		// Only pinned tasks need to move ahead of unpinned ones. Rows of the
+		// same repeating task keep a stable date order because its history
+		// dates are collected from a map.
+		slices.SortStableFunc(rows, func(a, b Occurrence) int {
+			if a.Task.Pinned != b.Task.Pinned {
+				if a.Task.Pinned {
+					return -1
+				}
+				return 1
+			}
+			if a.Task.ID == b.Task.ID {
+				return compareChecklistTiming(a, b)
+			}
+			return 0
+		})
+		return
+	}
+	slices.SortStableFunc(rows, func(a, b Occurrence) int {
+		if a.Task.Pinned != b.Task.Pinned {
+			if a.Task.Pinned {
+				return -1
+			}
+			return 1
+		}
+		if mode == TaskSortTitle {
+			if n := strings.Compare(strings.ToLower(a.Task.Title), strings.ToLower(b.Task.Title)); n != 0 {
+				return n
+			}
+			return compareChecklistTieBreak(a, b)
+		}
+		if mode == TaskSortStatus {
+			if n := statusRank(a.Status) - statusRank(b.Status); n != 0 {
+				return n
+			}
+			if n := compareChecklistTiming(a, b); n != 0 {
+				return n
+			}
+			return compareChecklistTieBreak(a, b)
+		}
+		if n := compareDefaultOrder(a, b); n != 0 {
+			return n
+		}
+		return compareChecklistTieBreak(a, b)
+	})
+}
+
+func compareChecklistTiming(a, b Occurrence) int {
+	if a.Day == "" && b.Day != "" {
+		return 1
+	}
+	if a.Day != "" && b.Day == "" {
+		return -1
+	}
+	if n := strings.Compare(string(a.Day), string(b.Day)); n != 0 {
+		return n
+	}
+	return strings.Compare(a.Task.Clock, b.Task.Clock)
+}
+
+func compareDefaultOrder(a, b Occurrence) int {
+	openFirst := func(s Status) int {
+		if s.Closed() {
+			return 1
+		}
+		return 0
+	}
+	if n := openFirst(a.Status) - openFirst(b.Status); n != 0 {
+		return n
+	}
+	return compareChecklistTiming(a, b)
+}
+
+func compareChecklistTieBreak(a, b Occurrence) int {
+	for _, n := range [...]int{
+		strings.Compare(a.Task.Title, b.Task.Title), strings.Compare(a.Task.ID, b.Task.ID),
+	} {
+		if n != 0 {
+			return n
+		}
+	}
+	return 0
 }
 
 func (s State) onDates(from, to Day, f Filter, now time.Time, visit func(Task, Day, Status)) {
@@ -1247,6 +1453,9 @@ func (s State) validate() error {
 	}
 	if n := s.Settings.CompletedCleanupMinutes; n != 0 && (n < MinCompletedCleanupMinutes || n > MaxCompletedCleanupMinutes) {
 		return i18n.Error("validation.settings.completedCleanupMinutes", MinCompletedCleanupMinutes, MaxCompletedCleanupMinutes)
+	}
+	if !slices.Contains(TaskSorts[:], s.Settings.TaskSort) {
+		return i18n.Error("validation.settings.taskSort")
 	}
 	for id, width := range s.Settings.ColumnWidths {
 		if width < MinColumnWidth || width > MaxColumnWidth {

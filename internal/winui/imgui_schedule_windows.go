@@ -182,7 +182,7 @@ func (v *imguiView) drawScheduleGrid(grid imguiBoardRect, columns []imguiSchedul
 			x := start.X + offset
 			v.drawScheduleHeader(imguiBoardRect{x, start.Y, width, scheduleHeaderHeight}, col.day)
 			list := imguiBoardRect{x, start.Y + scheduleHeaderHeight, width, height - scheduleHeaderHeight}
-			v.drawBoardTaskList(list, "schedule/"+string(col.day), col.rows, 0, false, nil, nil)
+			v.drawBoardTaskList(list, "schedule/"+string(col.day), "", col.rows, 0, false, nil, nil, false)
 		}
 	}
 	ui.EndChild()

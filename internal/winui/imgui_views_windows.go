@@ -1005,7 +1005,7 @@ func (v *imguiView) drawBoardDayTable(r imguiBoardRect, rows []tasks.Occurrence)
 		imguiBoardRect{header.x + epInputPadding, header.y, titleWidth - 2*epInputPadding, header.h}.text(tr("calendar.dayTitle"), ui.MutedInk, epFontSize, 0)
 		imguiBoardRect{header.x + titleWidth + epInputPadding, header.y, header.w - titleWidth - epInputPadding, header.h}.text(tr("board.status"), ui.MutedInk, epFontSize, 0)
 		header.bottomRule(ui.Divider)
-		v.drawBoardTaskList(imguiBoardRect{list.x, list.y + header.h, list.w, list.h - header.h}, "day-tasks/"+string(v.a.day), rows, titleWidth, false, nil, nil)
+		v.drawBoardTaskList(imguiBoardRect{list.x, list.y + header.h, list.w, list.h - header.h}, "day-tasks/"+string(v.a.day), "", rows, titleWidth, false, nil, nil, false)
 		list.bottomRule(ui.Divider)
 	}
 	if actionsY >= r.y+33 {
@@ -1019,12 +1019,19 @@ func (v *imguiView) drawBoardChecklist(r imguiBoardRect) int {
 	if r.h >= 43 {
 		line := imguiBoardRect{r.x, r.y + 19, r.w, 24}
 		line.text(tr("board.checklistHeading", tr("board.count", count)), ui.Ink, epFontSize, 0)
+		sortWidth := v.drawChecklistSort(line)
 		if len(c.columns) > 1 {
 			hint := tr("board.dragTasks")
 			if len(v.a.state.Categories) > 1 {
 				hint = tr("board.dragTasksAndLists")
 			}
-			line.text(hint, ui.MutedInk, epSmallFontSize, 1)
+			if v.a.state.Settings.TaskSort == tasks.TaskSortManual {
+				hint = tr("board.dragOrder")
+				if len(v.a.state.Categories) > 1 {
+					hint = tr("board.dragOrderAndLists")
+				}
+			}
+			imguiBoardRect{line.x, line.y, max(0, line.w-sortWidth), line.h}.text(hint, ui.MutedInk, epSmallFontSize, 1)
 		}
 	}
 	actionsY := r.y + r.h - epControlHeight
@@ -1039,8 +1046,87 @@ func (v *imguiView) drawBoardChecklist(r imguiBoardRect) int {
 	return count
 }
 
+// drawChecklistSort puts the checklist sort selector at the right end of the
+// heading row. Choosing a mode saves it immediately so every view refreshes.
+// It returns the width reserved from the right edge of the row.
+func (v *imguiView) drawChecklistSort(line imguiBoardRect) float32 {
+	const labelWidth, comboWidth, gap, pad = 32, 104, 8, 12
+	total := float32(labelWidth + comboWidth + gap + pad)
+	if line.w < 520 {
+		return 0
+	}
+	x := line.x + line.w - total
+	imguiBoardRect{x, line.y, labelWidth, line.h}.text(tr("board.sort"), ui.MutedInk, epSmallFontSize, 0)
+	// Align the 32-high combo with the 24-high heading line.
+	ui.Place(imguiBoardPoint(x+labelWidth+gap, line.y-4))
+	current := v.a.state.Settings.TaskSort
+	if ui.Combo("checklist-sort", tr("board.sort."+taskSortKey(current)), comboWidth) {
+		selected := current
+		for _, mode := range tasks.TaskSorts {
+			if imguiBoardOption("sort/"+taskSortKey(mode), tr("board.sort."+taskSortKey(mode)), mode == current) {
+				selected = mode
+			}
+		}
+		ui.EndCombo()
+		if selected != current {
+			v.setTaskSort(selected)
+		}
+	}
+	ui.Tip(tr("board.sortTip", tr("board.sort."+taskSortKey(current))))
+	return total
+}
+
+// reorderTask moves a task before or after another task in its category. It
+// backs the manual-order drag and drop in the checklist.
+func (v *imguiView) reorderTask(id, before, after string) {
+	if err := v.update(func(s *tasks.State) error { return s.MoveTaskWithinCategory(id, before, after) }); err != nil {
+		v.warn(trError(err))
+		return
+	}
+	v.notice(tr("board.savedTaskOrder"))
+}
+
+func taskSortKey(mode tasks.TaskSort) string {
+	switch mode {
+	case tasks.TaskSortManual:
+		return "manual"
+	case tasks.TaskSortTitle:
+		return "title"
+	case tasks.TaskSortStatus:
+		return "status"
+	default:
+		return "default"
+	}
+}
+
+// setTaskSort saves the checklist sort mode and refreshes the board.
+func (v *imguiView) setTaskSort(mode tasks.TaskSort) {
+	if err := v.update(func(s *tasks.State) error { s.Settings.TaskSort = mode; return nil }); err != nil {
+		v.warn(trError(err))
+		return
+	}
+	v.notice(tr("board.sort.saved", tr("board.sort."+taskSortKey(mode))))
+}
+
+// toggleTaskPinned flips the pinned flag of a task.
+func (v *imguiView) toggleTaskPinned(row tasks.Occurrence) {
+	pinned := !row.Task.Pinned
+	if err := v.update(func(s *tasks.State) error { return s.SetTaskPinned(row.Task.ID, pinned) }); err != nil {
+		v.warn(trError(err))
+		return
+	}
+	if pinned {
+		v.notice(tr("board.pinned", row.Task.Title))
+	} else {
+		v.notice(tr("board.unpinned", row.Task.Title))
+	}
+}
+
 func (v *imguiView) drawBoardColumns(r imguiBoardRect, columns []imguiBoardColumn) {
-	dragEnabled := len(columns) > 1 && len(v.modals) == 0 && v.alert == nil
+	manualOrder := v.a.state.Settings.TaskSort == tasks.TaskSortManual
+	dragEnabled := (len(columns) > 1 || manualOrder) && len(v.modals) == 0 && v.alert == nil
+	reorderEnabled := dragEnabled && manualOrder
+	crossCategory := len(columns) > 1
 	categoryCount := len(v.a.state.Categories)
 	sortEnabled := dragEnabled && len(v.filter.CategoryIDs) == 0 && categoryCount > 1
 	dragRef := v.dragTask
@@ -1072,7 +1158,7 @@ func (v *imguiView) drawBoardColumns(r imguiBoardRect, columns []imguiBoardColum
 			id := "column/" + imguiBoardIDs.Replace(column.id)
 			header := imguiBoardRect{x, start.Y, width, checklistTitleHeight}
 			ink := ui.Ink
-			if taskDragging && column.id != source.Task.CategoryID {
+			if crossCategory && taskDragging && column.id != source.Task.CategoryID {
 				bottom := imguiBoardPoint(x+width, start.Y+room.Y)
 				drop := ui.DropTarget(ui.TaskDrag, "drop/"+id, header.start(), bottom)
 				if drop != ui.NoDrop {
@@ -1122,7 +1208,7 @@ func (v *imguiView) drawBoardColumns(r imguiBoardRect, columns []imguiBoardColum
 				blankClick, blankDouble = blankAction(settings.BlankClick), blankAction(settings.BlankDoubleClick)
 			}
 			list := imguiBoardRect{x, start.Y + checklistTitleHeight, width, room.Y - checklistTitleHeight}
-			v.drawBoardTaskList(list, id, column.rows, 0, dragEnabled, blankClick, blankDouble)
+			v.drawBoardTaskList(list, id, column.id, column.rows, 0, dragEnabled, blankClick, blankDouble, reorderEnabled)
 		}
 		if categoryFrom >= 0 {
 			// The first column's width is enough: drop slots span every gap.
@@ -1266,7 +1352,7 @@ func (v *imguiView) drawCategoryDropTargets(board, first imguiBoardRect, gap flo
 // titleWidth is nonzero for the month calendar's day table, zero for a ruled column.
 // blankClick and blankDouble are only set for checklist columns; either may be
 // nil when its gesture is configured to do nothing.
-func (v *imguiView) drawBoardTaskList(r imguiBoardRect, id string, rows []tasks.Occurrence, titleWidth float32, dragEnabled bool, blankClick, blankDouble func()) {
+func (v *imguiView) drawBoardTaskList(r imguiBoardRect, id, categoryID string, rows []tasks.Occurrence, titleWidth float32, dragEnabled bool, blankClick, blankDouble func(), reorder bool) {
 	if r.w <= 0 || r.h <= 0 {
 		return
 	}
@@ -1277,6 +1363,15 @@ func (v *imguiView) drawBoardTaskList(r imguiBoardRect, id string, rows []tasks.
 		height := float32(checklistRowHeight)
 		if titleWidth != 0 {
 			height = epTableHeight
+		}
+		// Manual order lets a dragged row drop before or after another row of
+		// the same column and pinned group. Other columns keep their own drop
+		// targets for moving a task to another category.
+		var dragSource tasks.Occurrence
+		dragInColumn := false
+		if reorder && v.dragTask.TaskID != "" {
+			dragSource, dragInColumn = v.a.state.Occurrence(v.dragTask, time.Now())
+			dragInColumn = dragInColumn && dragSource.Task.CategoryID == categoryID
 		}
 		if titleWidth == 0 {
 			for y := start.Y + float32(len(rows))*height; y+height <= r.y+r.h; y += height {
@@ -1296,6 +1391,28 @@ func (v *imguiView) drawBoardTaskList(r imguiBoardRect, id string, rows []tasks.
 			if dragEnabled && v.dragCategory == "" && hit.Active && ui.DragSource(ui.TaskDrag, tr("board.dragTip", row.Task.Title)) {
 				v.dragTask = ref
 				v.cancelClick()
+			}
+			if dragInColumn && row.Task.ID != dragSource.Task.ID && row.Task.Pinned == dragSource.Task.Pinned {
+				dragID, targetID := dragSource.Task.ID, row.Task.ID
+				key := imguiBoardIDs.Replace(targetID)
+				drop := ui.DropTarget(ui.TaskDrag, "order/"+id+"/"+key, imguiBoardPoint(line.x, line.y), imguiBoardPoint(line.x+width, line.y+height))
+				if drop != ui.NoDrop {
+					// The half of the row under the pointer decides whether the
+					// dragged task lands before or after this row.
+					before := ui.MousePos().Y < line.y+height/2
+					if before {
+						imguiBoardRect{line.x, line.y - 1, line.w, 2}.box(ui.Accent, ui.NoColor, 0)
+					} else {
+						imguiBoardRect{line.x, line.y + line.h - 1, line.w, 2}.box(ui.Accent, ui.NoColor, 0)
+					}
+					if drop == ui.DropDelivered {
+						if before {
+							v.onFrame(func() { v.reorderTask(dragID, targetID, "") })
+						} else {
+							v.onFrame(func() { v.reorderTask(dragID, "", targetID) })
+						}
+					}
+				}
 			}
 			if v.dragTask.TaskID == "" && v.dragCategory == "" {
 				v.handleBoardRow(row, hit)
@@ -1420,6 +1537,10 @@ func (v *imguiView) paintBoardRow(r imguiBoardRect, row tasks.Occurrence, ref ta
 			}
 		} else {
 			imguiBoardChecklistRow(r, row, edge, bg)
+			if row.Task.Pinned {
+				// A narrow accent bar marks a pinned row in every sort mode.
+				imguiBoardRect{r.x, r.y + 3, 3, r.h - 6}.box(ui.Accent, ui.NoColor, 1)
+			}
 			if hit.Hovered {
 				tip := row.Task.Title + "\n" + imguiTaskDialogTime(row)
 				if row.Task.Deadline != "" {
@@ -1427,6 +1548,9 @@ func (v *imguiView) paintBoardRow(r imguiBoardRect, row tasks.Occurrence, ref ta
 					if row.Task.DeadlineClock != "" {
 						tip += " " + row.Task.DeadlineClock
 					}
+				}
+				if row.Task.Pinned {
+					tip += "\n" + tr("board.pinnedMark")
 				}
 				ui.Tip(tip + " · " + statusText(row.Status))
 			}
@@ -1561,6 +1685,13 @@ func (v *imguiView) drawBoardActions(r imguiBoardRect, rows []tasks.Occurrence, 
 		if len(row.Task.Subtasks) > 0 {
 			items = append(items, action{tr("board.action.subtasks"), func() { v.subtaskChecklist(row.Ref()) }})
 		}
+	}
+	if v.mode == imguiChecklist {
+		pinKey := "board.action.pin"
+		if row.Task.Pinned {
+			pinKey = "board.action.unpin"
+		}
+		items = append(items, action{tr(pinKey), func() { v.toggleTaskPinned(row) }})
 	}
 	if v.mode == imguiRepeating {
 		items[1].label = tr("board.action.editSeries")

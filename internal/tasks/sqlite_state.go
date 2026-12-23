@@ -12,7 +12,7 @@ import (
 
 const taskColumns = `id, position, title, notes, category_id, start_day, clock, deadline, deadline_clock, color_id,
 repeat_unit, repeat_every, repeat_weekdays, repeat_until, reminder_enabled, reminder_anchor, reminder_lead, reminder_clock, reminder_delivery, status,
-previous_status, lunar_start, lunar_deadline, overdue_reminder, advance_reminder, completed_unix`
+previous_status, lunar_start, lunar_deadline, overdue_reminder, advance_reminder, completed_unix, pinned`
 
 // reminderOptionsJSON reads and writes the per-task or default reminder
 // policy as a JSON object. An empty column means "not configured", which the
@@ -96,13 +96,14 @@ func (t themeChoiceJSON) Value() (driver.Value, error) {
 func readSnapshot(tx *sql.Tx) (State, int64, error) {
 	s := DefaultState()
 	var revision int64
+	var taskSort int
 	cfg := &s.Settings
 	err := tx.QueryRow(`SELECT revision, single_click, right_click, double_click, wheel_click, wheel_double_click,
 		blank_click, blank_double_click,
 		robot_enabled, webhook, secret, keyword, schedule_days, dark_mode, font_size, font_style,
 		calendar_lunar, calendar_festival, calendar_workday, calendar_holiday_sync, calendar_holiday_from, calendar_holiday_to,
 		checklist_min_columns, language, auto_check_updates, calendar_wheel, COALESCE(theme_id, ''), theme_preset,
-		theme_mode, system_light, system_dark, overdue_reminder, advance_reminder, completed_cleanup_minutes
+		theme_mode, system_light, system_dark, overdue_reminder, advance_reminder, completed_cleanup_minutes, task_sort
 		FROM settings WHERE id = 1`).Scan(
 		&revision, &cfg.SingleClick, &cfg.RightClick, &cfg.DoubleClick, &cfg.WheelClick, &cfg.WheelDoubleClick,
 		&cfg.BlankClick, &cfg.BlankDoubleClick,
@@ -112,10 +113,11 @@ func readSnapshot(tx *sql.Tx) (State, int64, error) {
 		&cfg.AutoCheckUpdates, &cfg.CalendarWheel, &cfg.ThemeID, &cfg.ThemePreset, &cfg.ThemeMode,
 		&themeChoiceJSON{&cfg.SystemLight}, &themeChoiceJSON{&cfg.SystemDark},
 		&reminderOptionsJSON[OverdueOptions]{&cfg.OverdueReminder}, &reminderOptionsJSON[AdvanceOptions]{&cfg.AdvanceReminder},
-		&cfg.CompletedCleanupMinutes)
+		&cfg.CompletedCleanupMinutes, &taskSort)
 	if err != nil {
 		return State{}, 0, err
 	}
+	cfg.TaskSort = taskSortFromCode(taskSort)
 	if err = eachRow(tx, `SELECT id, name, background, panel, text_color, accent, overrides FROM custom_themes ORDER BY position, id`, func(r *sql.Rows) error {
 		var item Theme
 		var overrides []byte
@@ -148,14 +150,14 @@ func readSnapshot(tx *sql.Tx) (State, int64, error) {
 	}
 	if err = eachRow(tx, `SELECT id, title, notes, COALESCE(category_id, ''), start_day, clock, deadline, deadline_clock, color_id,
 		repeat_unit, repeat_every, repeat_weekdays, repeat_until, reminder_enabled, reminder_anchor, reminder_lead, reminder_clock, reminder_delivery, status,
-		previous_status, lunar_start, lunar_deadline, overdue_reminder, advance_reminder, completed_unix
+		previous_status, lunar_start, lunar_deadline, overdue_reminder, advance_reminder, completed_unix, pinned
 		FROM tasks ORDER BY position, id`, func(r *sql.Rows) error {
 		var t Task
 		err := r.Scan(&t.ID, &t.Title, &t.Notes, &t.CategoryID, &t.Start, &t.Clock, &t.Deadline, &t.DeadlineClock, &t.ColorID, &t.Repeat.Unit,
 			&t.Repeat.Every, &t.Repeat.Weekdays, &t.Repeat.Until, &t.Reminder.Enabled, &t.Reminder.Anchor, &t.Reminder.LeadMinutes,
 			&t.Reminder.Clock, &t.Reminder.Delivery, &t.Status, &t.PreviousStatus, &t.LunarStart, &t.LunarDeadline,
 			&reminderOptionsJSON[OverdueOptions]{&t.OverdueReminder}, &reminderOptionsJSON[AdvanceOptions]{&t.AdvanceReminder},
-			&t.CompletedAt)
+			&t.CompletedAt, &t.Pinned)
 		s.Tasks = append(s.Tasks, t)
 		return err
 	}); err != nil {
@@ -410,7 +412,7 @@ func writeSnapshot(tx *sql.Tx, before, after State, revision int64) error {
 	if err := syncOrdered(before.Tasks, after.Tasks, func(t Task) string { return t.ID },
 		func(id string) error { return exec(`DELETE FROM tasks WHERE id = ?`, id) },
 		func(pos int, old, t Task) error {
-			if err := exec(`INSERT INTO tasks (`+taskColumns+`) VALUES (?, ?, ?, ?, NULLIF(?, ''), ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+			if err := exec(`INSERT INTO tasks (`+taskColumns+`) VALUES (?, ?, ?, ?, NULLIF(?, ''), ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
 				ON CONFLICT(id) DO UPDATE SET position = excluded.position, title = excluded.title, notes = excluded.notes,
 				category_id = excluded.category_id, start_day = excluded.start_day, clock = excluded.clock,
 				deadline = excluded.deadline, deadline_clock = excluded.deadline_clock, color_id = excluded.color_id,
@@ -420,12 +422,12 @@ func writeSnapshot(tx *sql.Tx, before, after State, revision int64) error {
 				reminder_delivery = excluded.reminder_delivery, status = excluded.status, previous_status = excluded.previous_status,
 				lunar_start = excluded.lunar_start, lunar_deadline = excluded.lunar_deadline,
 				overdue_reminder = excluded.overdue_reminder, advance_reminder = excluded.advance_reminder,
-				completed_unix = excluded.completed_unix`,
+				completed_unix = excluded.completed_unix, pinned = excluded.pinned`,
 				t.ID, pos, t.Title, t.Notes, t.CategoryID, t.Start, t.Clock, t.Deadline, t.DeadlineClock, t.ColorID, t.Repeat.Unit,
 				t.Repeat.Every, t.Repeat.Weekdays, t.Repeat.Until, t.Reminder.Enabled, t.Reminder.Anchor, t.Reminder.LeadMinutes,
 				t.Reminder.Clock, t.Reminder.Delivery, t.Status, t.PreviousStatus, t.LunarStart, t.LunarDeadline,
 				reminderOptionsJSON[OverdueOptions]{&t.OverdueReminder},
-				reminderOptionsJSON[AdvanceOptions]{&t.AdvanceReminder}, t.CompletedAt); err != nil {
+				reminderOptionsJSON[AdvanceOptions]{&t.AdvanceReminder}, t.CompletedAt, t.Pinned); err != nil {
 				return err
 			}
 			for day := range old.History {
@@ -497,8 +499,8 @@ func writeSnapshot(tx *sql.Tx, before, after State, revision int64) error {
 		robot_enabled, webhook, secret, keyword, schedule_days, dark_mode, font_size, font_style,
 		calendar_lunar, calendar_festival, calendar_workday, calendar_holiday_sync, calendar_holiday_from, calendar_holiday_to,
 		checklist_min_columns, language, auto_check_updates, calendar_wheel, theme_id, theme_preset,
-		theme_mode, system_light, system_dark, overdue_reminder, advance_reminder, completed_cleanup_minutes)
-		VALUES (1, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, NULLIF(?, ''), ?, ?, ?, ?, ?, ?, ?)
+		theme_mode, system_light, system_dark, overdue_reminder, advance_reminder, completed_cleanup_minutes, task_sort)
+		VALUES (1, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, NULLIF(?, ''), ?, ?, ?, ?, ?, ?, ?, ?)
 		ON CONFLICT(id) DO UPDATE SET revision = excluded.revision, single_click = excluded.single_click,
 		right_click = excluded.right_click, double_click = excluded.double_click,
 		wheel_click = excluded.wheel_click, wheel_double_click = excluded.wheel_double_click,
@@ -514,7 +516,7 @@ func writeSnapshot(tx *sql.Tx, before, after State, revision int64) error {
 		theme_id = excluded.theme_id, theme_preset = excluded.theme_preset,
 		theme_mode = excluded.theme_mode, system_light = excluded.system_light, system_dark = excluded.system_dark,
 		overdue_reminder = excluded.overdue_reminder, advance_reminder = excluded.advance_reminder,
-		completed_cleanup_minutes = excluded.completed_cleanup_minutes`,
+		completed_cleanup_minutes = excluded.completed_cleanup_minutes, task_sort = excluded.task_sort`,
 		revision, cfg.SingleClick, cfg.RightClick, cfg.DoubleClick, cfg.WheelClick, cfg.WheelDoubleClick,
 		cfg.BlankClick, cfg.BlankDoubleClick, cfg.Robot.Enabled,
 		cfg.Robot.Webhook, cfg.Robot.Secret, cfg.Robot.Keyword, cfg.ScheduleDays, cfg.DarkMode, cfg.FontSize, cfg.FontStyle,
@@ -523,7 +525,7 @@ func writeSnapshot(tx *sql.Tx, before, after State, revision int64) error {
 		cfg.AutoCheckUpdates, cfg.CalendarWheel, cfg.ThemeID, cfg.ThemePreset,
 		string(cfg.ThemeMode), themeChoiceJSON{&cfg.SystemLight}, themeChoiceJSON{&cfg.SystemDark},
 		reminderOptionsJSON[OverdueOptions]{&cfg.OverdueReminder},
-		reminderOptionsJSON[AdvanceOptions]{&cfg.AdvanceReminder}, cfg.CompletedCleanupMinutes)
+		reminderOptionsJSON[AdvanceOptions]{&cfg.AdvanceReminder}, cfg.CompletedCleanupMinutes, cfg.TaskSort.code())
 }
 
 // Persist only changed records, while retaining user-defined order on disk.

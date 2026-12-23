@@ -881,6 +881,25 @@
     "task.editor.subtaskProgressHint": "Choose each subtask's status on the right: Pending, In progress, Completed or Canceled; changes take effect when you save. For recurring tasks, statuses apply only to this occurrence.",
     "storage.migrate.subtaskStatus": "Could not upgrade subtask status data: {1}",
     "validation.subtask.status": "The subtask status is invalid.",
-    "subtask.status.updated": "Subtask status updated: {1}"
+    "subtask.status.updated": "Subtask status updated: {1}",
+    "board.sort": "Sort",
+    "board.sort.default": "Default",
+    "board.sort.manual": "Manual",
+    "board.sort.title": "Name",
+    "board.sort.status": "Status",
+    "board.sort.saved": "Sort order: {1}",
+    "board.action.pin": "Pin",
+    "board.action.unpin": "Unpin",
+    "board.pinned": "Pinned: {1}",
+    "board.unpinned": "Unpinned: {1}",
+    "board.pinnedMark": "Pinned",
+    "board.savedTaskOrder": "Task order saved",
+    "board.dragOrder": "Drag tasks to reorder",
+    "board.dragOrderAndLists": "Drag headings to reorder lists · Drag tasks to reorder",
+    "task.field.pinned": "Pin to top",
+    "task.field.pinnedHelp": "Pinned tasks stay at the top of their list in every sort mode.",
+    "task.details.pinned": "Pinned to top",
+    "validation.settings.taskSort": "Choose a valid task sort order.",
+    "storage.migrate.taskSort": "Could not upgrade task sort data: {1}"
   }
 }
