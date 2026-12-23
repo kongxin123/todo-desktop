@@ -1,8 +1,39 @@
 {
   "page": 2,
   "pages": 10,
-  "total": 46,
+  "total": 47,
   "entries": [
+    {
+      "version": "v0.15.22",
+      "date": "2026-12-23",
+      "sections": [
+        {
+          "kind": "added",
+          "title": "新增",
+          "items": [
+            "任务清单新增排序方式：标题右侧的「排序」可选择「默认」「手动」「按名称」「按状态」，选择后自动保存，重启后保留。默认保持未完成在前、按日期和时间排列；手动按任务在各分类中的先后顺序；按名称按标题不区分大小写；按状态依次为待办、进行中、已逾期、已完成、已取消，同状态再按日期和时间。",
+            "任务清单新增置顶：选中任务后点下方「置顶 / 取消置顶」，或在新建、编辑任务时勾选「置顶」。置顶的任务在各种排序方式下都固定显示在所在清单顶部，行左侧有强调色竖条；任务详情也会显示「已置顶」。",
+            "手动排序：排序方式为「手动」时，可按住任务在所在清单内上下拖动，蓝线提示松手后的插入位置；只能与同清单、同为置顶或未置顶的任务交换位置。新顺序自动保存并保留，拖到其他清单仍会更换分类。"
+          ]
+        },
+        {
+          "kind": "improved",
+          "title": "改进",
+          "items": [
+            "数据库升级到 v30，`tasks` 表新增 `pinned` 列、`settings` 表新增 `task_sort` 列；升级后已有任务默认未置顶、保持原默认排序。旧版 `data.json` 也会读取 `pinned` 与 `taskSort` 字段。",
+            "简体中文、繁體中文和英文语言包补充排序与置顶文案，README 更新任务清单、任务排序、任务置顶和手动排序说明。"
+          ]
+        },
+        {
+          "kind": "fixed",
+          "title": "修复",
+          "items": [
+            "修复任务清单只能按固定规则排列、无法手动调整顺序或让重要任务始终靠前的问题。"
+          ]
+        }
+      ],
+      "download": "https://github.com/kongxin123/todo-desktop/releases/download/v0.15.22/TaskCalendar-ImGui-v0.15.22-windows-x64.zip"
+    },
     {
       "version": "v0.15.21",
       "date": "2026-12-23",
@@ -113,32 +144,6 @@
         }
       ],
       "download": "https://github.com/kongxin123/todo-desktop/releases/download/v0.15.18/TaskCalendar-ImGui-v0.15.18-windows-x64.zip"
-    },
-    {
-      "version": "v0.15.17",
-      "date": "2026-12-21",
-      "sections": [
-        {
-          "kind": "added",
-          "title": "新增",
-          "items": []
-        },
-        {
-          "kind": "improved",
-          "title": "改进",
-          "items": [
-            "优化新建和编辑任务弹窗中的子任务进度列表：每个子任务整行（勾选框和标题）都是可点击区域，点击标题也能切换完成状态，避免小复选框难以点中的问题；勾选状态仍随「保存」写入，周期任务只保存到当前这一次，新建任务按起始日期记录。"
-          ]
-        },
-        {
-          "kind": "fixed",
-          "title": "修复",
-          "items": [
-            "修复新建或编辑任务弹窗中点击子任务复选框无法切换勾选状态的问题；改用整行命中区域后，子任务进度可在保存任务前一并设置。"
-          ]
-        }
-      ],
-      "download": "https://github.com/kongxin123/todo-desktop/releases/download/v0.15.17/TaskCalendar-ImGui-v0.15.17-windows-x64.zip"
     }
   ]
 }

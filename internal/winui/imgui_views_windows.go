@@ -22,6 +22,7 @@ const (
 	imguiCalendar
 	imguiSchedule
 	imguiRepeating
+	imguiTimeline
 )
 
 type calendarView uint8
@@ -110,6 +111,7 @@ type imguiBoard struct {
 	checklist            *imguiBoardChecklist
 	schedule             *imguiBoardSchedule
 	series               *imguiBoardSeries
+	timeline             *imguiBoardTimeline
 	calendarCells        *imguiBoardCalendarCells
 }
 
@@ -263,6 +265,8 @@ func (v *imguiView) drawMain() {
 		count = v.drawBoardSchedule(body)
 	case imguiRepeating:
 		count = v.drawBoardSeries(body)
+	case imguiTimeline:
+		count = v.drawBoardTimeline(body)
 	default:
 		count = v.drawBoardChecklist(body)
 	}
@@ -274,6 +278,9 @@ func (v *imguiView) drawSidebar() {
 	ui.Place(ui.Vec{X: p.X + 4, Y: p.Y + 4})
 	if ui.IconButton(tr("action.new-task"), ui.AddIcon) {
 		draft := tasks.Task{Start: v.a.today, ColorID: tasks.DefaultColorID}
+		if v.mode == imguiTimeline && v.timelineStart != "" {
+			draft.Start = v.timelineStart
+		}
 		if ids := v.filter.CategoryIDs; len(ids) == 1 {
 			draft.CategoryID = ids[0]
 		}
@@ -325,6 +332,9 @@ func (v *imguiView) setBoardMode(mode imguiBoardMode) {
 	// Reopening the calendar starts on the day grid, with the same selected date.
 	v.calendarView, v.wheelAccum, v.calendarAnim, v.calendarShown = calendarDayView, 0, calendarSlide{}, false
 	v.mode = mode
+	if mode == imguiTimeline && v.timelineStart == "" {
+		v.timelineStart = v.a.today
+	}
 	if mode == imguiSchedule {
 		if v.scheduleStart == "" {
 			v.setSchedulePage(v.a.day)
@@ -335,7 +345,7 @@ func (v *imguiView) setBoardMode(mode imguiBoardMode) {
 }
 
 func (v *imguiView) drawBoardTabs(r imguiBoardRect) {
-	keys := [...]string{"board.tab.checklist", "board.tab.calendar", "board.tab.schedule", "board.tab.series"}
+	keys := [...]string{"board.tab.checklist", "board.tab.calendar", "board.tab.schedule", "board.tab.series", "board.tab.timeline"}
 	v.setBoardMode(imguiBoardMode(drawImguiTabs(r, "tab/", keys[:], int(v.mode))))
 }
 
@@ -1966,7 +1976,7 @@ func (v *imguiView) drawBoardActions(r imguiBoardRect, rows []tasks.Occurrence, 
 		{tr("board.action.status"), func() { v.statusEditor(row) }},
 		{tr("board.action.delete"), func() { v.deleteTask(row) }},
 	}
-	if v.mode == imguiChecklist || v.mode == imguiRepeating {
+	if v.mode == imguiChecklist || v.mode == imguiRepeating || v.mode == imguiTimeline {
 		items = append(items, action{tr("board.action.move"), func() { v.moveTask(row) }})
 		if len(row.Task.Subtasks) > 0 {
 			items = append(items, action{tr("board.action.subtasks"), func() { v.subtaskChecklist(row.Ref()) }})
@@ -2010,6 +2020,9 @@ func (v *imguiView) drawBoardHelp(r imguiBoardRect, count int) {
 	if count == 0 && v.mode == imguiRepeating {
 		help = tr("board.help.emptySeries")
 	}
+	if v.mode == imguiTimeline {
+		help = tr("timeline.help")
+	}
 	if count != 0 {
 		name := func(action tasks.Action) string {
 			if action == tasks.NoAction {
@@ -2018,7 +2031,12 @@ func (v *imguiView) drawBoardHelp(r imguiBoardRect, count int) {
 			return actionText(action)
 		}
 		s := v.a.state.Settings
-		help = tr("board.help.shortcuts", name(s.SingleClick), name(s.RightClick), name(s.DoubleClick), name(s.WheelClick), name(s.WheelDoubleClick))
+		shortcuts := tr("board.help.shortcuts", name(s.SingleClick), name(s.RightClick), name(s.DoubleClick), name(s.WheelClick), name(s.WheelDoubleClick))
+		if v.mode == imguiTimeline {
+			help += " · " + shortcuts
+		} else {
+			help = shortcuts
+		}
 	}
 	r.text(help, ui.MutedInk, epSmallFontSize, 0)
 }

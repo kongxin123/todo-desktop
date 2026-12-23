@@ -6,6 +6,7 @@
 #include <cstdlib>
 #include <cstring>
 #include <string>
+#include <unordered_set>
 
 constexpr ImVec4 transparent(0, 0, 0, 0);
 
@@ -79,11 +80,10 @@ void tc_root() {
 void tc_end_root() { ImGui::End(); }
 
 tc_vec tc_mouse_pos() {
-    const ImVec2 p = ImGui::GetIO().MousePos;
-    return {p.x, p.y};
+    return logical(ImGui::GetIO().MousePos);
 }
-// Distance within which a second click still counts as a double-click.
-float tc_mouse_click_slop() { return ImGui::GetIO().MouseDoubleClickMaxDist; }
+// Use the same logical coordinates as widgets at every DPI/font scale.
+float tc_mouse_click_slop() { return ImGui::GetIO().MouseDoubleClickMaxDist / scale(); }
 // Whether the left button is held, for drags that run outside any item.
 int tc_mouse_down() { return ImGui::IsMouseDown(ImGuiMouseButton_Left) ? 1 : 0; }
 
@@ -145,6 +145,22 @@ int tc_child(const char* id, tc_vec size, int flags) {
 }
 void tc_end_child() { ImGui::EndChild(); }
 void tc_set_scroll_x(float offset) { ImGui::SetScrollX(offset * scale()); }
+void tc_set_scroll_y(float offset) { ImGui::SetScrollY(offset * scale()); }
+tc_vec tc_scroll() {
+    return logical({ImGui::GetScrollX(), ImGui::GetScrollY()});
+}
+void tc_content(tc_vec size) { ImGui::Dummy(vec(size)); }
+static std::unordered_set<ImGuiContext*> pointer_canceled_contexts;
+void tc_mark_pointer_canceled() {
+    pointer_canceled_contexts.insert(ImGui::GetCurrentContext());
+}
+void tc_clear_pointer_canceled() {
+    pointer_canceled_contexts.erase(ImGui::GetCurrentContext());
+}
+int tc_pointer_canceled() {
+    const bool canceled = pointer_canceled_contexts.erase(ImGui::GetCurrentContext()) != 0 || ImGui::GetIO().AppFocusLost;
+    return canceled ? 1 : 0;
+}
 // Clips subsequent widgets and drawing to a logical rectangle. Used while a
 // calendar page slides in and out of the card.
 void tc_push_clip_rect(tc_vec min, tc_vec max) { ImGui::PushClipRect(vec(min), vec(max), true); }

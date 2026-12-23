@@ -21,35 +21,40 @@ const (
 var pValidate = user.NewProc("ValidateRect")
 
 type imguiView struct {
-	a              *app
-	main           imguiWindow
-	alert          *imguiWindow
-	alertAt        time.Time
-	trayReleaseAt  time.Time
-	frameErr       error
-	board          imguiBoard
-	mode           imguiBoardMode
-	scheduleStart  tasks.Day
-	scheduleReveal tasks.Day    // Keep an explicitly chosen date visible in a wide grid.
-	calendarView   calendarView  // All three views share the reference day in a.day.
-	calendarAnim   calendarSlide // In-flight page/view slide; dir 0 when idle.
-	calendarShown  bool          // The calendar card has been drawn since it opened.
-	wheelAccum     float32       // Fractional wheel deltas accumulate to one page.
-	filter         tasks.Filter
-	selected       tasks.Ref
-	revision       uint64
-	footer         string
+	a                                *app
+	main                             imguiWindow
+	alert                            *imguiWindow
+	alertAt                          time.Time
+	trayReleaseAt                    time.Time
+	frameErr                         error
+	board                            imguiBoard
+	mode                             imguiBoardMode
+	scheduleStart                    tasks.Day
+	scheduleReveal                   tasks.Day     // Keep an explicitly chosen date visible in a wide grid.
+	calendarView                     calendarView  // All three views share the reference day in a.day.
+	calendarAnim                     calendarSlide // In-flight page/view slide; dir 0 when idle.
+	calendarShown                    bool          // The calendar card has been drawn since it opened.
+	wheelAccum                       float32       // Fractional wheel deltas accumulate to one page.
+	timelineStart                    tasks.Day
+	timelineZoom                     timelineZoom
+	timelineScrollX, timelineScrollY float32
+	timelineScrollReset              bool
+	timelineDrag                     *imguiTimelineDrag
+	filter                           tasks.Filter
+	selected                         tasks.Ref
+	revision                         uint64
+	footer                           string
 
-	modals       []imguiModal
-	modalID      uint64
-	modalSeen    uint64
-	after        []func()
-	clickID      uintptr
-	clickSeq     uintptr
-	clickAction  func()
-	clickRef     tasks.Ref
-	clickAt      ui.Vec    // cursor position of the pending click's release
-	doubleRef    tasks.Ref // second press of a double-click, not yet released
+	modals      []imguiModal
+	modalID     uint64
+	modalSeen   uint64
+	after       []func()
+	clickID     uintptr
+	clickSeq    uintptr
+	clickAction func()
+	clickRef    tasks.Ref
+	clickAt     ui.Vec    // cursor position of the pending click's release
+	doubleRef   tasks.Ref // second press of a double-click, not yet released
 	// Middle-button (wheel button) gestures use their own pending timer so
 	// they never cancel a pending left click and vice versa.
 	middleClickID     uintptr
@@ -58,9 +63,9 @@ type imguiView struct {
 	middleClickRef    tasks.Ref
 	middleClickAt     ui.Vec
 	blankClick        string // column with a pending blank-area single click
-	blankDouble  string    // same column required on the second release
-	dragTask     tasks.Ref
-	dragCategory string
+	blankDouble       string // same column required on the second release
+	dragTask          tasks.Ref
+	dragCategory      string
 	// columnResize holds the category whose width is being dragged, the press
 	// position and its starting width. The width is committed on release.
 	columnResize *imguiColumnResize

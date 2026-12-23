@@ -233,6 +233,13 @@ func ClosePopup()               { C.tc_close_popup() }
 func ClearActive()              { C.tc_clear_active() }
 func EndChild()                 { C.tc_end_child() }
 func SetScrollX(offset float32) { C.tc_set_scroll_x(C.float(offset)) }
+func SetScrollY(offset float32) { C.tc_set_scroll_y(C.float(offset)) }
+func Scroll() Vec               { return logical(C.tc_scroll()) }
+func Content(size Vec)          { C.tc_content(size.native()) }
+func MarkPointerCanceled()      { C.tc_mark_pointer_canceled() }
+func ClearPointerCanceled()     { C.tc_clear_pointer_canceled() }
+func PointerCanceled() bool     { return C.tc_pointer_canceled() != 0 }
+
 // PushClipRect restricts drawing and hit-testing to a logical rectangle until
 // the matching PopClipRect.
 func PushClipRect(from, to Vec) { C.tc_push_clip_rect(from.native(), to.native()) }
@@ -313,9 +320,9 @@ func Button(label string, width float32, kind ButtonKind) bool {
 type Icon uint8
 
 const (
-	AddIcon         Icon = C.TC_ICON_ADD
-	SettingsIcon    Icon = C.TC_ICON_SETTINGS
-	InfoIcon        Icon = C.TC_ICON_INFO
+	AddIcon          Icon = C.TC_ICON_ADD
+	SettingsIcon     Icon = C.TC_ICON_SETTINGS
+	InfoIcon         Icon = C.TC_ICON_INFO
 	NotificationIcon Icon = C.TC_ICON_BELL
 )
 
@@ -471,7 +478,7 @@ func ResolvePaint(paint uint32) uint32 {
 // both are true, so a clicked row does not keep a stray outline.
 type HitState struct {
 	Pressed, Left, Hovered, Active, Right, Double, Focused, Click, NavVisible bool
-	Middle, MiddleDouble                                                       bool
+	Middle, MiddleDouble                                                      bool
 }
 
 func Hit(id string, size Vec) HitState {

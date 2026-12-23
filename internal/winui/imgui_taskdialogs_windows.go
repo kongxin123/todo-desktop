@@ -238,6 +238,32 @@ func (v *imguiView) taskCommitDay(next, original tasks.Task, keep tasks.Ref) tas
 	return day
 }
 
+func timelinePageAfterSave(next tasks.Task, occurrenceDay, from, to tasks.Day) tasks.Day {
+	if next.Start == "" && next.Deadline == "" {
+		return ""
+	}
+	if next.Repeats() {
+		if occurrenceDay < from || occurrenceDay > to {
+			return occurrenceDay
+		}
+		return ""
+	}
+	start, end := next.Start, next.Deadline
+	if start == "" {
+		start = end
+	}
+	if end == "" || end < start {
+		end = start
+	}
+	if start <= to && end >= from {
+		return ""
+	}
+	if next.Start != "" {
+		return next.Start
+	}
+	return next.Deadline
+}
+
 func (v *imguiView) taskEditor(row tasks.Occurrence) {
 	original := row.Task
 	titleKey := "task.editor.title.new"
@@ -424,6 +450,17 @@ func (v *imguiView) taskEditor(row tasks.Occurrence) {
 			// regardless of dates. Turning off the rule leaves for the checklist.
 			if !next.Repeats() {
 				v.setBoardMode(imguiChecklist)
+			}
+		case v.mode == imguiTimeline:
+			// Keep the timeline visible when the saved task still belongs to the
+			// displayed range; otherwise reveal its new date or use the checklist
+			// for an undated task. A recurring task's anchor is not its visible
+			// occurrence, so non-date edits use the committed occurrence day.
+			from, to := v.timelineRange()
+			if next.Start == "" && next.Deadline == "" {
+				v.setBoardMode(imguiChecklist)
+			} else if page := timelinePageAfterSave(next, day, from, to); page != "" {
+				v.setTimelinePage(page)
 			}
 		case v.mode != imguiChecklist:
 			if day == "" {

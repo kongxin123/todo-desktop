@@ -1,8 +1,34 @@
 {
   "page": 3,
   "pages": 10,
-  "total": 46,
+  "total": 47,
   "entries": [
+    {
+      "version": "v0.15.17",
+      "date": "2026-12-21",
+      "sections": [
+        {
+          "kind": "added",
+          "title": "新增",
+          "items": []
+        },
+        {
+          "kind": "improved",
+          "title": "改进",
+          "items": [
+            "优化新建和编辑任务弹窗中的子任务进度列表：每个子任务整行（勾选框和标题）都是可点击区域，点击标题也能切换完成状态，避免小复选框难以点中的问题；勾选状态仍随「保存」写入，周期任务只保存到当前这一次，新建任务按起始日期记录。"
+          ]
+        },
+        {
+          "kind": "fixed",
+          "title": "修复",
+          "items": [
+            "修复新建或编辑任务弹窗中点击子任务复选框无法切换勾选状态的问题；改用整行命中区域后，子任务进度可在保存任务前一并设置。"
+          ]
+        }
+      ],
+      "download": "https://github.com/kongxin123/todo-desktop/releases/download/v0.15.17/TaskCalendar-ImGui-v0.15.17-windows-x64.zip"
+    },
     {
       "version": "v0.15.16",
       "date": "2026-12-21",
@@ -110,31 +136,6 @@
         }
       ],
       "download": "https://github.com/kongxin123/todo-desktop/releases/download/v0.15.13/TaskCalendar-ImGui-v0.15.13-windows-x64.zip"
-    },
-    {
-      "version": "v0.15.12",
-      "date": "2026-12-18",
-      "sections": [
-        {
-          "kind": "added",
-          "title": "新增",
-          "items": []
-        },
-        {
-          "kind": "improved",
-          "title": "改进",
-          "items": [
-            "钉钉推送设置页的 Webhook 和加签密钥改为密码输入框：默认以掩码显示，每个输入框右侧内置眼睛按钮，点击即可单独查看该字段的明文，再次点击恢复掩码；明文时眼睛为睁开样式，掩码时为带斜线样式，悬停提示随状态显示「显示明文 / 隐藏明文」，并支持键盘焦点。",
-            "移除「显示 Webhook 和加签密钥明文」复选框；明文查看状态仅在当前设置页有效、不会保存，切换标签页或重新打开设置后恢复掩码；点击眼睛不会打断正在编辑的输入框光标位置，关键词仍为普通文本框。简体中文、繁體中文、英文语言包与 README 说明同步更新。"
-          ]
-        },
-        {
-          "kind": "fixed",
-          "title": "修复",
-          "items": []
-        }
-      ],
-      "download": "https://github.com/kongxin123/todo-desktop/releases/download/v0.15.12/TaskCalendar-ImGui-v0.15.12-windows-x64.zip"
     }
   ]
 }
