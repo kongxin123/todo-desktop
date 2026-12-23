@@ -887,6 +887,51 @@ func (s *State) SetTaskPinned(id string, pinned bool) error {
 	return nil
 }
 
+// MoveChecklistTask applies a drag in any checklist sort mode. Switching to
+// manual first snapshots the unfiltered display order so unrelated rows (also
+// in other columns or hidden by a filter) do not jump back to creation order.
+// A repeating task moves as a series, with its occurrences kept together.
+func (s *State) MoveChecklistTask(id, before, after string, today Day, now time.Time) error {
+	if (before == "") == (after == "") {
+		return i18n.Error("validation.task.invalidPosition")
+	}
+	target := before
+	if target == "" {
+		target = after
+	}
+	from, to := s.taskIndex(id), s.taskIndex(target)
+	if from < 0 || to < 0 {
+		return i18n.Error("validation.task.notFound")
+	}
+	if s.Tasks[from].CategoryID != s.Tasks[to].CategoryID || s.Tasks[from].Pinned != s.Tasks[to].Pinned {
+		return i18n.Error("validation.task.invalidPosition")
+	}
+	if id == target {
+		return nil
+	}
+	if s.Settings.TaskSort != TaskSortManual {
+		rank := make(map[string]int, len(s.Tasks))
+		for _, row := range s.Checklist(today, Filter{}, now) {
+			if _, ok := rank[row.Task.ID]; !ok {
+				rank[row.Task.ID] = len(rank)
+			}
+		}
+		// Fully cleaned series may not have a visible occurrence; retain them
+		// after the projected tasks, in their original relative order.
+		for _, task := range s.Tasks {
+			if _, ok := rank[task.ID]; !ok {
+				rank[task.ID] = len(rank)
+			}
+		}
+		slices.SortStableFunc(s.Tasks, func(a, b Task) int { return rank[a.ID] - rank[b.ID] })
+	}
+	if err := s.MoveTaskWithinCategory(id, before, after); err != nil {
+		return err
+	}
+	s.Settings.TaskSort = TaskSortManual
+	return nil
+}
+
 // MoveTaskWithinCategory puts task id before or after another task in the same
 // category. It changes only the order of State.Tasks; the other fields of both
 // tasks stay as they are. Tasks in other categories keep their relative order.

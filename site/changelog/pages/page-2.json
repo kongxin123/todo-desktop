@@ -1,8 +1,35 @@
 {
   "page": 2,
   "pages": 9,
-  "total": 44,
+  "total": 45,
   "entries": [
+    {
+      "version": "v0.15.20",
+      "date": "2026-12-21",
+      "sections": [
+        {
+          "kind": "added",
+          "title": "新增",
+          "items": []
+        },
+        {
+          "kind": "improved",
+          "title": "改进",
+          "items": [
+            "新建或编辑任务弹窗、任务详情及「更新子任务进度状态」对话框中的子任务行去掉勾选框，只保留标题与右侧状态选择框；通过状态选择框设置「待办」「进行中」「已完成」或「已取消」。",
+            "子任务状态提示文案、语言包和 README 同步更新，说明子任务通过右侧状态选择框设置状态。"
+          ]
+        },
+        {
+          "kind": "fixed",
+          "title": "修复",
+          "items": [
+            "修复子任务勾选框点击无反应、无法勾选的问题；移除勾选框后不再受该问题影响，状态改由右侧选择框统一设置。"
+          ]
+        }
+      ],
+      "download": "https://github.com/kongxin123/todo-desktop/releases/download/v0.15.20/TaskCalendar-ImGui-v0.15.20-windows-x64.zip"
+    },
     {
       "version": "v0.15.19",
       "date": "2026-12-21",
@@ -114,33 +141,6 @@
         }
       ],
       "download": "https://github.com/kongxin123/todo-desktop/releases/download/v0.15.16/TaskCalendar-ImGui-v0.15.16-windows-x64.zip"
-    },
-    {
-      "version": "v0.15.15",
-      "date": "2026-12-21",
-      "sections": [
-        {
-          "kind": "added",
-          "title": "新增",
-          "items": [
-            "「设置 → 任务 → 列表鼠标动作」新增「滚轮单击」和「滚轮双击」两个动作选项，分别设置按下鼠标滚轮（中键）单击和双击时要执行的动作，可选「仅选择（不执行动作）」「查看任务」「编辑任务」「标记完成」「切换待办 / 完成」或「标记进行中」。适用于任务清单、任务日历右侧当天列表、周期日程和重复任务中的任务；滚轮上下滚动翻页不受影响。滚轮单击会等待系统双击间隔，检测到双击时只执行双击动作；默认两项均为不执行动作，已有数据升级后保持这一默认。"
-          ]
-        },
-        {
-          "kind": "improved",
-          "title": "改进",
-          "items": [
-            "任务视图底部提示补充显示「滚轮单击」和「滚轮双击」当前对应的动作，设置页新增滚轮中键的操作说明；简体中文、繁體中文和英文语言包同步更新。",
-            "数据库升级到 v28，新增滚轮单击和滚轮双击动作字段，升级保留已有任务、状态历史和鼠标动作设置。"
-          ]
-        },
-        {
-          "kind": "fixed",
-          "title": "修复",
-          "items": []
-        }
-      ],
-      "download": "https://github.com/kongxin123/todo-desktop/releases/download/v0.15.15/TaskCalendar-ImGui-v0.15.15-windows-x64.zip"
     }
   ]
 }

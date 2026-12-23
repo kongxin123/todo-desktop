@@ -1181,16 +1181,10 @@ func (v *imguiView) drawBoardChecklist(r imguiBoardRect) int {
 		line := imguiBoardRect{r.x, r.y + 19, r.w, 24}
 		line.text(tr("board.checklistHeading", tr("board.count", count)), ui.Ink, epFontSize, 0)
 		sortWidth := v.drawChecklistSort(line)
-		if len(c.columns) > 1 {
-			hint := tr("board.dragTasks")
-			if len(v.a.state.Categories) > 1 {
-				hint = tr("board.dragTasksAndLists")
-			}
-			if v.a.state.Settings.TaskSort == tasks.TaskSortManual {
-				hint = tr("board.dragOrder")
-				if len(v.a.state.Categories) > 1 {
-					hint = tr("board.dragOrderAndLists")
-				}
+		if count > 1 {
+			hint := tr("board.dragOrder")
+			if len(c.columns) > 1 && len(v.a.state.Categories) > 1 {
+				hint = tr("board.dragOrderAndLists")
 			}
 			imguiBoardRect{line.x, line.y, max(0, line.w-sortWidth), line.h}.text(hint, ui.MutedInk, epSmallFontSize, 1)
 		}
@@ -1237,10 +1231,12 @@ func (v *imguiView) drawChecklistSort(line imguiBoardRect) float32 {
 	return total
 }
 
-// reorderTask moves a task before or after another task in its category. It
-// backs the manual-order drag and drop in the checklist.
+// reorderTask saves the displayed order and selects manual sorting in the same
+// transaction, so automatic sort modes cannot undo a successful drop.
 func (v *imguiView) reorderTask(id, before, after string) {
-	if err := v.update(func(s *tasks.State) error { return s.MoveTaskWithinCategory(id, before, after) }); err != nil {
+	if err := v.update(func(s *tasks.State) error {
+		return s.MoveChecklistTask(id, before, after, v.a.today, time.Now())
+	}); err != nil {
 		v.warn(trError(err))
 		return
 	}
@@ -1284,9 +1280,7 @@ func (v *imguiView) toggleTaskPinned(row tasks.Occurrence) {
 }
 
 func (v *imguiView) drawBoardColumns(r imguiBoardRect, columns []imguiBoardColumn) {
-	manualOrder := v.a.state.Settings.TaskSort == tasks.TaskSortManual
-	dragEnabled := (len(columns) > 1 || manualOrder) && len(v.modals) == 0 && v.alert == nil
-	reorderEnabled := dragEnabled && manualOrder
+	dragEnabled := len(v.modals) == 0 && v.alert == nil
 	crossCategory := len(columns) > 1
 	categoryCount := len(v.a.state.Categories)
 	sortEnabled := dragEnabled && len(v.filter.CategoryIDs) == 0 && categoryCount > 1
@@ -1369,7 +1363,7 @@ func (v *imguiView) drawBoardColumns(r imguiBoardRect, columns []imguiBoardColum
 				blankClick, blankDouble = blankAction(settings.BlankClick), blankAction(settings.BlankDoubleClick)
 			}
 			list := imguiBoardRect{x, start.Y + checklistTitleHeight, width, room.Y - checklistTitleHeight}
-			v.drawBoardTaskList(list, id, column.id, column.rows, 0, dragEnabled, blankClick, blankDouble, reorderEnabled)
+			v.drawBoardTaskList(list, id, column.id, column.rows, 0, dragEnabled, blankClick, blankDouble, dragEnabled)
 		}
 		if categoryFrom >= 0 {
 			// The first column's width is enough: drop slots span every gap.
@@ -1525,8 +1519,8 @@ func (v *imguiView) drawBoardTaskList(r imguiBoardRect, id, categoryID string, r
 		if titleWidth != 0 {
 			height = epTableHeight
 		}
-		// Manual order lets a dragged row drop before or after another row of
-		// the same column and pinned group. Other columns keep their own drop
+		// A dragged row can drop before or after another row of the same column
+		// and pinned group in any sort mode. Other columns keep their own drop
 		// targets for moving a task to another category.
 		var dragSource tasks.Occurrence
 		dragInColumn := false
@@ -1553,18 +1547,19 @@ func (v *imguiView) drawBoardTaskList(r imguiBoardRect, id, categoryID string, r
 				v.dragTask = ref
 				v.cancelClick()
 			}
+			var orderMark imguiBoardRect
 			if dragInColumn && row.Task.ID != dragSource.Task.ID && row.Task.Pinned == dragSource.Task.Pinned {
 				dragID, targetID := dragSource.Task.ID, row.Task.ID
-				key := imguiBoardIDs.Replace(targetID)
+				key := imguiBoardIDs.Replace(targetID) + "/" + string(ref.Day)
 				drop := ui.DropTarget(ui.TaskDrag, "order/"+id+"/"+key, imguiBoardPoint(line.x, line.y), imguiBoardPoint(line.x+width, line.y+height))
 				if drop != ui.NoDrop {
 					// The half of the row under the pointer decides whether the
 					// dragged task lands before or after this row.
 					before := ui.MousePos().Y < line.y+height/2
 					if before {
-						imguiBoardRect{line.x, line.y - 1, line.w, 2}.box(ui.Accent, ui.NoColor, 0)
+						orderMark = imguiBoardRect{line.x, line.y, line.w, 2}
 					} else {
-						imguiBoardRect{line.x, line.y + line.h - 1, line.w, 2}.box(ui.Accent, ui.NoColor, 0)
+						orderMark = imguiBoardRect{line.x, line.y + line.h - 2, line.w, 2}
 					}
 					if drop == ui.DropDelivered {
 						if before {
@@ -1584,6 +1579,23 @@ func (v *imguiView) drawBoardTaskList(r imguiBoardRect, id, categoryID string, r
 				continue
 			}
 			v.paintBoardRow(line, row, ref, hit, titleWidth)
+			// Paint after the opaque row background so the insertion line stays visible.
+			orderMark.box(ui.Accent, ui.NoColor, 0)
+		}
+		// The empty space below the final row is also an append target. Keep
+		// pinned and unpinned groups separate, just like the row targets above.
+		if dragInColumn && len(rows) > 0 {
+			last := rows[len(rows)-1]
+			y := start.Y + float32(len(rows))*height
+			if last.Task.ID != dragSource.Task.ID && last.Task.Pinned == dragSource.Task.Pinned && y < r.y+r.h {
+				drop := ui.DropTarget(ui.TaskDrag, "order-tail/"+id, imguiBoardPoint(start.X, y), imguiBoardPoint(start.X+width, r.y+r.h))
+				if drop != ui.NoDrop {
+					imguiBoardRect{start.X, y, width, 2}.box(ui.Accent, ui.NoColor, 0)
+				}
+				if drop == ui.DropDelivered {
+					v.onFrame(func() { v.reorderTask(dragSource.Task.ID, "", last.Task.ID) })
+				}
+			}
 		}
 		if (blankClick != nil || blankDouble != nil) && v.dragTask.TaskID == "" && v.dragCategory == "" {
 			y := max(r.y, start.Y+float32(len(rows))*height)
