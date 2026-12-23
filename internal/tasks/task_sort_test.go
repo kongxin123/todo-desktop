@@ -4,6 +4,7 @@ import (
 	_ "embed"
 	"path/filepath"
 	"reflect"
+	"slices"
 	"testing"
 	"time"
 
@@ -80,6 +81,120 @@ func TestPinnedTasksSortFirstInEveryMode(t *testing.T) {
 	s.Settings.TaskSort = tasks.TaskSortDefault
 	if rows := s.Checklist(today, tasks.Filter{}, time.Time{}); rows[0].Task.Title != "Delta" {
 		t.Fatalf("unpinning did not restore the default order: %v", checklistTitles(rows))
+	}
+}
+
+func TestMoveChecklistTaskStartsManualOrderFromDisplayedOrder(t *testing.T) {
+	const today tasks.Day = "2026-12-10"
+	for _, mode := range tasks.TaskSorts {
+		t.Run(string(mode), func(t *testing.T) {
+			s := sortTestState(t)
+			if err := s.SetTaskPinned(s.Tasks[1].ID, true); err != nil {
+				t.Fatal(err)
+			}
+			s.Settings.TaskSort = mode
+			rows := s.Checklist(today, tasks.Filter{}, time.Time{})
+			var unpinned []tasks.Occurrence
+			for _, row := range rows {
+				if !row.Task.Pinned {
+					unpinned = append(unpinned, row)
+				}
+			}
+			if len(unpinned) < 2 {
+				t.Fatalf("not enough eligible rows for drag: %+v", unpinned)
+			}
+			before := checklistTitles(rows)
+			if err := s.MoveChecklistTask(unpinned[0].Task.ID, "", unpinned[len(unpinned)-1].Task.ID, today, time.Time{}); err != nil {
+				t.Fatal(err)
+			}
+			if s.Settings.TaskSort != tasks.TaskSortManual {
+				t.Fatalf("drag left sort mode %q, want manual", s.Settings.TaskSort)
+			}
+			got := checklistTitles(s.Checklist(today, tasks.Filter{}, time.Time{}))
+			want := append([]string(nil), before...)
+			// The displayed source goes after the original last eligible row.
+			sourceTitle := unpinned[0].Task.Title
+			targetTitle := unpinned[len(unpinned)-1].Task.Title
+			from := slices.Index(want, sourceTitle)
+			want = slices.Delete(want, from, from+1)
+			to := slices.Index(want, targetTitle)
+			want = slices.Insert(want, to+1, sourceTitle)
+			if !reflect.DeepEqual(got, want) {
+				t.Fatalf("dragged order = %v, want %v", got, want)
+			}
+		})
+	}
+}
+
+func TestMoveChecklistTaskKeepsOtherCategoriesInTheirDisplayedOrder(t *testing.T) {
+	const today tasks.Day = "2026-12-10"
+	s := sortTestState(t)
+	if err := s.PutCategory("", "Work"); err != nil {
+		t.Fatal(err)
+	}
+	work := s.Categories[0].ID
+	for _, task := range s.Tasks {
+		if task.Title == "Bravo" || task.Title == "Charlie" {
+			if err := s.MoveTask(task.ID, work); err != nil {
+				t.Fatal(err)
+			}
+		}
+	}
+	s.Settings.TaskSort = tasks.TaskSortTitle
+	before := s.Checklist(today, tasks.Filter{}, time.Time{})
+	var workRows []tasks.Occurrence
+	var otherBefore []string
+	for _, row := range before {
+		if row.Task.CategoryID == work {
+			workRows = append(workRows, row)
+		} else {
+			otherBefore = append(otherBefore, row.Task.Title)
+		}
+	}
+	if len(workRows) != 2 {
+		t.Fatalf("work rows = %+v", workRows)
+	}
+	if err := s.MoveChecklistTask(workRows[0].Task.ID, "", workRows[1].Task.ID, today, time.Time{}); err != nil {
+		t.Fatal(err)
+	}
+	var otherAfter []string
+	for _, row := range s.Checklist(today, tasks.Filter{}, time.Time{}) {
+		if row.Task.CategoryID != work {
+			otherAfter = append(otherAfter, row.Task.Title)
+		}
+	}
+	if !reflect.DeepEqual(otherAfter, otherBefore) {
+		t.Fatalf("other category order changed from %v to %v", otherBefore, otherAfter)
+	}
+}
+
+func TestMoveChecklistTaskRejectsCrossCategoryAndPinnedGroup(t *testing.T) {
+	s := sortTestState(t)
+	if err := s.PutCategory("", "Work"); err != nil {
+		t.Fatal(err)
+	}
+	work := s.Categories[0].ID
+	if err := s.MoveTask(s.Tasks[0].ID, work); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.SetTaskPinned(s.Tasks[1].ID, true); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.MoveChecklistTask(s.Tasks[0].ID, s.Tasks[1].ID, "", "2026-12-10", time.Time{}); err == nil {
+		t.Fatal("cross-category drag should fail")
+	}
+	// Same category but different pinned group is still not a valid reorder.
+	if err := s.MoveTask(s.Tasks[1].ID, work); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.MoveChecklistTask(s.Tasks[0].ID, s.Tasks[1].ID, "", "2026-12-10", time.Time{}); err == nil {
+		t.Fatal("cross-pinned-group drag should fail")
+	}
+	if err := s.MoveChecklistTask(s.Tasks[1].ID, s.Tasks[0].ID, "", "2026-12-10", time.Time{}); err == nil {
+		t.Fatal("cross-category drag should fail")
+	}
+	if err := s.MoveChecklistTask(s.Tasks[0].ID, "", "", "2026-12-10", time.Time{}); err == nil {
+		t.Fatal("drag without a target should fail")
 	}
 }
 
