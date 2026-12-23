@@ -900,6 +900,24 @@
     "task.field.pinnedHelp": "置頂的任務會在各種排序方式下固定顯示在所屬清單頂部。",
     "task.details.pinned": "已置頂",
     "validation.settings.taskSort": "任務排序方式無效",
-    "storage.migrate.taskSort": "無法升級任務排序資料：{1}"
+    "storage.migrate.taskSort": "無法升級任務排序資料：{1}",
+    "storage.migrate.subtaskSchedule": "無法升級子任務截止時間與提醒資料：{1}",
+    "subtask.schedule.editButton": "設定截止與提醒…",
+    "subtask.schedule.none": "未設定截止時間與提醒",
+    "subtask.schedule.deadlineSummary": "截止 {1}",
+    "subtask.schedule.reminderFixed": "提醒 {1}",
+    "subtask.schedule.reminderRelative": "提醒：任務時間前 {1} 分鐘",
+    "subtask.schedule.reminderDeadline": "提醒：截止前 {1} 分鐘",
+    "subtask.schedule.separator": " · ",
+    "subtask.schedule.title": "子任務截止與提醒 · {1}",
+    "subtask.schedule.repeatingScope": "週期任務不支援子任務截止日期；子任務的提醒按每次發生日期生效。",
+    "subtask.schedule.repeatingDeadlineHelp": "週期任務不支援截止日期，已停用並清空。",
+    "subtask.schedule.help": "子任務提醒跟隨主任務的通知方式；主任務未開啟提醒時，子任務提醒仍會按這裡的時間發送。",
+    "subtask.schedule.deliveryFollowsTask": "通知方式跟隨主任務設定。",
+    "subtask.schedule.saved": "子任務截止時間與提醒已儲存",
+    "task.editor.subtaskScheduleHint": "每個子任務可單獨設定截止時間和提醒；週期任務的子任務截止日期不可用，提醒按每次發生日期生效。",
+    "notifications.kind.subtask": "子任務提醒",
+    "reminder.title.subtask": "{1} · 子任務提醒",
+    "reminder.push.subtaskTitle": "子任務提醒"
   }
 }

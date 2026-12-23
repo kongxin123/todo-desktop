@@ -98,6 +98,10 @@ func (s *State) CleanCompleted(now time.Time) (removed int, changed bool) {
 					if len(t.Subtasks[i].Statuses) == 0 {
 						t.Subtasks[i].Statuses = nil
 					}
+					delete(t.Subtasks[i].Receipts, day)
+					if len(t.Subtasks[i].Receipts) == 0 {
+						t.Subtasks[i].Receipts = nil
+					}
 				}
 				if t.Cleaned == nil {
 					t.Cleaned = make(map[Day]struct{})

@@ -140,6 +140,8 @@ func notificationKindKey(kind tasks.NotificationKind) string {
 		return "overdue"
 	case tasks.NotificationAdvance:
 		return "advance"
+	case tasks.NotificationSubtask:
+		return "subtask"
 	default:
 		return "reminder"
 	}

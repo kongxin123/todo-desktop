@@ -277,6 +277,9 @@ func reminderTimes(c *i18n.Catalog, item tasks.Reminder) string {
 
 // reminderTitle labels the popup by what it is asking the user to notice.
 func reminderTitle(item tasks.Reminder) string {
+	if item.Key.SubtaskID != "" {
+		return tr("reminder.title.subtask", tr("app.name"))
+	}
 	switch item.Key.Kind {
 	case tasks.DeadlineStrong:
 		return tr("reminder.title.deadline", tr("app.name"))
@@ -309,6 +312,9 @@ func reminderHint(item tasks.Reminder) string {
 // language so a push reads like the notification it mirrors.
 func pushBody(item tasks.Reminder) string {
 	title := tr("reminder.push.title")
+	if item.Key.SubtaskID != "" {
+		title = tr("reminder.push.subtaskTitle")
+	}
 	switch item.Key.Kind {
 	case tasks.DeadlineStrong:
 		title = tr("reminder.push.deadlineTitle")

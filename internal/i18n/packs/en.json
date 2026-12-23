@@ -900,6 +900,24 @@
     "task.field.pinnedHelp": "Pinned tasks stay at the top of their list in every sort mode.",
     "task.details.pinned": "Pinned to top",
     "validation.settings.taskSort": "Choose a valid task sort order.",
-    "storage.migrate.taskSort": "Could not upgrade task sort data: {1}"
+    "storage.migrate.taskSort": "Could not upgrade task sort data: {1}",
+    "storage.migrate.subtaskSchedule": "Could not upgrade subtask deadlines and reminders: {1}",
+    "subtask.schedule.editButton": "Deadline & reminder…",
+    "subtask.schedule.none": "No deadline or reminder",
+    "subtask.schedule.deadlineSummary": "Due {1}",
+    "subtask.schedule.reminderFixed": "Reminder {1}",
+    "subtask.schedule.reminderRelative": "Reminder {1} min before task time",
+    "subtask.schedule.reminderDeadline": "Reminder {1} min before deadline",
+    "subtask.schedule.separator": " · ",
+    "subtask.schedule.title": "Subtask deadline & reminder · {1}",
+    "subtask.schedule.repeatingScope": "Recurring tasks cannot have subtask deadlines; subtask reminders fire on each occurrence date.",
+    "subtask.schedule.repeatingDeadlineHelp": "Recurring tasks cannot have deadlines. The field is disabled and cleared.",
+    "subtask.schedule.help": "Subtask reminders use the parent task's notification method; they still fire at this time even if the parent reminder is off.",
+    "subtask.schedule.deliveryFollowsTask": "Notification method follows the parent task.",
+    "subtask.schedule.saved": "Subtask deadline and reminder saved",
+    "task.editor.subtaskScheduleHint": "Each subtask can have its own deadline and reminder; recurring tasks have no subtask deadline and reminders fire on each occurrence date.",
+    "notifications.kind.subtask": "Subtask reminder",
+    "reminder.title.subtask": "{1} · Subtask reminder",
+    "reminder.push.subtaskTitle": "Subtask reminder"
   }
 }

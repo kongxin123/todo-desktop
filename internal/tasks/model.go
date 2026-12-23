@@ -540,6 +540,7 @@ func (s State) clone() State {
 		t.Subtasks = slices.Clone(t.Subtasks)
 		for i := range t.Subtasks {
 			t.Subtasks[i].Statuses = maps.Clone(t.Subtasks[i].Statuses)
+			t.Subtasks[i].Receipts = maps.Clone(t.Subtasks[i].Receipts)
 		}
 	}
 	return s
@@ -650,6 +651,7 @@ func (s *State) PutTaskAt(t Task, now time.Time) error {
 		return err
 	}
 	t.Subtasks = items
+	t.normalizeSubtaskSchedule()
 	if err := s.validateTask(t); err != nil {
 		return err
 	}

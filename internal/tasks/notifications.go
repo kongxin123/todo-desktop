@@ -18,6 +18,7 @@ const (
 	NotificationDeadlineStrong NotificationKind = "deadline-strong"
 	NotificationOverdue        NotificationKind = "overdue"
 	NotificationAdvance        NotificationKind = "advance"
+	NotificationSubtask        NotificationKind = "subtask"
 )
 
 // MaxNotifications bounds the saved history. Older unpinned entries are
@@ -29,10 +30,13 @@ const MaxNotifications = 300
 // DingTalk, and each independent delivery becomes its own entry so the panel
 // can show which channel already handled it.
 type Notification struct {
-	ID        string           `json:"id"`
-	Kind      NotificationKind `json:"kind,omitempty"`
-	TaskID    string           `json:"taskId,omitempty"`
-	TaskTitle string           `json:"taskTitle,omitempty"`
+	ID     string           `json:"id"`
+	Kind   NotificationKind `json:"kind,omitempty"`
+	TaskID string           `json:"taskId,omitempty"`
+	// SubtaskID marks a reminder that belongs to one subtask rather than the
+	// parent task.
+	SubtaskID string `json:"subtaskId,omitempty"`
+	TaskTitle string `json:"taskTitle,omitempty"`
 	// Body is the pre-rendered time line, so the panel shows the message as it
 	// was announced even after the task is edited or deleted.
 	Body string    `json:"body,omitempty"`
@@ -65,6 +69,7 @@ func NotificationFrom(item Reminder, created time.Time, desktop, pushed bool) No
 		ID:        newNotificationID(created),
 		Kind:      reminderNotificationKind(item.Key),
 		TaskID:    item.Key.TaskID,
+		SubtaskID: item.Key.SubtaskID,
 		TaskTitle: item.Title,
 		Body:      NotificationBody(item),
 		At:        created,
@@ -85,7 +90,7 @@ func (s *State) RecordNotification(item Reminder, created time.Time, desktop, pu
 	kind := reminderNotificationKind(item.Key)
 	for i := range s.Notifications {
 		n := &s.Notifications[i]
-		if n.TaskID != item.Key.TaskID || n.Kind != kind || n.Day != item.Key.Day || n.Slot != item.Key.DueUnix {
+		if n.TaskID != item.Key.TaskID || n.SubtaskID != item.Key.SubtaskID || n.Kind != kind || n.Day != item.Key.Day || n.Slot != item.Key.DueUnix {
 			continue
 		}
 		n.Desktop, n.Pushed = n.Desktop || desktop, n.Pushed || pushed
@@ -95,6 +100,9 @@ func (s *State) RecordNotification(item Reminder, created time.Time, desktop, pu
 }
 
 func reminderNotificationKind(key ReminderKey) NotificationKind {
+	if key.SubtaskID != "" {
+		return NotificationSubtask
+	}
 	switch key.Kind {
 	case DeadlineReminder:
 		return NotificationDeadline

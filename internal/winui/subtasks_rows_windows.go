@@ -20,7 +20,10 @@ type subtaskRow struct {
 func newSubtaskRows(items []tasks.Subtask) ([]subtaskRow, int) {
 	rows := make([]subtaskRow, 0, len(items)+1)
 	for i, item := range items {
-		rows = append(rows, subtaskRow{key: i + 1, item: tasks.Subtask{ID: item.ID, Title: item.Title}})
+		// Keep the subtask's deadline and reminder while the definitions
+		// dialog edits its title; the task editor owns those fields.
+		item.Statuses, item.Receipts = nil, nil
+		rows = append(rows, subtaskRow{key: i + 1, item: item})
 	}
 	nextKey := len(rows) + 1
 	rows = append(rows, subtaskRow{key: nextKey, ghost: true})

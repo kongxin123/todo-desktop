@@ -300,11 +300,11 @@ func readSnapshot(tx *sql.Tx) (State, int64, error) {
 	}); err != nil {
 		return State{}, 0, err
 	}
-	if err = eachRow(tx, `SELECT id, kind, task_id, task_title, body, at_unix, day, slot, desktop, pushed, read, pinned
+	if err = eachRow(tx, `SELECT id, kind, task_id, subtask_id, task_title, body, at_unix, day, slot, desktop, pushed, read, pinned
 		FROM notifications ORDER BY position, id`, func(r *sql.Rows) error {
 		var n Notification
 		var at int64
-		if err := r.Scan(&n.ID, &n.Kind, &n.TaskID, &n.TaskTitle, &n.Body, &at, &n.Day, &n.Slot,
+		if err := r.Scan(&n.ID, &n.Kind, &n.TaskID, &n.SubtaskID, &n.TaskTitle, &n.Body, &at, &n.Day, &n.Slot,
 			&n.Desktop, &n.Pushed, &n.Read, &n.Pinned); err != nil {
 			return err
 		}
@@ -677,14 +677,14 @@ func writeNotifications(exec func(string, ...any) error, before, after []Notific
 		if old, exists := findNotification(before, n.ID); exists && old == n {
 			continue
 		}
-		if err := exec(`INSERT INTO notifications (id, position, kind, task_id, task_title, body, at_unix, day, slot, desktop, pushed, read, pinned)
-			VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+		if err := exec(`INSERT INTO notifications (id, position, kind, task_id, subtask_id, task_title, body, at_unix, day, slot, desktop, pushed, read, pinned)
+			VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
 			ON CONFLICT(id) DO UPDATE SET position = excluded.position, kind = excluded.kind,
-			task_id = excluded.task_id, task_title = excluded.task_title, body = excluded.body,
+			task_id = excluded.task_id, subtask_id = excluded.subtask_id, task_title = excluded.task_title, body = excluded.body,
 			at_unix = excluded.at_unix, day = excluded.day, slot = excluded.slot,
 			desktop = excluded.desktop, pushed = excluded.pushed,
 			read = excluded.read, pinned = excluded.pinned`,
-			n.ID, pos, n.Kind, n.TaskID, n.TaskTitle, n.Body, n.At.Unix(), n.Day, n.Slot,
+			n.ID, pos, n.Kind, n.TaskID, n.SubtaskID, n.TaskTitle, n.Body, n.At.Unix(), n.Day, n.Slot,
 			n.Desktop, n.Pushed, n.Read, n.Pinned); err != nil {
 			return err
 		}

@@ -331,7 +331,10 @@ const (
 
 type ReminderKey struct {
 	Ref
-	Kind ReminderKind
+	// SubtaskID is set only for a subtask's own reminder; an empty ID is the
+	// parent task's reminder.
+	SubtaskID string
+	Kind      ReminderKind
 	// Keep the existing receipt format: the trigger is DueUnix minus the lead.
 	// A fixed clock is its own anchor with zero lead, independent of Task.Clock.
 	// For deadline reminders DueUnix is the deadline anchor time.
@@ -596,6 +599,7 @@ func (s State) DueReminders(now time.Time) []Reminder {
 			}
 		}
 		out = append(out, s.advanceReminders(t, now)...)
+		out = append(out, s.subtaskDueReminders(t, now)...)
 	}
 	sortReminders(out)
 	return out
@@ -797,6 +801,9 @@ func (s *State) RecordReminder(key ReminderKey, acknowledged, pushed bool, loc *
 		t.DeadlineReceipt = &receipt
 		return nil
 	case OccurrenceReminder:
+		if key.SubtaskID != "" {
+			return s.recordSubtaskReminder(t, key, acknowledged, pushed, loc)
+		}
 		if !t.Reminder.Enabled || !t.occursOn(key.Day) || key != t.reminderOn(key.Day, loc).Key {
 			return ErrStaleReminder
 		}
@@ -883,6 +890,35 @@ func (s *State) RecordReminder(key ReminderKey, acknowledged, pushed bool, loc *
 	default:
 		return ErrStaleReminder
 	}
+}
+
+// recordSubtaskReminder stores acknowledgement and push state for one
+// subtask reminder on its occurrence, matching the schedule currently saved.
+func (s *State) recordSubtaskReminder(t *Task, key ReminderKey, acknowledged, pushed bool, loc *time.Location) error {
+	j := slices.IndexFunc(t.Subtasks, func(item Subtask) bool { return item.ID == key.SubtaskID })
+	if j < 0 || !t.occursOn(key.Day) || t.cleanedOn(key.Day) {
+		return ErrStaleReminder
+	}
+	item := &t.Subtasks[j]
+	expected := t.subtaskReminderOn(*item, key.Day, loc)
+	if expected.Key != key {
+		return ErrStaleReminder
+	}
+	if row := occurrence(*t, key.Day, time.Now()); row.SubtaskStatus(*item).Closed() {
+		return ErrStaleReminder
+	}
+	day := t.subtaskDay(key.Day)
+	if item.Receipts == nil {
+		item.Receipts = make(map[Day]ReminderReceipt)
+	}
+	r := item.Receipts[day]
+	if !r.matches(key) {
+		r = ReminderReceipt{DueUnix: key.DueUnix, LeadMinutes: key.LeadMinutes}
+	}
+	r.Acknowledged = r.Acknowledged || acknowledged
+	r.Pushed = r.Pushed || pushed
+	item.Receipts[day] = r
+	return nil
 }
 
 func (t *Task) deadlineReceipt(anchorUnix int64) DeadlineReceipt {

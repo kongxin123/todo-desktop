@@ -101,9 +101,11 @@ func (v *imguiView) editSubtaskDefinitions(draft *tasks.Task) {
 }
 
 // The read-only task view is separate from this dialog. Changing a subtask's
-// status here saves immediately against the occurrence the user opened.
+// status here saves immediately against the occurrence the user opened; the
+// deadline and reminder of each item can be edited in place from the same
+// dialog.
 func (v *imguiView) subtaskChecklist(ref tasks.Ref) {
-	v.open(tr("subtask.checklist.title"), ui.Vec{X: 550, Y: 426}, func() {
+	v.open(tr("subtask.checklist.title"), ui.Vec{X: 600, Y: 470}, func() {
 		row, ok := v.a.state.Occurrence(ref, time.Now())
 		if ui.Child("subtask-checklist", imguiTaskDialogBodySize(), ui.ChildPadding) {
 			if !ok || len(row.Task.Subtasks) == 0 {
@@ -126,6 +128,13 @@ func (v *imguiView) subtaskChecklist(ref tasks.Ref) {
 							v.notice(tr("subtask.status.updated", statusText(status)))
 						}
 					}
+					ui.Space(2)
+					ui.Text(subtaskScheduleSummary(row.Task, item), ui.TextSmall)
+					ui.SameLine()
+					if ui.Button(tr("subtask.schedule.editButton")+"###subtask-schedule", 0, ui.Link) {
+						v.editSubtaskSchedule(row, item)
+					}
+					ui.Space(6)
 					ui.PopID()
 				}
 			}

@@ -22,6 +22,9 @@ type taskReminderDraft struct {
 	delivery      tasks.ReminderDelivery
 	deadline      bool // the edited task has a deadline date
 	deadlineClock bool // the edited task has a deadline time
+	// subtask hides the delivery selector: a subtask reminder follows the
+	// parent task's notification method and only its time is edited here.
+	subtask bool
 }
 
 const (
@@ -31,13 +34,17 @@ const (
 )
 
 func newTaskReminderDraft(t tasks.Task) taskReminderDraft {
-	r := t.Reminder
+	return newReminderDraft(t.Reminder, t.Clock, false)
+}
+
+func newReminderDraft(r tasks.ReminderOptions, taskClock string, subtask bool) taskReminderDraft {
 	draft := taskReminderDraft{
 		enabled:  r.Enabled,
 		mode:     reminderModeFixed,
 		clock:    r.Clock,
 		lead:     strconv.Itoa(r.LeadMinutes),
 		delivery: r.Delivery,
+		subtask:  subtask,
 	}
 	switch {
 	case r.Anchor == tasks.ReminderAnchorDeadline:
@@ -56,7 +63,7 @@ func newTaskReminderDraft(t tasks.Task) taskReminderDraft {
 	}
 	clock := r.Clock
 	if clock == "" {
-		clock = t.Clock
+		clock = taskClock
 	}
 	if at, ok := tasks.ParseClock(clock); ok {
 		draft.clock = at
@@ -196,27 +203,31 @@ func (v *imguiView) drawTaskReminder(d *taskReminderDraft, deadline tasks.Day) {
 		}
 	}
 
-	ui.Text(tr("reminder.settings.delivery.label"), ui.TextRegular)
-	ui.SameLine()
-	if ui.Combo("reminder-delivery", imguiTaskReminderDeliveryText(d.delivery), 218) {
-		for _, delivery := range [...]tasks.ReminderDelivery{tasks.ReminderDesktop, tasks.ReminderDingTalk, tasks.ReminderBoth} {
-			if imguiTaskDialogOption("delivery/"+string(delivery), imguiTaskReminderDeliveryText(delivery), d.delivery == delivery) {
-				d.delivery = delivery
+	if d.subtask {
+		ui.Wrap(tr("subtask.schedule.deliveryFollowsTask"), ui.TextMuted)
+	} else {
+		ui.Text(tr("reminder.settings.delivery.label"), ui.TextRegular)
+		ui.SameLine()
+		if ui.Combo("reminder-delivery", imguiTaskReminderDeliveryText(d.delivery), 218) {
+			for _, delivery := range [...]tasks.ReminderDelivery{tasks.ReminderDesktop, tasks.ReminderDingTalk, tasks.ReminderBoth} {
+				if imguiTaskDialogOption("delivery/"+string(delivery), imguiTaskReminderDeliveryText(delivery), d.delivery == delivery) {
+					d.delivery = delivery
+				}
+			}
+			ui.EndCombo()
+		}
+		if d.delivery != tasks.ReminderDesktop && !v.a.state.Settings.Robot.Enabled {
+			messageKey := "reminder.settings.delivery.desktopFallback"
+			if d.delivery == tasks.ReminderDingTalk {
+				messageKey = "reminder.settings.delivery.noDelivery"
+			}
+			ui.Wrap(tr(messageKey), ui.TextDanger)
+			if ui.Button(tr("reminder.settings.delivery.configureDingTalk")+"###configure-dingtalk", 136, ui.Plain) {
+				v.settingsEditor()
 			}
 		}
-		ui.EndCombo()
+		ui.Wrap(tr("reminder.settings.help"), ui.TextMuted)
 	}
-	if d.delivery != tasks.ReminderDesktop && !v.a.state.Settings.Robot.Enabled {
-		messageKey := "reminder.settings.delivery.desktopFallback"
-		if d.delivery == tasks.ReminderDingTalk {
-			messageKey = "reminder.settings.delivery.noDelivery"
-		}
-		ui.Wrap(tr(messageKey), ui.TextDanger)
-		if ui.Button(tr("reminder.settings.delivery.configureDingTalk")+"###configure-dingtalk", 136, ui.Plain) {
-			v.settingsEditor()
-		}
-	}
-	ui.Wrap(tr("reminder.settings.help"), ui.TextMuted)
 	// The task's own overdue and advance policies sit under the ordinary
 	// reminder: they share the same delivery choice but keep their own timing.
 }

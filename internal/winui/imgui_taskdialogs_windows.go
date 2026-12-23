@@ -161,8 +161,9 @@ func imguiTaskDialogSwatch(pos ui.Vec, rgb uint32) {
 }
 
 // imguiTaskDialogSubtask draws one read-only subtask line: the item title
-// and its status tag, without a checkbox.
-func imguiTaskDialogSubtask(title string, status tasks.Status) {
+// and its status tag, without a checkbox. schedule is the optional deadline
+// and reminder summary shown under the title.
+func imguiTaskDialogSubtask(title string, status tasks.Status, schedule string) {
 	pos := ui.Cursor()
 	const rowHeight = float32(24)
 	ink := ui.TextColor
@@ -179,6 +180,10 @@ func imguiTaskDialogSubtask(title string, status tasks.Status) {
 	ui.TextAt(ui.Vec{X: pos.X, Y: pos.Y - 1}, ui.Vec{X: pos.X + width - tagWidth - 6, Y: pos.Y + rowHeight - 1}, title, ink, 14, 0)
 	imguiBoardStatusTag(imguiBoardRect{pos.X + width - tagWidth, pos.Y, tagWidth, rowHeight}, status)
 	ui.Space(rowHeight)
+	if schedule != "" {
+		ui.TextAt(ui.Vec{X: pos.X, Y: pos.Y + rowHeight - 2}, ui.Vec{X: pos.X + width, Y: pos.Y + rowHeight + 16}, schedule, ui.MutedInk, epSmallFontSize, 0)
+		ui.Space(18)
+	}
 }
 
 func imguiTaskDialogColorOption(c tasks.Color, selected bool) bool {
@@ -312,6 +317,8 @@ func (v *imguiView) taskEditor(row tasks.Occurrence) {
 			b.WriteString(item.Title)
 			b.WriteByte(':')
 			b.WriteString(string(subtaskStatus[item.ID]))
+			b.WriteByte(':')
+			fmt.Fprintf(&b, "%q/%q/%#v", item.Deadline, item.DeadlineClock, item.Reminder)
 			b.WriteByte('\n')
 		}
 		return b.String()
@@ -681,10 +688,19 @@ func (v *imguiView) taskEditor(row tasks.Occurrence) {
 					subtaskStatus[item.ID] = status
 					touched[item.ID] = true
 				}
+				repeating := repeatOptions[repeat].unit != tasks.NoRepeat
+				ui.Space(2)
+				ui.Text(subtaskScheduleSummary(tasks.Task{Repeat: tasks.Repeat{Unit: repeatOptions[repeat].unit}}, item), ui.TextSmall)
+				ui.SameLine()
+				if ui.Button(tr("subtask.schedule.editButton")+"###subtask-schedule", 0, ui.Link) {
+					v.editDraftSubtaskSchedule(&draft, item.ID, repeating)
+				}
+				ui.Space(4)
 				ui.PopID()
 			}
 			if len(draft.Subtasks) > 0 {
 				ui.Wrap(tr("task.editor.subtaskProgressHint"), ui.TextSmall)
+				ui.Wrap(tr("task.editor.subtaskScheduleHint"), ui.TextSmall)
 			}
 			ui.Space(4)
 			ui.Text(tr("task.field.notes"), ui.TextRegular)
@@ -771,8 +787,16 @@ func (v *imguiView) taskViewer(row tasks.Occurrence) {
 	if n := len(t.Subtasks); n > 0 {
 		// The detail lists every subtask, so the dialog grows with the list
 		// until the body starts scrolling instead. The summary line sits above
-		// the list and the button to update progress sits below it.
-		height += 80 + min(float32(n)*24, 184)
+		// the list and the button to update progress sits below it. Subtasks
+		// with a deadline or reminder add one summary line each.
+		rows, scheduled := 0, 0
+		for _, item := range t.Subtasks {
+			rows++
+			if item.Reminder.Enabled || t.Repeat.Unit == tasks.NoRepeat && item.Deadline != "" {
+				scheduled++
+			}
+		}
+		height += 80 + min(float32(rows)*24+float32(scheduled)*18, 240)
 		if t.Repeats() {
 			height += 22
 		}
@@ -842,7 +866,11 @@ func (v *imguiView) taskViewer(row tasks.Occurrence) {
 				done, total := current.SubtaskProgress()
 				ui.Text(tr("subtask.summaryProgress", done, total), ui.TextRegular)
 				for _, item := range current.Task.Subtasks {
-					imguiTaskDialogSubtask(item.Title, current.SubtaskStatus(item))
+					schedule := subtaskScheduleSummary(current.Task, item)
+					if schedule == tr("subtask.schedule.none") {
+						schedule = ""
+					}
+					imguiTaskDialogSubtask(item.Title, current.SubtaskStatus(item), schedule)
 				}
 				if current.Task.Repeats() {
 					ui.Wrap(tr("subtask.checklist.occurrenceScope", current.Day), ui.TextMuted)
