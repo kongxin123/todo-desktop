@@ -106,6 +106,7 @@ func calendarPageKey(view calendarView, day tasks.Day) int {
 type imguiBoard struct {
 	month, previousMonth *imguiBoardMonth
 	year, previousYear   *imguiBoardYear
+	period               *imguiBoardPeriod
 	checklist            *imguiBoardChecklist
 	schedule             *imguiBoardSchedule
 	series               *imguiBoardSeries
@@ -114,6 +115,20 @@ type imguiBoard struct {
 type imguiBoardYear struct {
 	key    imguiBoardKey
 	counts [12]int
+}
+
+// imguiBoardPeriod is the grouped task list for the year view (one group per
+// year of the decade page) and the month view (one group per month).
+type imguiBoardPeriod struct {
+	key    imguiBoardKey
+	view   calendarView
+	groups []imguiBoardPeriodGroup
+	rows   []tasks.Occurrence
+}
+
+type imguiBoardPeriodGroup struct {
+	label string
+	rows  []tasks.Occurrence
 }
 
 type imguiBoardKey struct {
@@ -448,7 +463,6 @@ func (v *imguiView) drawBoardCalendar(r imguiBoardRect) int {
 		v.drawCalendarHeader(header)
 	}
 
-	var rows []tasks.Occurrence
 	grid := imguiBoardRect{card.x + 8, card.y + headerHeight + 8, card.w - 16, card.h - headerHeight - 16}
 	clip := imguiBoardRect{card.x + 1, card.y + headerHeight, card.w - 2, card.h - headerHeight - 1}
 	if progress, sliding := v.calendarSlideProgress(); sliding && grid.w > 0 && grid.h > 0 {
@@ -475,9 +489,156 @@ func (v *imguiView) drawBoardCalendar(r imguiBoardRect) int {
 		v.calendarAnim = calendarSlide{}
 		v.drawCalendarPage(grid, v.calendarView, v.a.day, 0, true)
 	}
-	rows = v.calendarDayRows(v.calendarView, v.a.day)
+	if p := v.boardCalendarPeriod(); p != nil {
+		v.drawBoardPeriodTable(side, p)
+		return len(p.rows)
+	}
+	rows := v.calendarDayRows(v.calendarView, v.a.day)
 	v.drawBoardDayTable(side, rows)
 	return len(rows)
+}
+
+// boardCalendarPeriod returns the grouped list shown beside the year and
+// month views, or nil for the day view. The year view groups the decade page
+// by year; the month view groups the selected year by month.
+func (v *imguiView) boardCalendarPeriod() *imguiBoardPeriod {
+	if v.a.day == "" {
+		return nil
+	}
+	view := v.calendarView
+	if view != calendarMonthView && view != calendarYearView {
+		return nil
+	}
+	date := v.a.day.CalendarTime()
+	startYear, endYear := date.Year(), date.Year()
+	if view == calendarYearView {
+		startYear = calendarFirstYear(date.Year())
+		endYear = startYear + calendarYearsPerPage - 1
+	}
+	key := imguiBoardKey{tasks.DayOf(time.Date(startYear, time.January, 1, 0, 0, 0, 0, time.UTC)), v.revision}
+	if p := v.board.period; p != nil && p.key == key && p.view == view {
+		return p
+	}
+	p := &imguiBoardPeriod{key: key, view: view}
+	now := time.Now()
+	// One range query covers the whole page; occurrences are bucketed into
+	// year or month groups in day order.
+	from := tasks.DayOf(time.Date(startYear, time.January, 1, 0, 0, 0, 0, time.UTC))
+	to := tasks.DayOf(time.Date(endYear, time.December, 31, 0, 0, 0, 0, time.UTC))
+	byDay := v.a.state.OnDates(from, to, v.filter, now)
+	days := make([]tasks.Day, 0, len(byDay))
+	for day := range byDay {
+		days = append(days, day)
+	}
+	slices.Sort(days)
+	groupCount := calendarYearsPerPage
+	if view == calendarMonthView {
+		groupCount = 12
+	}
+	buckets := make([][]tasks.Occurrence, groupCount)
+	for _, day := range days {
+		d := day.CalendarTime()
+		index := int(d.Month() - 1)
+		if view == calendarYearView {
+			index = d.Year() - startYear
+		}
+		if index >= 0 && index < len(buckets) {
+			buckets[index] = append(buckets[index], byDay[day]...)
+		}
+	}
+	for i := range buckets {
+		if len(buckets[i]) == 0 {
+			continue
+		}
+		label := tr("month." + strconv.Itoa(i+1))
+		if view == calendarYearView {
+			label = tr("calendar.yearHeading", startYear+i)
+		}
+		p.groups = append(p.groups, imguiBoardPeriodGroup{label: label, rows: buckets[i]})
+		p.rows = append(p.rows, buckets[i]...)
+	}
+	v.board.period = p
+	return p
+}
+
+// drawBoardPeriodTable paints the grouped task list beside the year and month
+// views. Group headings separate years or months; rows keep the same columns,
+// selection and actions as the day table.
+func (v *imguiView) drawBoardPeriodTable(r imguiBoardRect, p *imguiBoardPeriod) {
+	const actionsHeight = 2*epControlHeight + 8
+	actionsY := r.y + r.h - actionsHeight
+	if r.h >= 33 {
+		var heading string
+		date := v.a.day.CalendarTime()
+		switch p.view {
+		case calendarYearView:
+			first := calendarFirstYear(date.Year())
+			heading = tr("calendar.decadeHeading", first, first+calendarYearsPerPage-1)
+		default:
+			heading = tr("calendar.yearHeading", date.Year())
+		}
+		heading += " · " + tr("board.count", len(p.rows))
+		imguiBoardRect{r.x, r.y + 9, r.w, 24}.text(heading, ui.Ink, epFontSize, 0)
+	}
+	list := imguiBoardRect{r.x, r.y + 42, r.w, actionsY - 9 - (r.y + 42)}
+	if list.h >= epTableHeight {
+		// Reserve a scrollbar gutter so the header and row columns stay aligned.
+		titleWidth := max(50, r.w-78-19)
+		header := imguiBoardRect{list.x, list.y, list.w, epTableHeight}
+		imguiBoardRect{header.x + epInputPadding, header.y, titleWidth - 2*epInputPadding, header.h}.text(tr("calendar.dayTitle"), ui.MutedInk, epFontSize, 0)
+		imguiBoardRect{header.x + titleWidth + epInputPadding, header.y, header.w - titleWidth - epInputPadding, header.h}.text(tr("board.status"), ui.MutedInk, epFontSize, 0)
+		header.bottomRule(ui.Divider)
+		v.drawBoardPeriodList(imguiBoardRect{list.x, list.y + header.h, list.w, list.h - header.h}, p, titleWidth)
+		list.bottomRule(ui.Divider)
+	}
+	if actionsY >= r.y+33 {
+		v.drawBoardActions(imguiBoardRect{r.x, actionsY, r.w, actionsHeight}, p.rows, true)
+	}
+}
+
+// drawBoardPeriodList draws group headings and the task rows under each.
+func (v *imguiView) drawBoardPeriodList(r imguiBoardRect, p *imguiBoardPeriod, titleWidth float32) {
+	if r.w <= 0 || r.h <= 0 {
+		return
+	}
+	ui.Place(r.start())
+	if ui.Child("period-tasks/"+p.view.labelKey(), r.size(), 0) {
+		start := ui.Cursor()
+		width := ui.Available().X
+		height := float32(checklistRowHeight)
+		const headingHeight = 28
+		y := start.Y
+		for _, group := range p.groups {
+			heading := imguiBoardRect{start.X, y, width, headingHeight}
+			if heading.y+heading.h > r.y && heading.y < r.y+r.h {
+				heading.inset(epInputPadding, 0).text(group.label+" · "+tr("board.count", len(group.rows)), ui.MutedInk, epSmallFontSize, 0)
+				heading.bottomRule(ui.Divider)
+			}
+			y += headingHeight
+			for _, row := range group.rows {
+				if width <= 0 {
+					break
+				}
+				line := imguiBoardRect{start.X, y, width, height}
+				ui.Place(line.start())
+				ref := row.Ref()
+				hit := ui.Hit("period-task/"+imguiBoardIDs.Replace(ref.TaskID)+"/"+string(ref.Day), line.size())
+				if v.dragTask.TaskID == "" && v.dragCategory == "" {
+					v.handleBoardRow(row, hit)
+				}
+				if line.y+line.h <= r.y || line.y >= r.y+r.h {
+					y += height
+					continue
+				}
+				v.paintBoardRow(line, row, ref, hit, titleWidth)
+				y += height
+			}
+		}
+		if len(p.rows) == 0 {
+			r.text(tr("board.empty"), ui.MutedInk, epFontSize, .5)
+		}
+	}
+	ui.EndChild()
 }
 
 // calendarSlideProgress returns the eased 0..1 progress of the running slide,
@@ -1518,7 +1679,12 @@ func (v *imguiView) paintBoardRow(r imguiBoardRect, row tasks.Occurrence, ref ta
 		swatch.box(rgb, imguiColorEdge(rgb, bg), 2)
 		title.x, title.w = title.x+14, title.w-14
 		title.text(row.Task.Title, ui.Ink, epFontSize, 0)
-		imguiBoardRect{title.x, title.y + title.h - 1, title.w, r.h - title.h - 3}.text(v.a.dayTaskMeta(row.Task), ui.MutedInk, epSmallFontSize, 0)
+		meta := v.a.dayTaskMeta(row.Task)
+		if v.mode == imguiCalendar && v.calendarView != calendarDayView && row.Day != "" {
+			// Year and month lists span many days, so every row carries its date.
+			meta = string(row.Day) + " · " + meta
+		}
+		imguiBoardRect{title.x, title.y + title.h - 1, title.w, r.h - title.h - 3}.text(meta, ui.MutedInk, epSmallFontSize, 0)
 		imguiBoardStatusTag(imguiBoardRect{r.x + titleWidth + epInputPadding, r.y, r.w - titleWidth - epInputPadding, r.h}, row.Status)
 	} else {
 		edge := imguiColorEdge(rgb, bg)

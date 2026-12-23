@@ -1,8 +1,35 @@
 {
   "page": 8,
   "pages": 9,
-  "total": 43,
+  "total": 44,
   "entries": [
+    {
+      "version": "v0.10.6",
+      "date": "2026-12-11",
+      "sections": [
+        {
+          "kind": "added",
+          "title": "新增",
+          "items": [
+            "启动时在语言包目录的 templates 子目录生成完整的简体中文和英文 JSON 模板，方便复制翻译。只补缺失的文件，不覆盖现有模板，也不会把模板当作已安装的语言包。"
+          ]
+        },
+        {
+          "kind": "improved",
+          "title": "改进",
+          "items": [
+            "开机自启直接进入托盘时，不再提前创建主窗口的 Direct3D 渲染设备；首次打开主窗口时才初始化，减少后台启动的资源占用。",
+            "主窗口收回托盘约 30 秒后，释放不再使用的渲染设备、画面缓冲区和显存纹理。重新打开时自动恢复绘制，保留当前界面位置和选中任务；后台提醒仍照常工作。"
+          ]
+        },
+        {
+          "kind": "fixed",
+          "title": "修复",
+          "items": []
+        }
+      ],
+      "download": "https://github.com/kongxin123/todo-desktop/releases/download/v0.10.6/TaskCalendar-ImGui-v0.10.6-windows-x64.zip"
+    },
     {
       "version": "v0.10.5",
       "date": "2026-12-11",
@@ -109,32 +136,6 @@
         }
       ],
       "download": "https://github.com/kongxin123/todo-desktop/releases/download/v0.10.2/TaskCalendar-ImGui-v0.10.2-windows-x64.zip"
-    },
-    {
-      "version": "v0.10.1",
-      "date": "2026-12-11",
-      "sections": [
-        {
-          "kind": "added",
-          "title": "新增",
-          "items": [
-            "「设置 → 任务日历显示」新增「滚轮切换月份」开关，默认开启。关闭后，鼠标滚轮在任务日历上不再切换月份或年份，适合容易误触滚轮的用户；「上月 / 下月」「上一年 / 下一年」等按钮不受影响，仍可正常翻页。"
-          ]
-        },
-        {
-          "kind": "improved",
-          "title": "改进",
-          "items": [
-            "数据库升级到 v19，新增滚轮开关设置；升级保留任务、分类、颜色、设置和历史记录。不支持 v19 的旧版程序不能打开升级后的数据库。"
-          ]
-        },
-        {
-          "kind": "fixed",
-          "title": "修复",
-          "items": []
-        }
-      ],
-      "download": "https://github.com/kongxin123/todo-desktop/releases/download/v0.10.1/TaskCalendar-ImGui-v0.10.1-windows-x64.zip"
     }
   ]
 }
