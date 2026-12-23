@@ -1,6 +1,34 @@
 {
-  "version": "v0.15.25",
+  "version": "v0.15.26",
   "entries": [
+    {
+      "version": "v0.15.26",
+      "date": "2026-12-23",
+      "sections": [
+        {
+          "kind": "added",
+          "title": "新增",
+          "items": [
+            "任务日历的年视图和月视图在每个年格、月格内显示对应范围的任务彩条：沿用任务颜色，放不下时以「+N」表示，并跟随分类与状态筛选。"
+          ]
+        },
+        {
+          "kind": "improved",
+          "title": "改进",
+          "items": [
+            "年视图或月视图中单击方格只切换当前查看范围，右侧列表分别显示该年份按月份分组或该月份按日期分组的任务；双击年格进入对应的月视图，双击月格进入对应的日视图，保持原来的日号并在短月取月末。"
+          ]
+        },
+        {
+          "kind": "fixed",
+          "title": "修复",
+          "items": [
+            "修复年视图和月视图只能通过单击直接进入下一级、无法在当前视图查看所选年或月任务的问题。"
+          ]
+        }
+      ],
+      "download": "https://github.com/kongxin123/todo-desktop/releases/download/v0.15.26/TaskCalendar-ImGui-v0.15.26-windows-x64.zip"
+    },
     {
       "version": "v0.15.25",
       "date": "2026-12-23",
@@ -56,38 +84,6 @@
         }
       ],
       "download": "https://github.com/kongxin123/todo-desktop/releases/download/v0.15.24/TaskCalendar-ImGui-v0.15.24-windows-x64.zip"
-    },
-    {
-      "version": "v0.15.23",
-      "date": "2026-12-23",
-      "sections": [
-        {
-          "kind": "added",
-          "title": "新增",
-          "items": [
-            "子任务支持单独设置截止日期和截止时间：在新建或编辑任务弹窗的子任务列表下方点「设置截止与提醒…」，或在选中任务后的「子任务…」对话框中逐项编辑。单次任务的每个子任务可填写自己的截止日期与可选截止时间，互不影响；周期任务不支持子任务截止日期，字段会禁用并清空。",
-            "子任务支持单独设置提醒：可开启「固定时间」（填写 `HH:MM` 或点「选时间…」）、「按任务时间」提前 0–10080 分钟，单次任务还可选择「按截止时间」提前分钟数。提醒到点后按与主任务相同的桌面弹窗、Windows 通知或钉钉推送方式发出，通知标题和内容会标明所属子任务。",
-            "任务详情、子任务对话框和任务编辑弹窗会显示每个子任务的截止与提醒摘要；子任务对话框和任务详情中可直接修改子任务状态，任务编辑弹窗中设置截止与提醒后随主任务「保存」一起生效。"
-          ]
-        },
-        {
-          "kind": "improved",
-          "title": "改进",
-          "items": [
-            "子任务提醒按发生日期独立记录：周期任务的每个日期各自提醒和确认，已完成、已取消的子任务或已完成、已取消的主任务该次不再提醒；修改子任务时间或主任务时间后自动重新提醒。",
-            "数据库升级到 v31，`subtasks` 表新增 `deadline`、`deadline_clock`、`reminder` 列，`notifications` 表新增 `subtask_id` 列，并新增 `subtask_reminder_receipts` 表保存子任务提醒的确认与推送记录；升级保留已有子任务、状态和提醒数据。旧版 `data.json` 中的子任务截止与提醒字段也会读取。",
-            "简体中文、繁體中文和英文语言包补充子任务截止与提醒文案，README 更新子任务功能说明。"
-          ]
-        },
-        {
-          "kind": "fixed",
-          "title": "修复",
-          "items": [
-            "修复子任务只能设置状态、无法单独安排截止时间和提醒的问题。"
-          ]
-        }
-      ],
-      "download": "https://github.com/kongxin123/todo-desktop/releases/download/v0.15.23/TaskCalendar-ImGui-v0.15.23-windows-x64.zip"
     }
   ]
 }

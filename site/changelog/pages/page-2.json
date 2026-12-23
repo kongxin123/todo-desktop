@@ -1,8 +1,35 @@
 {
   "page": 2,
-  "pages": 9,
-  "total": 45,
+  "pages": 10,
+  "total": 46,
   "entries": [
+    {
+      "version": "v0.15.21",
+      "date": "2026-12-23",
+      "sections": [
+        {
+          "kind": "added",
+          "title": "新增",
+          "items": []
+        },
+        {
+          "kind": "improved",
+          "title": "改进",
+          "items": [
+            "任务编辑弹窗和任务详情中的备注输入框按输入框宽度自动换行：长段落不再出现横向滚动，光标、选区、Home/End 与上下方向键都按折行后的显示行移动；手动换行与已有备注内容保持不变。",
+            "备注输入框增加字词级换行支持，中英文混排和长链接在窄窗口下也能完整显示；README 补充备注自动换行说明。"
+          ]
+        },
+        {
+          "kind": "fixed",
+          "title": "修复",
+          "items": [
+            "修复备注较长时只能横向滚动查看、末尾内容被截断的问题。"
+          ]
+        }
+      ],
+      "download": "https://github.com/kongxin123/todo-desktop/releases/download/v0.15.21/TaskCalendar-ImGui-v0.15.21-windows-x64.zip"
+    },
     {
       "version": "v0.15.20",
       "date": "2026-12-21",
@@ -112,35 +139,6 @@
         }
       ],
       "download": "https://github.com/kongxin123/todo-desktop/releases/download/v0.15.17/TaskCalendar-ImGui-v0.15.17-windows-x64.zip"
-    },
-    {
-      "version": "v0.15.16",
-      "date": "2026-12-21",
-      "sections": [
-        {
-          "kind": "added",
-          "title": "新增",
-          "items": [
-            "新建任务弹窗新增「状态」选择，可直接以「待办」「进行中」「已完成」或「已取消」创建任务，不再只能从待办开始。单次任务创建时选择「已完成」会记录完成时间，便于完成任务自动清理按延迟处理；新建周期任务的状态记在起始日期，其他日期仍按待办处理。"
-          ]
-        },
-        {
-          "kind": "improved",
-          "title": "改进",
-          "items": [
-            "新建和编辑任务弹窗中的子任务列表下方直接显示每个子任务的勾选框，可在保存任务前一并设置完成进度；勾选随「保存」生效，取消或关闭未保存时会按已有「未保存的修改」提示确认。编辑已有周期任务时勾选只写入当前这一次，不会影响其他日期；新建周期任务时保存后按起始日期记录。",
-            "在「编辑子任务…」中新增的子任务会立即获得稳定编号，确认后即可在任务弹窗中直接勾选，移除或重命名子任务时已勾选状态按编号保留。"
-          ]
-        },
-        {
-          "kind": "fixed",
-          "title": "修复",
-          "items": [
-            "修复新建任务无法选择初始状态、只能保存为待办的问题。"
-          ]
-        }
-      ],
-      "download": "https://github.com/kongxin123/todo-desktop/releases/download/v0.15.16/TaskCalendar-ImGui-v0.15.16-windows-x64.zip"
     }
   ]
 }
