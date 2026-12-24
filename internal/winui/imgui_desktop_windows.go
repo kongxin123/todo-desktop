@@ -35,8 +35,11 @@ type imguiView struct {
 	calendarAnim                     calendarSlide // In-flight page/view slide; dir 0 when idle.
 	calendarShown                    bool          // The calendar card has been drawn since it opened.
 	wheelAccum                       float32       // Fractional wheel deltas accumulate to one page.
-	timelineStart                    tasks.Day
+	timelineStart, timelineEnd       tasks.Day
+	timelinePeriod                   timelineZoom // Range preset; independent of display granularity.
 	timelineZoom                     timelineZoom
+	timelineFit                      bool
+	timelineRenderedDayWidth         float32
 	timelineScrollX, timelineScrollY float32
 	timelineScrollReset              bool
 	timelineDrag                     *imguiTimelineDrag

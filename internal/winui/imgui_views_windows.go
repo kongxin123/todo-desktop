@@ -333,7 +333,8 @@ func (v *imguiView) setBoardMode(mode imguiBoardMode) {
 	v.calendarView, v.wheelAccum, v.calendarAnim, v.calendarShown = calendarDayView, 0, calendarSlide{}, false
 	v.mode = mode
 	if mode == imguiTimeline && v.timelineStart == "" {
-		v.timelineStart = v.a.today
+		v.timelineStart, v.timelineZoom = v.a.today, timelineMonth
+		v.timelineRange()
 	}
 	if mode == imguiSchedule {
 		if v.scheduleStart == "" {

@@ -240,6 +240,30 @@ func MarkPointerCanceled()      { C.tc_mark_pointer_canceled() }
 func ClearPointerCanceled()     { C.tc_clear_pointer_canceled() }
 func PointerCanceled() bool     { return C.tc_pointer_canceled() != 0 }
 
+// SetNextScroll sets the next window or child's scroll offset in logical units.
+// Call before Child to apply it in the same frame; a negative axis is unchanged.
+func SetNextScroll(offset Vec) { C.tc_set_next_scroll(offset.native()) }
+
+// SetNextContentSize declares the next window or child's scrollable content size
+// in logical units, excluding padding. A zero axis keeps automatic measurement.
+// Call before Child so scrolling and resize use the declared size at Begin.
+// ImGui may defer a new child's scrollbar visibility by one frame; Viewport
+// always reports the actual current size.
+func SetNextContentSize(size Vec) { C.tc_set_next_content_size(size.native()) }
+
+// Viewport returns the current window's inner size in logical units, excluding
+// decorations and visible scrollbars. It includes padding and does not change
+// with the cursor or scroll offset, unlike Available.
+func Viewport() Vec { return logical(C.tc_viewport()) }
+
+// ScrollbarSize returns the actual style scrollbar size in logical units,
+// including any physical-pixel rounding applied by the current UI scale.
+func ScrollbarSize() float32 { return float32(C.tc_scrollbar_size()) }
+
+// QuantizedPixels returns a non-negative logical layout size in the same
+// scaled pixel units Dear ImGui uses when deciding whether content overflows.
+func QuantizedPixels(logical float32) int { return int(C.tc_quantized_pixels(C.float(logical))) }
+
 // PushClipRect restricts drawing and hit-testing to a logical rectangle until
 // the matching PopClipRect.
 func PushClipRect(from, to Vec) { C.tc_push_clip_rect(from.native(), to.native()) }

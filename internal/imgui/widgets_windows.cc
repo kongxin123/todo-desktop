@@ -144,11 +144,16 @@ int tc_child(const char* id, tc_vec size, int flags) {
     return shown;
 }
 void tc_end_child() { ImGui::EndChild(); }
+void tc_set_next_scroll(tc_vec offset) { ImGui::SetNextWindowScroll(vec(offset)); }
+void tc_set_next_content_size(tc_vec size) { ImGui::SetNextWindowContentSize(vec(size)); }
 void tc_set_scroll_x(float offset) { ImGui::SetScrollX(offset * scale()); }
 void tc_set_scroll_y(float offset) { ImGui::SetScrollY(offset * scale()); }
 tc_vec tc_scroll() {
     return logical({ImGui::GetScrollX(), ImGui::GetScrollY()});
 }
+tc_vec tc_viewport() { return logical(ImGui::GetCurrentWindowRead()->InnerRect.GetSize()); }
+float tc_scrollbar_size() { return ImGui::GetStyle().ScrollbarSize / scale(); }
+int tc_quantized_pixels(float logical) { return static_cast<int>(logical * scale()); }
 void tc_content(tc_vec size) { ImGui::Dummy(vec(size)); }
 static std::unordered_set<ImGuiContext*> pointer_canceled_contexts;
 void tc_mark_pointer_canceled() {

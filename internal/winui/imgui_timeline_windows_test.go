@@ -156,41 +156,6 @@ func TestTimelineWeekRangeClampsAtLastSupportedDay(t *testing.T) {
 	}
 }
 
-func TestTimelineScrollUpdateKeepsResetTargetUntilApplied(t *testing.T) {
-	got, pending := timelineScrollUpdate(ui.Vec{X: 120, Y: 38}, ui.Vec{}, true)
-	if got != (ui.Vec{}) || !pending {
-		t.Fatalf("stale scroll = %+v, pending %t; want target zero and pending", got, pending)
-	}
-	got, pending = timelineScrollUpdate(ui.Vec{}, ui.Vec{}, true)
-	if got != (ui.Vec{}) || pending {
-		t.Fatalf("applied scroll = %+v, pending %t; want settled target", got, pending)
-	}
-	got, pending = timelineScrollUpdate(ui.Vec{X: 24, Y: 12}, ui.Vec{}, false)
-	if got != (ui.Vec{X: 24, Y: 12}) || pending {
-		t.Fatalf("ordinary scroll = %+v, pending %t; want observed position", got, pending)
-	}
-}
-
-func TestTimelineScrollbarsAccountForCrossAxisGutters(t *testing.T) {
-	cases := []struct {
-		name                                  string
-		chart, content, width, height, gutter float32
-		vertical, horizontal                  bool
-	}{
-		{"none", 100, 100, 100, 100, 8, false, false},
-		{"horizontal causes vertical", 101, 100, 100, 100, 8, true, true},
-		{"vertical causes horizontal", 100, 101, 100, 100, 8, true, true},
-	}
-	for _, tc := range cases {
-		t.Run(tc.name, func(t *testing.T) {
-			vertical, horizontal := timelineScrollbars(tc.chart, tc.content, tc.width, tc.height, tc.gutter)
-			if vertical != tc.vertical || horizontal != tc.horizontal {
-				t.Fatalf("scrollbars = %t/%t, want %t/%t", vertical, horizontal, tc.vertical, tc.horizontal)
-			}
-		})
-	}
-}
-
 func TestTimelineClippedMultiDayItemsRemainBars(t *testing.T) {
 	if timelineItemIsPoint(tasks.TimelineItem{Start: "2026-12-08", End: "2026-12-08"}) == false {
 		t.Fatal("same-day item must be a point")
