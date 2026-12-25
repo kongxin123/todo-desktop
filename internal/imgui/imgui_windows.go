@@ -233,6 +233,37 @@ func ClosePopup()               { C.tc_close_popup() }
 func ClearActive()              { C.tc_clear_active() }
 func EndChild()                 { C.tc_end_child() }
 func SetScrollX(offset float32) { C.tc_set_scroll_x(C.float(offset)) }
+func SetScrollY(offset float32) { C.tc_set_scroll_y(C.float(offset)) }
+func Scroll() Vec               { return logical(C.tc_scroll()) }
+func Content(size Vec)          { C.tc_content(size.native()) }
+func MarkPointerCanceled()      { C.tc_mark_pointer_canceled() }
+func ClearPointerCanceled()     { C.tc_clear_pointer_canceled() }
+func PointerCanceled() bool     { return C.tc_pointer_canceled() != 0 }
+
+// SetNextScroll sets the next window or child's scroll offset in logical units.
+// Call before Child to apply it in the same frame; a negative axis is unchanged.
+func SetNextScroll(offset Vec) { C.tc_set_next_scroll(offset.native()) }
+
+// SetNextContentSize declares the next window or child's scrollable content size
+// in logical units, excluding padding. A zero axis keeps automatic measurement.
+// Call before Child so scrolling and resize use the declared size at Begin.
+// ImGui may defer a new child's scrollbar visibility by one frame; Viewport
+// always reports the actual current size.
+func SetNextContentSize(size Vec) { C.tc_set_next_content_size(size.native()) }
+
+// Viewport returns the current window's inner size in logical units, excluding
+// decorations and visible scrollbars. It includes padding and does not change
+// with the cursor or scroll offset, unlike Available.
+func Viewport() Vec { return logical(C.tc_viewport()) }
+
+// ScrollbarSize returns the actual style scrollbar size in logical units,
+// including any physical-pixel rounding applied by the current UI scale.
+func ScrollbarSize() float32 { return float32(C.tc_scrollbar_size()) }
+
+// QuantizedPixels returns a non-negative logical layout size in the same
+// scaled pixel units Dear ImGui uses when deciding whether content overflows.
+func QuantizedPixels(logical float32) int { return int(C.tc_quantized_pixels(C.float(logical))) }
+
 // PushClipRect restricts drawing and hit-testing to a logical rectangle until
 // the matching PopClipRect.
 func PushClipRect(from, to Vec) { C.tc_push_clip_rect(from.native(), to.native()) }
@@ -298,6 +329,13 @@ func TextWidth(s string) float32 {
 	return float32(C.tc_text_width(p))
 }
 
+// TextSize measures unwrapped text at the same logical font size used by TextAt.
+func TextSize(s string, fontSize float32) Vec {
+	p := C.CString(s)
+	defer releaseString(p)
+	return logical(C.tc_text_size(p, C.float(fontSize)))
+}
+
 func Tip(s string) {
 	p := C.CString(s)
 	defer releaseString(p)
@@ -313,9 +351,9 @@ func Button(label string, width float32, kind ButtonKind) bool {
 type Icon uint8
 
 const (
-	AddIcon         Icon = C.TC_ICON_ADD
-	SettingsIcon    Icon = C.TC_ICON_SETTINGS
-	InfoIcon        Icon = C.TC_ICON_INFO
+	AddIcon          Icon = C.TC_ICON_ADD
+	SettingsIcon     Icon = C.TC_ICON_SETTINGS
+	InfoIcon         Icon = C.TC_ICON_INFO
 	NotificationIcon Icon = C.TC_ICON_BELL
 )
 
@@ -471,7 +509,7 @@ func ResolvePaint(paint uint32) uint32 {
 // both are true, so a clicked row does not keep a stray outline.
 type HitState struct {
 	Pressed, Left, Hovered, Active, Right, Double, Focused, Click, NavVisible bool
-	Middle, MiddleDouble                                                       bool
+	Middle, MiddleDouble                                                      bool
 }
 
 func Hit(id string, size Vec) HitState {
@@ -557,6 +595,21 @@ func Box(from, to Vec, fill, border uint32, rounding float32) {
 
 func Rule(from, to Vec, color uint32) {
 	C.tc_rule(from.native(), to.native(), C.uint32_t(color))
+}
+
+// WrappedTextHeight measures word-wrapped text at a logical width and font size.
+func WrappedTextHeight(text string, width, fontSize float32) float32 {
+	p := C.CString(text)
+	defer releaseString(p)
+	return float32(C.tc_wrapped_text_height(p, C.float(width), C.float(fontSize)))
+}
+
+// WrappedTextAt draws word-wrapped text from the top-left of the logical bounds,
+// preserving explicit line breaks and clipping without ellipsis.
+func WrappedTextAt(from, to Vec, text string, color uint32, fontSize float32) {
+	p := C.CString(text)
+	defer releaseString(p)
+	C.tc_wrapped_text_at(from.native(), to.native(), p, C.uint32_t(color), C.float(fontSize))
 }
 
 func TextAt(from, to Vec, text string, color uint32, fontSize, align float32) {

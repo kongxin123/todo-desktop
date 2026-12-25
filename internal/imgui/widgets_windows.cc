@@ -6,6 +6,7 @@
 #include <cstdlib>
 #include <cstring>
 #include <string>
+#include <unordered_set>
 
 constexpr ImVec4 transparent(0, 0, 0, 0);
 
@@ -79,11 +80,10 @@ void tc_root() {
 void tc_end_root() { ImGui::End(); }
 
 tc_vec tc_mouse_pos() {
-    const ImVec2 p = ImGui::GetIO().MousePos;
-    return {p.x, p.y};
+    return logical(ImGui::GetIO().MousePos);
 }
-// Distance within which a second click still counts as a double-click.
-float tc_mouse_click_slop() { return ImGui::GetIO().MouseDoubleClickMaxDist; }
+// Use the same logical coordinates as widgets at every DPI/font scale.
+float tc_mouse_click_slop() { return ImGui::GetIO().MouseDoubleClickMaxDist / scale(); }
 // Whether the left button is held, for drags that run outside any item.
 int tc_mouse_down() { return ImGui::IsMouseDown(ImGuiMouseButton_Left) ? 1 : 0; }
 
@@ -144,7 +144,28 @@ int tc_child(const char* id, tc_vec size, int flags) {
     return shown;
 }
 void tc_end_child() { ImGui::EndChild(); }
+void tc_set_next_scroll(tc_vec offset) { ImGui::SetNextWindowScroll(vec(offset)); }
+void tc_set_next_content_size(tc_vec size) { ImGui::SetNextWindowContentSize(vec(size)); }
 void tc_set_scroll_x(float offset) { ImGui::SetScrollX(offset * scale()); }
+void tc_set_scroll_y(float offset) { ImGui::SetScrollY(offset * scale()); }
+tc_vec tc_scroll() {
+    return logical({ImGui::GetScrollX(), ImGui::GetScrollY()});
+}
+tc_vec tc_viewport() { return logical(ImGui::GetCurrentWindowRead()->InnerRect.GetSize()); }
+float tc_scrollbar_size() { return ImGui::GetStyle().ScrollbarSize / scale(); }
+int tc_quantized_pixels(float logical) { return static_cast<int>(logical * scale()); }
+void tc_content(tc_vec size) { ImGui::Dummy(vec(size)); }
+static std::unordered_set<ImGuiContext*> pointer_canceled_contexts;
+void tc_mark_pointer_canceled() {
+    pointer_canceled_contexts.insert(ImGui::GetCurrentContext());
+}
+void tc_clear_pointer_canceled() {
+    pointer_canceled_contexts.erase(ImGui::GetCurrentContext());
+}
+int tc_pointer_canceled() {
+    const bool canceled = pointer_canceled_contexts.erase(ImGui::GetCurrentContext()) != 0 || ImGui::GetIO().AppFocusLost;
+    return canceled ? 1 : 0;
+}
 // Clips subsequent widgets and drawing to a logical rectangle. Used while a
 // calendar page slides in and out of the card.
 void tc_push_clip_rect(tc_vec min, tc_vec max) { ImGui::PushClipRect(vec(min), vec(max), true); }
@@ -170,6 +191,12 @@ void tc_text(const char* text, int kind, int wrap) {
     ImGui::PopStyleColor();
 }
 float tc_text_width(const char* text) { return logical(ImGui::CalcTextSize(text)).x; }
+tc_vec tc_text_size(const char* text, float font_size) {
+    ImGui::PushFont(nullptr, font_size);
+    const auto size = logical(ImGui::CalcTextSize(text, nullptr, false));
+    ImGui::PopFont();
+    return size;
+}
 void tc_tip(const char* text) {
     if (ImGui::IsItemHovered(ImGuiHoveredFlags_DelayNormal) && ImGui::BeginTooltip()) {
         ImGui::PushTextWrapPos(ImGui::GetCursorPosX() + 360 * scale());
@@ -760,6 +787,23 @@ void tc_box(tc_vec min, tc_vec max, uint32_t inside, uint32_t edge, float roundi
 }
 void tc_rule(tc_vec min, tc_vec max, uint32_t rgb) {
     ImGui::GetWindowDrawList()->AddLine(vec(min), vec(max), color(rgb), std::max(1.0f, scale()));
+}
+float tc_wrapped_text_height(const char* text, float width, float font_size) {
+    ImGui::PushFont(nullptr, font_size);
+    const float height = ImGui::CalcTextSize(text, nullptr, false, width * scale()).y / scale();
+    ImGui::PopFont();
+    return height;
+}
+void tc_wrapped_text_at(tc_vec min, tc_vec max, const char* text, uint32_t rgb, float font_size) {
+    if (min.x >= max.x || min.y >= max.y || !*text) return;
+    auto* dl = ImGui::GetWindowDrawList();
+    const ImVec2 lo = vec(min), hi = vec(max);
+    if (!ImGui::IsRectVisible(lo, hi)) return;
+    ImGui::PushFont(nullptr, font_size);
+    dl->PushClipRect(lo, hi, true);
+    dl->AddText(ImGui::GetFont(), ImGui::GetFontSize(), lo, color(rgb), text, nullptr, hi.x - lo.x);
+    dl->PopClipRect();
+    ImGui::PopFont();
 }
 void tc_text_at(tc_vec min, tc_vec max, const char* text, uint32_t rgb, float font_size, float align, int strike) {
     if (min.x >= max.x || min.y >= max.y || !*text) return;

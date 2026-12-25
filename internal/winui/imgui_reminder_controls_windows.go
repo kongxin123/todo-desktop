@@ -25,6 +25,9 @@ type taskReminderDraft struct {
 	// subtask hides the delivery selector: a subtask reminder follows the
 	// parent task's notification method and only its time is edited here.
 	subtask bool
+	// repeating marks a subtask schedule whose parent repeats. Recurring
+	// tasks have no deadline, so the deadline-anchored trigger is unavailable.
+	repeating bool
 }
 
 const (
@@ -76,6 +79,13 @@ func newReminderDraft(r tasks.ReminderOptions, taskClock string, subtask bool) t
 func (d *taskReminderDraft) syncDeadline(t tasks.Task) {
 	d.deadline = t.Deadline != ""
 	d.deadlineClock = t.DeadlineClock != ""
+	// A recurring task never has a deadline. Keep the user's chosen deadline
+	// mode so resolve() can reject it with an explicit message instead of
+	// silently switching to a fixed clock; ordinary callers still get the
+	// fixed-clock fallback below.
+	if d.repeating {
+		return
+	}
 	if !d.deadline && d.mode == reminderModeDeadline {
 		// Keep a usable fallback for a repeating series, where the editor
 		// still shows the mode until the repeat rule changes.
@@ -144,7 +154,9 @@ func (v *imguiView) drawTaskReminder(d *taskReminderDraft, deadline tasks.Day) {
 		if imguiTaskDialogOption("relative", relative, d.mode == reminderModeRelative) {
 			d.mode = reminderModeRelative
 		}
-		if imguiTaskDialogOption("deadline", beforeDeadline, d.mode == reminderModeDeadline) && d.deadline {
+		// Recurring tasks have no deadline, so the deadline-anchored trigger
+		// is hidden for them instead of being shown as an unavailable choice.
+		if !d.repeating && imguiTaskDialogOption("deadline", beforeDeadline, d.mode == reminderModeDeadline) && d.deadline {
 			d.mode = reminderModeDeadline
 			if minutes, err := strconv.Atoi(strings.TrimSpace(d.lead)); err != nil || minutes <= 0 {
 				d.lead = "4320"
@@ -157,6 +169,11 @@ func (v *imguiView) drawTaskReminder(d *taskReminderDraft, deadline tasks.Day) {
 	}
 	switch d.mode {
 	case reminderModeDeadline:
+		if d.repeating {
+			// No deadline exists on a recurring task, so the lead-time
+			// controls are not offered; the hint below asks for another mode.
+			break
+		}
 		ui.Text(tr("reminder.settings.deadline.before"), ui.TextRegular)
 		ui.SameLine()
 		ui.Input("deadline-lead", &d.lead, ui.Vec{X: 66}, 0)
@@ -192,15 +209,20 @@ func (v *imguiView) drawTaskReminder(d *taskReminderDraft, deadline tasks.Day) {
 			ui.Wrap(message, ui.TextDanger)
 		}
 	}
-	if d.mode == reminderModeDeadline && !d.deadline {
+	if d.mode == reminderModeDeadline && !d.deadline && !d.repeating {
 		ui.Wrap(tr("reminder.settings.deadline.required"), ui.TextDanger)
 	}
-	if d.mode == reminderModeDeadline {
+	if d.mode == reminderModeDeadline && !d.repeating {
 		if d.deadlineClock {
 			ui.Wrap(tr("reminder.settings.deadline.withTimeHelp"), ui.TextMuted)
 		} else {
 			ui.Wrap(tr("reminder.settings.deadline.dateOnlyHelp"), ui.TextMuted)
 		}
+	}
+	if d.repeating && d.subtask {
+		// Recurring tasks have no deadline; explain why the deadline trigger
+		// is unavailable and that saving with it selected is rejected.
+		ui.Wrap(tr("subtask.schedule.repeatingReminderHelp"), ui.TextMuted)
 	}
 
 	if d.subtask {

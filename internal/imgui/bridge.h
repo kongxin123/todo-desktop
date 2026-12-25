@@ -53,7 +53,18 @@ void tc_close_popup(void);
 void tc_clear_active(void);
 int tc_child(const char* id, tc_vec size, int flags);
 void tc_end_child(void);
+void tc_set_next_scroll(tc_vec offset);
+void tc_set_next_content_size(tc_vec size);
 void tc_set_scroll_x(float offset);
+void tc_set_scroll_y(float offset);
+tc_vec tc_scroll(void);
+tc_vec tc_viewport(void);
+float tc_scrollbar_size(void);
+int tc_quantized_pixels(float logical);
+void tc_content(tc_vec size);
+void tc_mark_pointer_canceled(void);
+void tc_clear_pointer_canceled(void);
+int tc_pointer_canceled(void);
 void tc_push_clip_rect(tc_vec min, tc_vec max);
 void tc_pop_clip_rect(void);
 tc_vec tc_available(void);
@@ -66,6 +77,7 @@ void tc_push_id(const char* id);
 void tc_pop_id(void);
 void tc_text(const char* text, int kind, int wrap);
 float tc_text_width(const char* text);
+tc_vec tc_text_size(const char* text, float font_size);
 void tc_tip(const char* text);
 int tc_button(const char* label, float width, int kind);
 enum tc_icon { TC_ICON_ADD, TC_ICON_SETTINGS, TC_ICON_INFO, TC_ICON_BELL };
@@ -102,6 +114,8 @@ void tc_drag_scroll_x(float margin, float speed);
 void tc_box(tc_vec min, tc_vec max, uint32_t fill, uint32_t border, float rounding);
 void tc_rule(tc_vec min, tc_vec max, uint32_t color);
 void tc_text_at(tc_vec min, tc_vec max, const char* text, uint32_t color, float font_size, float align, int strike);
+float tc_wrapped_text_height(const char* text, float width, float font_size);
+void tc_wrapped_text_at(tc_vec min, tc_vec max, const char* text, uint32_t color, float font_size);
 
 #ifdef __cplusplus
 } // extern "C"

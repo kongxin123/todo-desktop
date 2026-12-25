@@ -10,11 +10,11 @@ import (
 func readSubtasks(tx *sql.Tx, parents map[string]*Task) error {
 	type key struct{ task, item string }
 	positions := make(map[key]int)
-	if err := eachRow(tx, `SELECT task_id, id, title, deadline, deadline_clock, reminder FROM subtasks ORDER BY task_id, position, id`, func(r *sql.Rows) error {
+	if err := eachRow(tx, `SELECT task_id, id, title, start_day, clock, deadline, deadline_clock, reminder FROM subtasks ORDER BY task_id, position, id`, func(r *sql.Rows) error {
 		var taskID string
 		var reminder string
 		var item Subtask
-		if err := r.Scan(&taskID, &item.ID, &item.Title, &item.Deadline, &item.DeadlineClock, &reminder); err != nil {
+		if err := r.Scan(&taskID, &item.ID, &item.Title, &item.Start, &item.Clock, &item.Deadline, &item.DeadlineClock, &reminder); err != nil {
 			return err
 		}
 		if reminder != "" {
@@ -82,10 +82,11 @@ func syncSubtasks(exec func(string, ...any) error, taskID string, before, after 
 				}
 				reminder = string(data)
 			}
-			if err := exec(`INSERT INTO subtasks (task_id, id, position, title, deadline, deadline_clock, reminder) VALUES (?, ?, ?, ?, ?, ?, ?)
+			if err := exec(`INSERT INTO subtasks (task_id, id, position, title, start_day, clock, deadline, deadline_clock, reminder) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
 				ON CONFLICT(task_id, id) DO UPDATE SET position = excluded.position, title = excluded.title,
-				deadline = excluded.deadline, deadline_clock = excluded.deadline_clock, reminder = excluded.reminder`,
-				taskID, item.ID, pos, item.Title, item.Deadline, item.DeadlineClock, reminder); err != nil {
+				start_day = excluded.start_day, clock = excluded.clock, deadline = excluded.deadline,
+					deadline_clock = excluded.deadline_clock, reminder = excluded.reminder`,
+				taskID, item.ID, pos, item.Title, item.Start, item.Clock, item.Deadline, item.DeadlineClock, reminder); err != nil {
 				return err
 			}
 			if err := syncDays(old.Statuses, item.Statuses,

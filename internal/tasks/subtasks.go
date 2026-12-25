@@ -18,6 +18,8 @@ type Subtask struct {
 	ID            string                  `json:"id"`
 	Title         string                  `json:"title"`
 	Statuses      map[Day]Status          `json:"statuses,omitempty"`
+	Start         Day                     `json:"start,omitempty"`
+	Clock         string                  `json:"time,omitempty"`
 	Deadline      Day                     `json:"deadline,omitempty"`
 	DeadlineClock string                  `json:"deadlineTime,omitempty"`
 	Reminder      ReminderOptions         `json:"reminder,omitzero"`
@@ -32,6 +34,8 @@ func (s *Subtask) UnmarshalJSON(data []byte) error {
 		Title         string                  `json:"title"`
 		Statuses      map[Day]Status          `json:"statuses,omitempty"`
 		Completed     map[Day]json.RawMessage `json:"completed,omitempty"`
+		Start         Day                     `json:"start,omitempty"`
+		Clock         string                  `json:"time,omitempty"`
 		Deadline      Day                     `json:"deadline,omitempty"`
 		DeadlineClock string                  `json:"deadlineTime,omitempty"`
 		Reminder      ReminderOptions         `json:"reminder,omitempty"`
@@ -41,6 +45,7 @@ func (s *Subtask) UnmarshalJSON(data []byte) error {
 		return err
 	}
 	s.ID, s.Title, s.Statuses = raw.ID, raw.Title, nil
+	s.Start, s.Clock = raw.Start, raw.Clock
 	s.Deadline, s.DeadlineClock, s.Reminder, s.Receipts = raw.Deadline, raw.DeadlineClock, raw.Reminder, raw.Receipts
 	for day, status := range raw.Statuses {
 		if status != "" && status != Pending {
@@ -154,6 +159,8 @@ func subtaskDefinitions(items []Subtask) ([]Subtask, error) {
 			item.ID = id
 		}
 		item.Title = strings.TrimSpace(strings.ReplaceAll(item.Title, "\r\n", "\n"))
+		item.Start = Day(strings.TrimSpace(string(item.Start)))
+		item.Clock = strings.TrimSpace(item.Clock)
 		item.Deadline = Day(strings.TrimSpace(string(item.Deadline)))
 		item.DeadlineClock = strings.TrimSpace(item.DeadlineClock)
 		item.Reminder.Clock = strings.TrimSpace(item.Reminder.Clock)
@@ -161,7 +168,7 @@ func subtaskDefinitions(items []Subtask) ([]Subtask, error) {
 		// (SetSubtaskStatus / RecordReminder); PutTask keeps them by item ID
 		// in keepSubtaskCompletion instead.
 		definitions = append(definitions, Subtask{ID: item.ID, Title: item.Title,
-			Deadline: item.Deadline, DeadlineClock: item.DeadlineClock, Reminder: item.Reminder})
+			Start: item.Start, Clock: item.Clock, Deadline: item.Deadline, DeadlineClock: item.DeadlineClock, Reminder: item.Reminder})
 	}
 	return definitions, nil
 }
@@ -200,8 +207,8 @@ func (t *Task) keepSubtaskCompletion(old Task) {
 		}
 		// Changing the parent's time, date or reminder time re-arms only the
 		// reminders whose trigger actually moved.
-		if prev.ID != "" && (prev.Deadline != item.Deadline || prev.DeadlineClock != item.DeadlineClock ||
-			prev.Reminder != item.Reminder || old.Clock != t.Clock || old.Reminder.Clock != t.Reminder.Clock) {
+		if prev.ID != "" && (prev.Start != item.Start || prev.Clock != item.Clock || prev.Deadline != item.Deadline || prev.DeadlineClock != item.DeadlineClock ||
+			prev.Reminder != item.Reminder || old.Start != t.Start || old.Clock != t.Clock || old.Deadline != t.Deadline || old.DeadlineClock != t.DeadlineClock || old.Reminder.Clock != t.Reminder.Clock) {
 			pruneSubtaskReceipts(*t, item)
 		}
 	}
@@ -210,12 +217,30 @@ func (t *Task) keepSubtaskCompletion(old Task) {
 // normalizeSubtaskSchedule clears subtask deadlines when the parent becomes a
 // series and turns a deadline-based subtask reminder into a fixed-time one,
 // because a series has no deadline. It is applied when a task is saved.
-func (t *Task) normalizeSubtaskSchedule() {
+// A series child with only a clock override has no date of its own; when the
+// parent is converted back to a one-off task, that override is materialized on
+// the parent start date so the one-off schedule stays valid. Other one-off
+// saves keep rejecting a clock override without a date.
+func (t *Task) normalizeSubtaskSchedule(old *Task) {
 	if !t.Repeats() {
+		if old == nil || !old.Repeats() {
+			return
+		}
+		for i := range t.Subtasks {
+			item := &t.Subtasks[i]
+			if item.Start == "" && item.Clock != "" {
+				if t.Start != "" {
+					item.Start = t.Start
+				} else {
+					item.Clock = ""
+				}
+			}
+		}
 		return
 	}
 	for i := range t.Subtasks {
 		item := &t.Subtasks[i]
+		item.Start = ""
 		item.Deadline, item.DeadlineClock = "", ""
 		if item.Reminder.Enabled && item.Reminder.Anchor == ReminderAnchorDeadline {
 			clock := item.Reminder.Clock
@@ -231,10 +256,110 @@ func (t *Task) normalizeSubtaskSchedule() {
 	}
 }
 
-// ValidateSubtaskSchedule checks one subtask's deadline and reminder against
-// its parent task (repeating tasks have no subtask deadline, and a relative
-// reminder counts from the parent task time).
+// EffectiveSubtaskSchedule resolves each complete date/time schedule independently.
+// Empty date and clock fields inherit the matching parent schedule; a non-empty
+// date with an empty clock is intentionally date-only. For repeating tasks the
+// occurrence day replaces the parent's start date, while the subtask clock can
+// still override its time. The returned Task contains only effective schedule
+// fields and the parent's repeat rule.
+func (t Task) EffectiveSubtaskSchedule(item Subtask) Task {
+	return t.effectiveSubtaskSchedule(item, t.Start)
+}
+
+// EffectiveSubtaskSchedule resolves timing for one concrete occurrence.
+func (o Occurrence) EffectiveSubtaskSchedule(item Subtask) Task {
+	return o.Task.effectiveSubtaskSchedule(item, o.Day)
+}
+
+func (t Task) effectiveSubtaskSchedule(item Subtask, occurrenceDay Day) Task {
+	start, clock := item.Start, item.Clock
+	if t.Repeats() {
+		start = occurrenceDay
+		if item.Clock == "" {
+			clock = t.Clock
+		}
+	} else if item.Start == "" {
+		start, clock = t.Start, t.Clock
+	}
+	deadline, deadlineClock := item.Deadline, item.DeadlineClock
+	if item.Deadline == "" {
+		deadline, deadlineClock = t.Deadline, t.DeadlineClock
+	}
+	return Task{Start: start, Clock: clock, Deadline: deadline, DeadlineClock: deadlineClock, Repeat: t.Repeat}
+}
+
+// ValidateSubtaskSchedule checks one subtask's start, deadline and reminder
+// against its parent task. The effective start cannot precede the parent's start;
+// clocks are compared only when both schedules specify one. Repeating tasks have
+// no subtask deadline, and relative reminders use the effective subtask start.
 func (t Task) ValidateSubtaskSchedule(item Subtask) error {
+	return t.validateSubtaskSchedule(item, true, true)
+}
+
+// validateSubtaskDateOrder rejects a subtask whose explicit deadline precedes
+// its explicit start date. Structural snapshot validation skips this so legacy
+// inverted dates still load.
+func validateSubtaskDateOrder(item Subtask) error {
+	if item.Start != "" && item.Deadline != "" && item.Deadline < item.Start {
+		return i18n.Error("validation.subtask.dateOrder")
+	}
+	return nil
+}
+
+// validateSubtaskStartSchedulesAfter enforces the start boundary on new tasks,
+// new children and explicit schedule edits, without blocking unrelated edits to
+// legacy children. A parent start/time/repeat edit affects every child's boundary;
+// editing one child's schedule must not revalidate unchanged legacy siblings.
+// Loading a snapshot uses structural validation instead of this edit-time rule.
+func (t Task) validateSubtaskStartSchedulesAfter(old *Task) error {
+	checkAll := old == nil || t.Start != old.Start || t.Clock != old.Clock || t.Repeat != old.Repeat
+	previous := make(map[string]Subtask)
+	if !checkAll {
+		for _, item := range old.Subtasks {
+			previous[item.ID] = item
+		}
+	}
+	for _, item := range t.Subtasks {
+		prior, exists := previous[item.ID]
+		if !checkAll && exists && item.Start == prior.Start && item.Clock == prior.Clock &&
+			item.Deadline == prior.Deadline && item.DeadlineClock == prior.DeadlineClock && item.Reminder == prior.Reminder {
+			continue
+		}
+		// Date order is a property of the child's own bounds; only a new child
+		// or one whose own dates changed can introduce an inversion. Parent date
+		// edits leave legacy inverted children alone unless RescheduleTask
+		// normalizes them first.
+		if !exists || item.Start != prior.Start || item.Deadline != prior.Deadline {
+			if err := validateSubtaskDateOrder(item); err != nil {
+				return err
+			}
+		}
+		if err := t.validateSubtaskStart(item); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+func (t Task) validateSubtaskStart(item Subtask) error {
+	resolved := t.EffectiveSubtaskSchedule(item)
+	if t.Start != "" && resolved.Start != "" &&
+		(resolved.Start < t.Start || resolved.Start == t.Start && t.Clock != "" && resolved.Clock != "" && resolved.Clock < t.Clock) {
+		return i18n.Error("validation.subtask.startBeforeParent")
+	}
+	return nil
+}
+
+func (t Task) validateSubtaskSchedule(item Subtask, enforceParentStart, enforceOrder bool) error {
+	if _, ok := ParseDay(string(item.Start)); item.Start != "" && !ok {
+		return i18n.Error("validation.task.date")
+	}
+	if item.Clock != "" && (item.Start == "" && !t.Repeats() || !validClock(item.Clock)) {
+		return i18n.Error("validation.task.time")
+	}
+	if t.Repeats() && item.Start != "" {
+		return i18n.Error("validation.task.date")
+	}
 	if _, ok := ParseDay(string(item.Deadline)); item.Deadline != "" && !ok {
 		return i18n.Error("validation.task.deadlineDate")
 	}
@@ -244,7 +369,18 @@ func (t Task) ValidateSubtaskSchedule(item Subtask) error {
 	if t.Repeats() && item.Deadline != "" {
 		return i18n.Error("validation.task.recurringWithDeadline")
 	}
-	anchor := Task{Start: t.Start, Clock: t.Clock, Deadline: item.Deadline, Repeat: t.Repeat}
+	if enforceOrder {
+		if err := validateSubtaskDateOrder(item); err != nil {
+			return err
+		}
+	}
+	resolved := t.EffectiveSubtaskSchedule(item)
+	if enforceParentStart {
+		if err := t.validateSubtaskStart(item); err != nil {
+			return err
+		}
+	}
+	anchor := Task{Start: resolved.Start, Clock: resolved.Clock, Deadline: resolved.Deadline, Repeat: t.Repeat}
 	return item.Reminder.validate(anchor)
 }
 
@@ -258,7 +394,7 @@ func (t Task) validateSubtasks() error {
 		if strings.TrimSpace(item.Title) == "" || utf8.RuneCountInString(item.Title) > 120 || strings.ContainsAny(item.Title, "\x00\r") {
 			return i18n.Error("validation.subtask.titleLength", i+1)
 		}
-		if err := t.ValidateSubtaskSchedule(item); err != nil {
+		if err := t.validateSubtaskSchedule(item, false, false); err != nil {
 			return err
 		}
 		for day, status := range item.Statuses {
@@ -288,6 +424,7 @@ func (t Task) SubtaskReminderDay(day Day) Day { return t.subtaskDay(day) }
 // only valid for one-off tasks.
 func (t Task) subtaskReminderOn(item Subtask, d Day, loc *time.Location) Reminder {
 	r := item.Reminder
+	schedule := t.effectiveSubtaskSchedule(item, d)
 	if !r.Enabled || item.ID == "" {
 		return Reminder{}
 	}
@@ -296,28 +433,32 @@ func (t Task) subtaskReminderOn(item Subtask, d Day, loc *time.Location) Reminde
 	deadlineDateOnly := false
 	switch {
 	case r.Anchor == ReminderAnchorDeadline:
-		clock := item.DeadlineClock
+		clock := schedule.DeadlineClock
 		if clock == "" {
 			clock = defaultDeadlineClock
 		}
-		anchor = clockOn(item.Deadline, clock, loc)
-		deadline = t.subtaskDeadlineAt(item, loc)
-		deadlineDateOnly = item.DeadlineClock == ""
+		anchor = clockOn(schedule.Deadline, clock, loc)
+		deadline = t.subtaskDeadlineAt(schedule, loc)
+		deadlineDateOnly = schedule.DeadlineClock == ""
 	case r.Clock != "":
-		anchor = clockOn(d, r.Clock, loc)
+		anchor = clockOn(schedule.Start, r.Clock, loc)
 		lead = 0
 	default:
-		anchor = clockOn(d, t.Clock, loc)
+		anchor = clockOn(schedule.Start, schedule.Clock, loc)
 	}
 	if anchor.IsZero() {
 		return Reminder{}
 	}
 	trigger := anchor.Add(-time.Duration(lead) * time.Minute)
+	refDay := d
+	if !t.Repeats() {
+		refDay = t.Start
+	}
 	return Reminder{
-		Key: ReminderKey{Ref: Ref{t.ID, d}, SubtaskID: item.ID,
+		Key: ReminderKey{Ref: Ref{t.ID, refDay}, SubtaskID: item.ID,
 			DueUnix: anchor.Unix(), LeadMinutes: lead},
 		Title:            t.Title + " · " + item.Title,
-		Due:              clockOn(d, t.Clock, loc),
+		Due:              clockOn(schedule.Start, schedule.Clock, loc),
 		Deadline:         deadline,
 		DeadlineDateOnly: deadlineDateOnly,
 		Trigger:          trigger,
@@ -326,7 +467,7 @@ func (t Task) subtaskReminderOn(item Subtask, d Day, loc *time.Location) Reminde
 
 // subtaskDeadlineAt is the end of a subtask's deadline day unless it sets a
 // time, matching Task.DeadlineAt.
-func (t Task) subtaskDeadlineAt(item Subtask, loc *time.Location) time.Time {
+func (t Task) subtaskDeadlineAt(item Task, loc *time.Location) time.Time {
 	clock := item.DeadlineClock
 	if clock == "" {
 		clock = deadlineEndClock
@@ -360,17 +501,23 @@ func (s State) subtaskDueReminders(t Task, now time.Time) []Reminder {
 			continue
 		}
 		var candidates []Day
+		effective := t.EffectiveSubtaskSchedule(item)
 		if r.Anchor == ReminderAnchorDeadline {
-			if t.Repeats() || item.Deadline == "" {
+			if t.Repeats() || effective.Deadline == "" {
 				continue
 			}
 			candidates = []Day{t.Start}
 		} else {
-			if t.Start == "" {
+			if t.Start == "" && t.Repeats() {
 				continue
 			}
 			through := DayOf(now.Add(time.Duration(r.LeadMinutes) * time.Minute))
-			if d := t.PrevDate(through); d != "" {
+			if d := func() Day {
+				if !t.Repeats() {
+					return effective.Start
+				}
+				return t.PrevDate(through)
+			}(); d != "" {
 				candidates = append(candidates, d)
 				if now.Before(t.subtaskReminderOn(item, d, loc).Trigger) {
 					if prev := t.PrevDate(d.Add(-1)); prev != "" {
@@ -407,9 +554,9 @@ func (s State) subtaskDueReminders(t Task, now time.Time) []Reminder {
 	return out
 }
 
-// SetSubtaskSchedule edits one subtask's deadline and reminder definition.
-// It applies to every occurrence of the task, like the subtask title.
-func (s *State) SetSubtaskSchedule(taskID, id string, deadline Day, deadlineClock string, reminder ReminderOptions) error {
+// SetSubtaskTiming atomically updates a subtask's start, due and reminder schedule.
+// Empty date/time fields inherit the matching parent schedule as independent pairs.
+func (s *State) SetSubtaskTiming(taskID, id string, start Day, clock string, deadline Day, deadlineClock string, reminder ReminderOptions) error {
 	i := s.taskIndex(taskID)
 	if i < 0 {
 		return i18n.Error("validation.task.notFound")
@@ -419,30 +566,44 @@ func (s *State) SetSubtaskSchedule(taskID, id string, deadline Day, deadlineCloc
 	if j < 0 {
 		return i18n.Error("validation.subtask.notFound")
 	}
-	item := &t.Subtasks[j]
+	item := t.Subtasks[j]
+	start = Day(strings.TrimSpace(string(start)))
+	clock = strings.TrimSpace(clock)
 	deadline = Day(strings.TrimSpace(string(deadline)))
 	deadlineClock = strings.TrimSpace(deadlineClock)
 	reminder.Clock = strings.TrimSpace(reminder.Clock)
-	// Recurring tasks have no subtask deadline: reject one explicitly instead
-	// of silently dropping the value.
-	if t.Repeats() && deadline != "" {
-		return i18n.Error("validation.task.recurringWithDeadline")
-	}
-	changed := item.Deadline != deadline || item.DeadlineClock != deadlineClock || !reflect.DeepEqual(item.Reminder, reminder)
-	if !changed {
-		return nil
-	}
-	item.Deadline, item.DeadlineClock, item.Reminder = deadline, deadlineClock, reminder
-	pruneSubtaskReceipts(*t, item)
-	if err := t.validateSubtasks(); err != nil {
+	item.Start, item.Clock, item.Deadline, item.DeadlineClock, item.Reminder = start, clock, deadline, deadlineClock, reminder
+	if err := t.ValidateSubtaskSchedule(item); err != nil {
 		return err
 	}
+	if reflect.DeepEqual(t.Subtasks[j], item) {
+		return nil
+	}
+	t.Subtasks[j] = item
+	pruneSubtaskReceipts(*t, &t.Subtasks[j])
 	return nil
+}
+
+// SetSubtaskSchedule retains the legacy deadline-only API while preserving the
+// subtask's independent start schedule.
+func (s *State) SetSubtaskSchedule(taskID, id string, deadline Day, deadlineClock string, reminder ReminderOptions) error {
+	i := s.taskIndex(taskID)
+	if i < 0 {
+		return i18n.Error("validation.task.notFound")
+	}
+	j := slices.IndexFunc(s.Tasks[i].Subtasks, func(item Subtask) bool { return item.ID == id })
+	if j < 0 {
+		return i18n.Error("validation.subtask.notFound")
+	}
+	item := s.Tasks[i].Subtasks[j]
+	return s.SetSubtaskTiming(taskID, id, item.Start, item.Clock, deadline, deadlineClock, reminder)
 }
 
 // pruneSubtaskReceipts drops delivery records that no longer match the
 // subtask's current schedule, so changing a time re-arms the reminder while
-// an unrelated edit keeps acknowledgements.
+// an unrelated edit keeps acknowledgements. Each receipt is checked in the
+// timezone in which it was recorded (legacy receipts use the local zone), so
+// its DueUnix can be recomputed identically.
 func pruneSubtaskReceipts(t Task, item *Subtask) {
 	if len(item.Receipts) == 0 {
 		return
@@ -452,7 +613,8 @@ func pruneSubtaskReceipts(t Task, item *Subtask) {
 		if !t.Repeats() {
 			occurrenceDay = t.Start
 		}
-		key := t.subtaskReminderOn(*item, occurrenceDay, time.UTC).Key
+		loc := receipt.location()
+		key := t.subtaskReminderOn(*item, occurrenceDay, loc).Key
 		if !item.Reminder.Enabled || key.DueUnix == 0 || !receipt.matches(key) {
 			delete(item.Receipts, day)
 		}

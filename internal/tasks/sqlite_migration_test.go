@@ -64,8 +64,8 @@ func TestSQLiteUpgradesV1AndRetainsExistingTaskData(t *testing.T) {
 	}
 	defer db.Close()
 	var version int
-	if err = db.QueryRow("PRAGMA user_version").Scan(&version); err != nil || version != 31 {
-		t.Fatalf("upgraded database schema version = %d, want 31 (error: %v)", version, err)
+	if err = db.QueryRow("PRAGMA user_version").Scan(&version); err != nil || version != 32 {
+		t.Fatalf("upgraded database schema version = %d, want 32 (error: %v)", version, err)
 	}
 }
 
@@ -336,8 +336,8 @@ func TestSQLiteUpgradesV8AndPersistsDeadlines(t *testing.T) {
 	if err := db.QueryRow(`SELECT count(*) FROM pragma_table_info('tasks') WHERE name IN ('deadline', 'deadline_clock', 'reminder_anchor')`).Scan(&taskColumns); err != nil {
 		t.Fatal(err)
 	}
-	if version != 31 || receiptTables != 1 || taskColumns != 3 {
-		t.Fatalf("v8 upgrade schema version = %d (want 31), receipt tables = %d, deadline columns = %d", version, receiptTables, taskColumns)
+	if version != 32 || receiptTables != 1 || taskColumns != 3 {
+		t.Fatalf("v8 upgrade schema version = %d (want 32), receipt tables = %d, deadline columns = %d", version, receiptTables, taskColumns)
 	}
 }
 
@@ -669,6 +669,9 @@ var sqliteV24Migration string
 //go:embed schema_reminder_repeats.sql
 var sqliteV25Migration string
 
+//go:embed schema_subtask_schedule.sql
+var sqliteV31Migration string
+
 func TestSQLiteUpgradesV28AndMigratesSubtaskCompletionToStatuses(t *testing.T) {
 	path := filepath.Join(t.TempDir(), tasks.DatabaseName)
 	want := seedSQLiteV1(t, path)
@@ -692,5 +695,85 @@ func TestSQLiteUpgradesV28AndMigratesSubtaskCompletionToStatuses(t *testing.T) {
 	}
 	if got := openDB(t, path, "").Snapshot(); got.Tasks[0].Subtasks[0].Statuses["2026-12-07"] != tasks.Active {
 		t.Fatalf("reopened subtask status = %+v, want active", got.Tasks[0].Subtasks[0].Statuses)
+	}
+}
+
+func TestSQLiteMigratesV31DatabaseToV32WithSubtaskTimingColumns(t *testing.T) {
+	path := filepath.Join(t.TempDir(), tasks.DatabaseName)
+	seedSQLiteV1(t, path)
+	execSQL(t, path, sqliteV2Migration+sqliteV3Migration+sqliteV4Migration+sqliteV5Migration+
+		sqliteV6Migration+sqliteV7Migration+sqliteV8Migration+sqliteV9Migration+sqliteV10Migration+
+		sqliteV11Migration+sqliteV12Migration+sqliteV13Migration+sqliteV14Migration+sqliteV15Migration+
+		sqliteV16Migration+sqliteV17Migration+sqliteV18Migration+sqliteV19Migration+sqliteV20Migration+
+		sqliteV21Migration+sqliteV22Migration+sqliteV23Migration+sqliteV24Migration+sqliteV25Migration+
+		sqliteV26Migration+sqliteV27Migration+sqliteV28Migration+sqliteV29Migration+sqliteV30Migration+
+		sqliteV31Migration+`
+		UPDATE tasks SET start_day = '2026-12-10' WHERE id = 'single';
+		INSERT INTO subtasks (task_id, id, position, title, deadline, deadline_clock, reminder)
+			VALUES ('single', 'old', 0, '旧子任务', '2026-12-12', '18:00', '{"enabled":true,"clock":"09:00"}');
+		INSERT INTO subtask_status (task_id, subtask_id, day, status) VALUES ('single', 'old', '', 'active');
+		INSERT INTO subtask_reminder_receipts (task_id, subtask_id, day, due_unix, lead_minutes, acknowledged, pushed)
+			VALUES ('single', 'old', '', 1797046800, 0, 1, 1);
+	`)
+	db, err := sql.Open("sqlite", path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var beforeVersion int
+	if err := db.QueryRow("PRAGMA user_version").Scan(&beforeVersion); err != nil {
+		t.Fatal(err)
+	}
+	if beforeVersion != 31 {
+		t.Fatalf("fixture database version = %d, want 31", beforeVersion)
+	}
+	// The v31 schema has no subtask start columns yet.
+	var oldColumns int
+	if err := db.QueryRow(`SELECT count(*) FROM pragma_table_info('subtasks') WHERE name IN ('start_day', 'clock')`).Scan(&oldColumns); err != nil {
+		t.Fatal(err)
+	}
+	if oldColumns != 0 {
+		t.Fatalf("v31 fixture already has %d timing columns", oldColumns)
+	}
+	db.Close()
+
+	store := openDB(t, path, "")
+	got := store.Snapshot()
+	task := got.Tasks[1]
+	if task.ID != "single" || len(task.Subtasks) != 1 {
+		t.Fatalf("v32 upgrade lost subtasks: %+v", task.Subtasks)
+	}
+	item := task.Subtasks[0]
+	if item.ID != "old" || item.Title != "旧子任务" || item.Deadline != "2026-12-12" || item.DeadlineClock != "18:00" ||
+		item.Reminder.Clock != "09:00" || !item.Reminder.Enabled || item.Start != "" || item.Clock != "" {
+		t.Fatalf("v32 upgrade changed existing subtask data: %+v", item)
+	}
+	if item.Statuses[""] != tasks.Active {
+		t.Fatalf("v32 upgrade lost subtask status: %+v", item.Statuses)
+	}
+	if receipt, ok := item.Receipts[""]; !ok || receipt.DueUnix != 1797046800 || !receipt.Acknowledged || !receipt.Pushed {
+		t.Fatalf("v32 upgrade lost subtask receipt: %+v", item.Receipts)
+	}
+	if err := store.Close(); err != nil {
+		t.Fatal(err)
+	}
+
+	db, err = sql.Open("sqlite", path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+	var version, timingColumns, defaultsOK int
+	if err := db.QueryRow("PRAGMA user_version").Scan(&version); err != nil {
+		t.Fatal(err)
+	}
+	if err := db.QueryRow(`SELECT count(*) FROM pragma_table_info('subtasks') WHERE name IN ('start_day', 'clock')`).Scan(&timingColumns); err != nil {
+		t.Fatal(err)
+	}
+	if err := db.QueryRow(`SELECT count(*) FROM pragma_table_info('subtasks')
+		WHERE (name = 'start_day' OR name = 'clock') AND "notnull" = 1 AND dflt_value = ''''''`).Scan(&defaultsOK); err != nil {
+		t.Fatal(err)
+	}
+	if version != 32 || timingColumns != 2 || defaultsOK != 2 {
+		t.Fatalf("v32 upgrade schema version = %d (want 32), timing columns = %d (want 2), default-empty columns = %d (want 2)", version, timingColumns, defaultsOK)
 	}
 }

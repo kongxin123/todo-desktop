@@ -12,136 +12,246 @@ import (
 	"todo-desktop/internal/tasks"
 )
 
-// subtaskScheduleDraft edits one subtask's own deadline and reminder. The
-// deadline only applies to one-off tasks; a subtask reminder may use a fixed
-// clock, count back from the parent task time, or count back from the
-// subtask's own deadline.
+// subtaskScheduleDraft keeps raw overrides separate from effective parent values.
+// An empty date/time pair follows its matching parent pair; a date with no time
+// is explicitly date-only. Recurring subtasks may override the occurrence clock,
+// but not the calendar date or deadline.
 type subtaskScheduleDraft struct {
+	start         string
+	clock         string
 	deadline      string
 	deadlineClock string
+	lunarStart    bool
 	lunarDeadline bool
 	reminder      taskReminderDraft
 }
 
 func newSubtaskScheduleDraft(t tasks.Task, item tasks.Subtask) *subtaskScheduleDraft {
-	d := &subtaskScheduleDraft{deadline: string(item.Deadline), deadlineClock: item.DeadlineClock}
+	d := &subtaskScheduleDraft{
+		start: string(item.Start), clock: item.Clock,
+		deadline: string(item.Deadline), deadlineClock: item.DeadlineClock,
+	}
 	d.reminder = newReminderDraft(item.Reminder, t.Clock, true)
-	d.reminder.syncDeadline(tasks.Task{Deadline: item.Deadline, DeadlineClock: item.DeadlineClock})
+	d.reminder.repeating = t.Repeats()
+	d.reminder.syncDeadline(t.EffectiveSubtaskSchedule(item))
 	return d
 }
 
 func (d *subtaskScheduleDraft) signature() string {
-	return fmt.Sprintf("%q|%q|%#v", d.deadline, d.deadlineClock, d.reminder)
+	return fmt.Sprintf("%q|%q|%q|%q|%#v", d.start, d.clock, d.deadline, d.deadlineClock, d.reminder)
 }
 
-// draw renders the deadline fields and the reminder controls. repeating is the
-// repeat state currently selected in the task editor, which may differ from
-// the saved task until Save is pressed.
-func (v *imguiView) drawSubtaskSchedule(t tasks.Task, repeating bool, d *subtaskScheduleDraft) {
-	width := ui.Available().X
-	ui.Text(tr("task.field.deadlineDate"), ui.TextRegular)
-	ui.SameLine()
-	ui.Disabled(repeating)
-	ui.Input("subtask-deadline", &d.deadline, ui.Vec{X: 136}, 0)
-	ui.SameLine()
-	if ui.Button(tr("common.today")+"###subtask-deadline-today", 56, ui.Plain) {
-		d.deadline = string(v.a.today)
-	}
-	ui.Tip(tr("task.editor.setDeadlineToday"))
-	ui.SameLine()
-	if ui.Button(tr("datePicker.choose")+"###subtask-deadline-picker", 96, ui.Plain) {
-		v.chooseDate(tr("datePicker.title.deadline"), d.deadline, v.a.today, &d.lunarDeadline, func(day tasks.Day) {
-			d.deadline = string(day)
-		})
-	}
-	if width < 480 {
-		ui.Line()
-	}
-	ui.Text(tr("task.field.deadlineTime"), ui.TextRegular)
-	ui.SameLine()
-	hour, minute := clockOf(d.deadlineClock, 18, 0)
-	v.imguiClockField("subtask-deadline-clock", "subtask-deadline-clock-picker", &d.deadlineClock, 82, hour, minute)
-	ui.EndDisabled()
-	deadline := tasks.Day(strings.TrimSpace(d.deadline))
-	deadlineClock := strings.TrimSpace(d.deadlineClock)
+func (d *subtaskScheduleDraft) rawItem(item tasks.Subtask) tasks.Subtask {
+	item.Start = tasks.Day(strings.TrimSpace(d.start))
+	item.Clock = strings.TrimSpace(d.clock)
+	item.Deadline = tasks.Day(strings.TrimSpace(d.deadline))
+	item.DeadlineClock = strings.TrimSpace(d.deadlineClock)
+	return item
+}
+
+func (d *subtaskScheduleDraft) effectiveTask(t tasks.Task, repeating bool) tasks.Task {
 	if repeating {
-		deadline, deadlineClock = "", ""
-		ui.Wrap(tr("subtask.schedule.repeatingDeadlineHelp"), ui.TextMuted)
+		if !t.Repeats() {
+			t.Repeat = tasks.Repeat{Unit: tasks.Daily, Every: 1}
+		}
+		// A parent's deadline is invalid as soon as its repeat rule is selected.
+		t.Deadline, t.DeadlineClock = "", ""
 	} else {
-		ui.Wrap(tr("task.editor.deadlineHelp"), ui.TextMuted)
-		if lunar := lunarValueText(d.deadline); d.lunarDeadline && lunar != "" {
-			ui.Wrap(tr("task.editor.lunarDateHint", lunar), ui.TextMuted)
+		t.Repeat = tasks.Repeat{}
+	}
+	item := d.rawItem(tasks.Subtask{})
+	return t.EffectiveSubtaskSchedule(item)
+}
+
+// drawSubtaskTiming draws one independently inheritable date/time pair. Blank
+// raw fields stay blank; the preview comes from the live parent draft instead.
+func (v *imguiView) drawSubtaskTiming(t tasks.Task, repeating bool, d *subtaskScheduleDraft, start bool) {
+	dateLabelKey, timeLabelKey, pickerTitleKey, dateID, pickerID, clockID, resetID :=
+		"task.field.startDate", "task.field.time", "datePicker.title.start", "subtask-start", "subtask-start-picker", "subtask-start-clock", "subtask-start-parent"
+	date, clock, lunar := &d.start, &d.clock, &d.lunarStart
+	dateDisabled := repeating
+	if !start {
+		dateLabelKey, timeLabelKey, pickerTitleKey = "task.field.deadlineDate", "task.field.deadlineTime", "datePicker.title.deadline"
+		dateID, pickerID, clockID, resetID = "subtask-deadline", "subtask-deadline-picker", "subtask-deadline-clock", "subtask-deadline-parent"
+		date, clock, lunar = &d.deadline, &d.deadlineClock, &d.lunarDeadline
+	}
+
+	ui.Text(tr(dateLabelKey), ui.TextRegular)
+	ui.SameLine()
+	ui.Disabled(dateDisabled)
+	v.imguiDateField(dateID, date, 136, pickerID, tr(pickerTitleKey), v.a.today, lunar, true)
+	ui.EndDisabled()
+	ui.Text(tr(timeLabelKey), ui.TextRegular)
+	ui.SameLine()
+	fallbackHour, fallbackMinute := 9, 0
+	if !start {
+		fallbackHour, fallbackMinute = 18, 0
+	}
+	hour, minute := clockOf(*clock, fallbackHour, fallbackMinute)
+	v.imguiClockField(clockID, clockID+"-picker", clock, 82, hour, minute)
+	ui.SameLine()
+	if ui.Button(tr("subtask.schedule.useParent")+"###"+resetID, 0, ui.Link) {
+		*date, *clock = "", ""
+		*lunar = false
+	}
+
+	if !start && repeating {
+		// The disabled controls are cleared in resolve(), not while merely viewing
+		// the dialog, so Cancel cannot alter the raw draft value.
+		ui.Wrap(tr("subtask.schedule.repeatingDeadlineHelp"), ui.TextMuted)
+		return
+	}
+	if start && repeating {
+		ui.Wrap(tr("subtask.schedule.repeatingStartHelp"), ui.TextMuted)
+		return
+	}
+	if *date == "" && *clock != "" && !(start && repeating) {
+		ui.Wrap(tr("subtask.schedule.timeRequiresDate"), ui.TextDanger)
+	}
+
+	effective := d.effectiveTask(t, repeating)
+	day, effectiveClock := effective.Start, effective.Clock
+	if !start {
+		day, effectiveClock = effective.Deadline, effective.DeadlineClock
+	}
+	if day == "" {
+		return
+	}
+	value := string(day)
+	if effectiveClock != "" {
+		value += " " + effectiveClock
+	}
+	inherited := *date == "" && *clock == ""
+	key := "subtask.schedule.startSummary"
+	if !start {
+		key = "subtask.schedule.deadlineSummary"
+	}
+	if inherited {
+		key = "subtask.schedule.startInherited"
+		if !start {
+			key = "subtask.schedule.deadlineInherited"
 		}
 	}
-	if repeating {
-		d.reminder.syncDeadline(tasks.Task{Deadline: "", DeadlineClock: ""})
-	} else {
-		d.reminder.syncDeadline(tasks.Task{Deadline: deadline, DeadlineClock: deadlineClock})
+	ui.Wrap(tr(key, value), ui.TextMuted)
+}
+
+// draw renders raw start/due overrides, their effective values, and reminder
+// controls. t must reflect the latest parent form values, not only saved state.
+func (v *imguiView) drawSubtaskSchedule(t tasks.Task, repeating bool, d *subtaskScheduleDraft) {
+	// A recurring subtask date is always the occurrence date. Keep raw draft
+	// fields untouched while drawing; only Save normalizes disabled fields.
+	v.drawSubtaskTiming(t, repeating, d, true)
+	if t.Start != "" {
+		bound := string(t.Start)
+		if t.Clock != "" {
+			bound += " " + t.Clock
+		}
+		ui.Wrap(tr("subtask.schedule.startBound", bound), ui.TextMuted)
 	}
 	ui.Space(4)
-	v.drawTaskReminder(&d.reminder, deadline)
+	v.drawSubtaskTiming(t, repeating, d, false)
+
+	effective := d.effectiveTask(t, repeating)
+	// Recurring parents have no deadline; tell the reminder controls so the
+	// deadline-anchored trigger is hidden and never silently converted.
+	d.reminder.repeating = repeating
+	d.reminder.syncDeadline(effective)
+	ui.Space(4)
+	v.drawTaskReminder(&d.reminder, effective.Deadline)
 	ui.Wrap(tr("subtask.schedule.help"), ui.TextMuted)
 }
 
-// resolve validates the draft and returns the subtask fields to store.
-func (d *subtaskScheduleDraft) resolve(t tasks.Task, repeating bool, item tasks.Subtask) (tasks.Day, string, tasks.ReminderOptions, error) {
+// resolve validates raw overrides and returns the subtask fields to store. It
+// never materializes the parent's values into empty child fields.
+func (d *subtaskScheduleDraft) resolve(t tasks.Task, repeating bool, item tasks.Subtask) (tasks.Subtask, error) {
+	startText, deadlineText, deadlineClockText := d.start, d.deadline, d.deadlineClock
+	if repeating {
+		startText, deadlineText, deadlineClockText = "", "", ""
+	}
 	for _, field := range [...]struct {
 		labelKey, value string
 		isClock         bool
 	}{
-		{"task.field.deadlineDate", d.deadline, false},
-		{"task.field.deadlineTime", d.deadlineClock, true},
+		{"task.field.startDate", startText, false},
+		{"task.field.time", d.clock, true},
+		{"task.field.deadlineDate", deadlineText, false},
+		{"task.field.deadlineTime", deadlineClockText, true},
 	} {
 		problem := dateProblem
 		if field.isClock {
 			problem = clockProblem
 		}
 		if message := problem(field.value); message != "" {
-			return "", "", tasks.ReminderOptions{}, errors.New(tr("task.editor.invalidField", tr(field.labelKey), message))
+			return tasks.Subtask{}, errors.New(tr("task.editor.invalidField", tr(field.labelKey), message))
 		}
+	}
+	if !repeating && strings.TrimSpace(d.start) == "" && strings.TrimSpace(d.clock) != "" {
+		return tasks.Subtask{}, errors.New(tr("subtask.schedule.timeRequiresDate"))
+	}
+	if !repeating && strings.TrimSpace(d.deadline) == "" && strings.TrimSpace(d.deadlineClock) != "" {
+		return tasks.Subtask{}, errors.New(tr("subtask.schedule.timeRequiresDate"))
+	}
+
+	if repeating && d.reminder.enabled && d.reminder.mode == reminderModeDeadline {
+		// Recurring tasks have no deadline, so a deadline-anchored reminder
+		// cannot be kept. Reject it with an explicit message rather than
+		// silently rewriting the user's chosen trigger to a fixed time.
+		return tasks.Subtask{}, errors.New(tr("subtask.schedule.repeatingReminderHelp"))
 	}
 	options, err := d.reminder.options()
 	if err != nil {
-		return "", "", tasks.ReminderOptions{}, err
+		return tasks.Subtask{}, err
 	}
-	// A subtask reminder follows the parent task's notification method.
+	// A subtask reminder follows the parent's notification method.
 	options.Delivery = t.Reminder.Delivery
-	deadline := tasks.Day(strings.TrimSpace(d.deadline))
-	deadlineClock := strings.TrimSpace(d.deadlineClock)
+	resolved := d.rawItem(item)
+	resolved.Reminder = options
 	if repeating {
-		deadline, deadlineClock = "", ""
-		if options.Anchor == tasks.ReminderAnchorDeadline {
-			clock, ok := tasks.ParseClock(strings.TrimSpace(d.reminder.clock))
-			if !ok {
-				clock = "09:00"
-			}
-			options = tasks.ReminderOptions{Enabled: true, Delivery: options.Delivery, Clock: clock}
-		}
-	}
-	check := item
-	check.Deadline, check.DeadlineClock, check.Reminder = deadline, deadlineClock, options
-	view := t
-	if repeating {
-		view.Repeat = tasks.Repeat{Unit: tasks.Daily, Every: 1}
+		resolved.Start = ""
+		resolved.Deadline, resolved.DeadlineClock = "", ""
+		t.Repeat = tasks.Repeat{Unit: tasks.Daily, Every: 1}
 	} else {
-		view.Repeat = tasks.Repeat{}
+		t.Repeat = tasks.Repeat{}
 	}
-	if err := view.ValidateSubtaskSchedule(check); err != nil {
-		return "", "", tasks.ReminderOptions{}, err
+	if err := t.ValidateSubtaskSchedule(resolved); err != nil {
+		return tasks.Subtask{}, err
 	}
-	return deadline, deadlineClock, options, nil
+	return resolved, nil
 }
 
-// subtaskScheduleSummary describes a subtask's deadline and reminder for the
-// task editor, task details and subtask dialog.
+// subtaskScheduleSummary describes effective dates and reminder settings. The
+// raw item decides whether each effective date follows its parent dynamically.
 func subtaskScheduleSummary(t tasks.Task, item tasks.Subtask) string {
+	return subtaskScheduleSummaryResolved(t.EffectiveSubtaskSchedule(item), item)
+}
+
+func subtaskOccurrenceScheduleSummary(o tasks.Occurrence, item tasks.Subtask) string {
+	return subtaskScheduleSummaryResolved(o.EffectiveSubtaskSchedule(item), item)
+}
+
+func subtaskScheduleSummaryResolved(effective tasks.Task, item tasks.Subtask) string {
 	var parts []string
-	if t.Repeat.Unit == tasks.NoRepeat && item.Deadline != "" {
-		deadline := string(item.Deadline)
-		if item.DeadlineClock != "" {
-			deadline += " " + item.DeadlineClock
+	if effective.Start != "" {
+		value := string(effective.Start)
+		if effective.Clock != "" {
+			value += " " + effective.Clock
 		}
-		parts = append(parts, tr("subtask.schedule.deadlineSummary", deadline))
+		key := "subtask.schedule.startSummary"
+		if item.Start == "" && item.Clock == "" {
+			key = "subtask.schedule.startInherited"
+		}
+		parts = append(parts, tr(key, value))
+	}
+	if effective.Deadline != "" {
+		value := string(effective.Deadline)
+		if effective.DeadlineClock != "" {
+			value += " " + effective.DeadlineClock
+		}
+		key := "subtask.schedule.deadlineSummary"
+		if item.Deadline == "" && item.DeadlineClock == "" {
+			key = "subtask.schedule.deadlineInherited"
+		}
+		parts = append(parts, tr(key, value))
 	}
 	if item.Reminder.Enabled {
 		var text string
@@ -161,30 +271,73 @@ func subtaskScheduleSummary(t tasks.Task, item tasks.Subtask) string {
 	return strings.Join(parts, tr("subtask.schedule.separator"))
 }
 
-// editSubtaskSchedule opens the deadline and reminder editor for one subtask
-// in the immediately-saving subtask dialog. The schedule belongs to the
-// subtask definition and applies to every occurrence of the task; statuses
-// remain per occurrence.
-func (v *imguiView) editSubtaskSchedule(row tasks.Occurrence, item tasks.Subtask) {
-	draft := newSubtaskScheduleDraft(row.Task, item)
+// editSubtaskDefinitionTiming opens the same schedule page from the subtask
+// definitions page. It edits only the page's private row draft; the parent task
+// draft is updated only when the definitions page itself is confirmed.
+func (v *imguiView) editSubtaskDefinitionTiming(parent tasks.Task, row *subtaskRow) {
+	if row == nil || row.ghost {
+		return
+	}
+	item := row.item
+	draft := newSubtaskScheduleDraft(parent, item)
 	initial := draft.signature()
-	v.open(tr("subtask.schedule.title", item.Title), ui.Vec{X: 520, Y: 480}, func() {
+	v.open(tr("subtask.schedule.title", item.Title), ui.Vec{X: 540, Y: 540}, func() {
 		if ui.Child("subtask-schedule-form", imguiTaskDialogBodySize(), ui.ChildPadding) {
 			ui.Wrap(item.Title, ui.TextTitle)
-			if row.Task.Repeats() {
+			if parent.Repeats() {
 				ui.Wrap(tr("subtask.schedule.repeatingScope"), ui.TextMuted)
 			}
-			v.drawSubtaskSchedule(row.Task, row.Task.Repeats(), draft)
+			v.drawSubtaskSchedule(parent, parent.Repeats(), draft)
 		}
 		ui.EndChild()
 		if v.taskDialogFooter(tr("common.cancel"), tr("common.save")) {
-			deadline, deadlineClock, reminder, err := draft.resolve(row.Task, row.Task.Repeats(), item)
+			resolved, err := draft.resolve(parent, parent.Repeats(), item)
+			if err != nil {
+				v.warn(trError(err))
+				return
+			}
+			row.item.Start, row.item.Clock = resolved.Start, resolved.Clock
+			row.item.Deadline, row.item.DeadlineClock = resolved.Deadline, resolved.DeadlineClock
+			row.item.Reminder = resolved.Reminder
+			v.close()
+		}
+	})
+	v.setBeforeClose(func() bool {
+		if draft.signature() == initial {
+			return true
+		}
+		v.confirmDiscard(func() { v.close() })
+		return false
+	})
+}
+
+// editSubtaskSchedule opens the immediately-saving editor for one subtask.
+// Statuses remain per occurrence; timing and reminders belong to its definition.
+func (v *imguiView) editSubtaskSchedule(row tasks.Occurrence, item tasks.Subtask) {
+	parent := row.Task
+	if parent.Repeats() {
+		parent.Start = row.Day
+	}
+	draft := newSubtaskScheduleDraft(parent, item)
+	initial := draft.signature()
+	v.open(tr("subtask.schedule.title", item.Title), ui.Vec{X: 540, Y: 540}, func() {
+		if ui.Child("subtask-schedule-form", imguiTaskDialogBodySize(), ui.ChildPadding) {
+			ui.Wrap(item.Title, ui.TextTitle)
+			if parent.Repeats() {
+				ui.Wrap(tr("subtask.schedule.repeatingScope"), ui.TextMuted)
+			}
+			v.drawSubtaskSchedule(parent, parent.Repeats(), draft)
+		}
+		ui.EndChild()
+		if v.taskDialogFooter(tr("common.cancel"), tr("common.save")) {
+			resolved, err := draft.resolve(parent, parent.Repeats(), item)
 			if err != nil {
 				v.warn(trError(err))
 				return
 			}
 			if err := v.update(func(s *tasks.State) error {
-				return s.SetSubtaskSchedule(row.Task.ID, item.ID, deadline, deadlineClock, reminder)
+				return s.SetSubtaskTiming(parent.ID, item.ID, resolved.Start, resolved.Clock,
+					resolved.Deadline, resolved.DeadlineClock, resolved.Reminder)
 			}); err != nil {
 				v.warn(trError(err))
 				return
@@ -202,41 +355,38 @@ func (v *imguiView) editSubtaskSchedule(row tasks.Occurrence, item tasks.Subtask
 	})
 }
 
-// editDraftSubtaskSchedule opens the same editor for a subtask in the task
-// editor. Changes stay in the task draft and are written with Save.
-func (v *imguiView) editDraftSubtaskSchedule(draft *tasks.Task, itemID string, repeating bool) {
+// editDraftSubtaskSchedule edits a subtask inside the unsaved parent task draft.
+// parent contains current, unsaved date/time and reminder-delivery values.
+func (v *imguiView) editDraftSubtaskSchedule(draft *tasks.Task, itemID string, parent tasks.Task) {
 	idx := slices.IndexFunc(draft.Subtasks, func(item tasks.Subtask) bool { return item.ID == itemID })
 	if idx < 0 {
 		return
 	}
 	item := draft.Subtasks[idx]
-	editor := newSubtaskScheduleDraft(*draft, item)
+	repeating := parent.Repeats()
+	editor := newSubtaskScheduleDraft(parent, item)
 	initial := editor.signature()
-	v.open(tr("subtask.schedule.title", item.Title), ui.Vec{X: 520, Y: 480}, func() {
+	v.open(tr("subtask.schedule.title", item.Title), ui.Vec{X: 540, Y: 540}, func() {
 		if ui.Child("subtask-schedule-form", imguiTaskDialogBodySize(), ui.ChildPadding) {
 			ui.Wrap(item.Title, ui.TextTitle)
 			if repeating {
 				ui.Wrap(tr("subtask.schedule.repeatingScope"), ui.TextMuted)
 			}
-			view := *draft
-			if repeating {
-				view.Repeat = tasks.Repeat{Unit: tasks.Daily, Every: 1}
-			} else {
-				view.Repeat = tasks.Repeat{}
-			}
-			v.drawSubtaskSchedule(view, repeating, editor)
+			v.drawSubtaskSchedule(parent, repeating, editor)
 		}
 		ui.EndChild()
 		if v.taskDialogFooter(tr("common.cancel"), tr("common.save")) {
-			deadline, deadlineClock, reminder, err := editor.resolve(*draft, repeating, item)
+			resolved, err := editor.resolve(parent, repeating, item)
 			if err != nil {
 				v.warn(trError(err))
 				return
 			}
 			if i := slices.IndexFunc(draft.Subtasks, func(it tasks.Subtask) bool { return it.ID == itemID }); i >= 0 {
-				draft.Subtasks[i].Deadline = deadline
-				draft.Subtasks[i].DeadlineClock = deadlineClock
-				draft.Subtasks[i].Reminder = reminder
+				draft.Subtasks[i].Start = resolved.Start
+				draft.Subtasks[i].Clock = resolved.Clock
+				draft.Subtasks[i].Deadline = resolved.Deadline
+				draft.Subtasks[i].DeadlineClock = resolved.DeadlineClock
+				draft.Subtasks[i].Reminder = resolved.Reminder
 			}
 			v.close()
 		}

@@ -13,6 +13,8 @@ extern IMGUI_IMPL_API LRESULT ImGui_ImplWin32_WndProcHandler(HWND, UINT, WPARAM,
 void tc_style(float scale);
 void tc_theme(bool dark);
 void tc_widgets_before_frame();
+void tc_mark_pointer_canceled();
+void tc_clear_pointer_canceled();
 ImVec4 tc_canvas_color();
 
 enum { font_segoe_ui = TC_FONT_COUNT, font_segoe_symbol, font_source_count };
@@ -204,6 +206,7 @@ static void close_surface(tc_surface* s) {
     context_guard guard(s->context);
     close_device(s);
     if (s->platform) ImGui_ImplWin32_Shutdown();
+    tc_clear_pointer_canceled();
     ImGui::DestroyContext(s->context);
     if (guard.previous == s->context) guard.previous = nullptr;
     // The font atlas and its glyph loaders must stop using the views first.
@@ -245,6 +248,11 @@ void tc_release_renderer(tc_surface* s) {
 
 intptr_t tc_message(tc_surface* s, uint32_t message, uintptr_t w, uintptr_t l) {
     context_guard guard(s->context);
+    if (message == WM_KILLFOCUS ||
+        (message == WM_SHOWWINDOW && w == FALSE) ||
+        (message == WM_SIZE && w == SIZE_MINIMIZED)) {
+        tc_mark_pointer_canceled();
+    }
     return ImGui_ImplWin32_WndProcHandler(s->window, message, w, l);
 }
 
