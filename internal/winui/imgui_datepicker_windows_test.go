@@ -37,32 +37,6 @@ func TestDatePickerSolarGridAlignsWithWeekdays(t *testing.T) {
 	}
 }
 
-func TestDatePickerLunarGridUsesSolarWeekdays(t *testing.T) {
-	// Lunar 2025 month 6 starts on 2025-06-25, a Wednesday (index 2).
-	cells := datePickerLunarCells(2025, 6)
-	offset := -1
-	for i, cell := range cells {
-		if cell.day != "" {
-			offset = i
-			break
-		}
-	}
-	if offset != 2 {
-		t.Fatalf("first lunar day is in column %d, want 2", offset)
-	}
-	if cells[2].day != "2025-06-25" || cells[2].lunarDay != 1 {
-		t.Fatalf("first cell = %+v, want lunar 1 on 2025-06-25", cells[2])
-	}
-	for i, cell := range cells {
-		if cell.day == "" {
-			continue
-		}
-		if got := tasks.WeekdayIndex(cell.day.CalendarTime()); got != i%7 {
-			t.Fatalf("lunar day %d (%s) is in column %d but is weekday index %d", cell.lunarDay, cell.day, i%7, got)
-		}
-	}
-}
-
 func TestDatePickerStepsMonthsAndYears(t *testing.T) {
 	st := &datePickerState{}
 	st.showDay("2026-12-10")
@@ -83,26 +57,6 @@ func TestDatePickerStepsMonthsAndYears(t *testing.T) {
 	if st.solarCanStep(1, 0) || st.solarCanStep(0, 1) {
 		t.Fatal("solar picker stepped above 9999")
 	}
-
-	lunar := &datePickerState{}
-	lunar.showDay("2025-07-25") // Lunar leap sixth month, 2025.
-	if lunar.lunarYear != 2025 || lunar.lunarMonth != -6 {
-		t.Fatalf("lunar showDay set %d/%d", lunar.lunarYear, lunar.lunarMonth)
-	}
-	if !lunar.stepLunar(1, 0) || lunar.lunarYear != 2025 || lunar.lunarMonth != 7 {
-		t.Fatalf("lunar next month = %d/%d", lunar.lunarYear, lunar.lunarMonth)
-	}
-	if !lunar.stepLunar(-1, 0) || lunar.lunarMonth != -6 {
-		t.Fatalf("lunar previous month = %d/%d", lunar.lunarYear, lunar.lunarMonth)
-	}
-	// Stepping a year keeps the month number when the target year lacks the leap month.
-	if !lunar.stepLunar(0, 1) || lunar.lunarYear != 2026 || lunar.lunarMonth != 6 {
-		t.Fatalf("lunar next year = %d/%d", lunar.lunarYear, lunar.lunarMonth)
-	}
-	lunar.lunarYear, lunar.lunarMonth = pickerLastLunarYear, 12
-	if lunar.lunarCanStep(1, 0) || lunar.lunarCanStep(0, 1) {
-		t.Fatal("lunar picker stepped above 2100")
-	}
 }
 
 func TestPickerWeekdayInWeekPicksRequestedColumn(t *testing.T) {
@@ -118,14 +72,10 @@ func TestPickerWeekdayInWeekPicksRequestedColumn(t *testing.T) {
 	}
 }
 
-func TestDatePickerTitleNamesYearAndMonthOnce(t *testing.T) {
+func TestDatePickerTitleNamesGregorianMonth(t *testing.T) {
 	st := &datePickerState{}
 	st.showDay("2026-12-18")
 	if got := st.title(); got != "2026 年 12 月" {
-		t.Fatalf("solar title = %q, want 2026 年 12 月", got)
-	}
-	st.useLunar = true
-	if got := st.title(); got != "农历 2026 年 · 冬月" {
-		t.Fatalf("lunar title = %q, want 农历 2026 年 · 冬月", got)
+		t.Fatalf("Gregorian title = %q, want 2026 年 12 月", got)
 	}
 }

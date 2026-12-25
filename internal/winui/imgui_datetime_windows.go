@@ -4,7 +4,6 @@ package winui
 
 import (
 	"fmt"
-	"slices"
 	"strings"
 	"time"
 
@@ -18,8 +17,8 @@ import (
 
 // imguiDateField draws the text field and its date picker button. pickerLabel
 // must be unique in the dialog and is part of the button's ID. The value stays
-// in YYYY-MM-DD; lunar only decides which calendar the picker opens on and
-// whether the hint names the lunar date.
+// in YYYY-MM-DD. The legacy lunar metadata is preserved by the caller; it no
+// longer changes the calendar shown by the picker.
 func (v *imguiView) imguiDateField(id string, value *string, width float32, pickerLabel, title string, fallback tasks.Day, lunar *bool, enabled bool) {
 	ui.Disabled(!enabled)
 	ui.Input(id, value, ui.Vec{X: width}, 0)
@@ -28,45 +27,6 @@ func (v *imguiView) imguiDateField(id string, value *string, width float32, pick
 		v.chooseDate(title, *value, fallback, lunar, func(day tasks.Day) { *value = string(day) })
 	}
 	ui.EndDisabled()
-}
-
-// imguiDateLunarToggleInline is the compact 公历/农历 switch that shares the
-// row with the date field. It keeps the same hit targets and underline style.
-func imguiDateLunarToggleInline(lunar *bool, allowLunar bool, width float32) {
-	p := ui.Cursor()
-	solar := imguiBoardRect{p.X, p.Y, width / 2, epControlHeight}
-	other := imguiBoardRect{p.X + width/2, p.Y, width / 2, epControlHeight}
-	solarHit := ui.Hit("picker-solar", solar.size())
-	ui.Place(other.start())
-	ui.Disabled(!allowLunar)
-	lunarHit := ui.Hit("picker-lunar", other.size())
-	ui.Tip(tr("datePicker.lunarToggleHelp"))
-	ui.EndDisabled()
-	if solarHit.Pressed {
-		*lunar = false
-	} else if lunarHit.Pressed {
-		*lunar = true
-	}
-	for _, tab := range [...]struct {
-		r       imguiBoardRect
-		label   string
-		hit     ui.HitState
-		checked bool
-	}{
-		{solar, tr("datePicker.solarShort"), solarHit, !*lunar},
-		{other, tr("datePicker.lunarShort"), lunarHit, *lunar},
-	} {
-		ink := ui.MutedInk
-		if tab.checked {
-			ink = ui.Ink
-			x, y := tab.r.x+tab.r.w/2, tab.r.y+tab.r.h-3
-			ui.Rule(imguiBoardPoint(x-10, y), imguiBoardPoint(x+10, y), ui.Accent)
-		}
-		if tab.hit.Focused && tab.hit.NavVisible {
-			tab.r.inset(1, 1).box(ui.NoColor, ui.Focus, epRadius)
-		}
-		tab.r.text(tab.label, ink, epFontSize, .5)
-	}
 }
 
 // lunarValueText is the lunar spelling of a stored solar date for hints, such
@@ -86,10 +46,10 @@ const (
 	pickerLastLunarYear = 2100
 )
 
-// chooseDate shows a month grid with weekday columns and a summary line
-// naming the weekday of the selected date. The typed field, grid and lunar
-// switch stay in sync; the caller gets a Gregorian date only on confirmation.
-func (v *imguiView) chooseDate(title, draft string, fallback tasks.Day, lunar *bool, apply func(tasks.Day)) {
+// chooseDate shows a Gregorian month grid with weekday columns and lunar
+// annotations. The typed field and grid stay in sync; the caller receives a
+// date only on confirmation. The legacy calendar preference is left untouched.
+func (v *imguiView) chooseDate(title, draft string, fallback tasks.Day, _ *bool, apply func(tasks.Day)) {
 	selected, _ := tasks.ParseDay(strings.TrimSpace(draft))
 	if selected == "" {
 		selected = fallback
@@ -100,21 +60,16 @@ func (v *imguiView) chooseDate(title, draft string, fallback tasks.Day, lunar *b
 			draft = string(selected)
 		}
 	}
-	_, canLunar := tasks.LunarOf(selected)
-	useLunar, invalid := *lunar && canLunar, false
-	st := &datePickerState{selected: selected, useLunar: useLunar}
+	invalid := false
+	st := &datePickerState{}
 	st.showDay(selected)
-	selectDay := func(day tasks.Day) {
-		st.showDay(day)
-		_, canLunar = tasks.LunarOf(day)
-		st.useLunar = st.useLunar && canLunar
-	}
+	selectDay := st.showDay
 	v.open(title, ui.Vec{X: 480, Y: 640}, func() {
 		var enter bool
 		if ui.Child("date-fields", ui.Vec{Y: max(1, ui.Available().Y-52)}, 0) {
 			ui.Text(tr("datePicker.dateLabel", imguiTaskDateFormat), ui.TextRegular)
 			before := draft
-			enter = ui.InputSubmit("picker-date", &draft, ui.Vec{X: max(80, ui.Available().X-196)})
+			enter = ui.InputSubmit("picker-date", &draft, ui.Vec{X: max(80, ui.Available().X-76)})
 			if draft != before {
 				invalid = false
 				if day, ok := tasks.ParseDay(strings.TrimSpace(draft)); ok {
@@ -125,14 +80,6 @@ func (v *imguiView) chooseDate(title, draft string, fallback tasks.Day, lunar *b
 			if ui.Button(tr("common.today")+"###picker-today", 68, ui.Plain) {
 				selectDay(v.a.today)
 				draft, invalid = string(st.selected), false
-			}
-			ui.SameLine()
-			// Keep the 公历/农历 switch on the same row as the date field so
-			// the weekday grid below stays compact.
-			imguiDateLunarToggleInline(&st.useLunar, canLunar, 112)
-			if st.useLunar != useLunar {
-				st.showDay(st.selected)
-				useLunar = st.useLunar
 			}
 			ui.Space(8)
 			p, width := ui.Cursor(), ui.Available().X
@@ -163,20 +110,10 @@ func (v *imguiView) chooseDate(title, draft string, fallback tasks.Day, lunar *b
 				invalid = true
 				return
 			}
-			*lunar = st.useLunar
 			v.close()
 			apply(day)
 		}
 	})
-}
-
-func pickerMonthIndex(months []int, month int) int {
-	if i := slices.Index(months, month); i >= 0 {
-		return i
-	}
-	// When changing lunar years, a leap month that doesn't exist in the
-	// destination year falls back to the regular month of the same number.
-	return slices.Index(months, -month)
 }
 
 func pickerTwoDigits(n int) string { return fmt.Sprintf("%02d", n) }

@@ -3,7 +3,6 @@
 package winui
 
 import (
-	"fmt"
 	"strconv"
 	"time"
 
@@ -13,35 +12,30 @@ import (
 
 // The date picker shows a month grid with a weekday header and a summary of
 // the selected date, so the weekday of the chosen date is always visible.
-// Solar and lunar modes share the same 7-column layout; the weekday columns
-// make the weekday obvious in both calendars.
+// The Gregorian grid retains lunar annotations without a separate calendar mode.
 const (
-	datePickerCardHeader  = 34
-	datePickerWeekdayRow  = 24
-	datePickerCellHeight  = 40
-	datePickerRows        = 6
-	datePickerCardPad     = 8
-	datePickerCardHeight  = datePickerCardHeader + 4 + datePickerWeekdayRow + datePickerRows*datePickerCellHeight + 8
-	datePickerNavButtonW  = 28
-	datePickerNavGap      = 2
+	datePickerCardHeader = 34
+	datePickerWeekdayRow = 24
+	datePickerCellHeight = 40
+	datePickerRows       = 6
+	datePickerCardPad    = 8
+	datePickerCardHeight = datePickerCardHeader + 4 + datePickerWeekdayRow + datePickerRows*datePickerCellHeight + 8
+	datePickerNavButtonW = 28
+	datePickerNavGap     = 2
 )
 
 type datePickerCell struct {
-	day      tasks.Day
-	lunarDay int
-	inMonth  bool
+	day     tasks.Day
+	inMonth bool
 }
 
 type datePickerState struct {
 	selected   tasks.Day
-	useLunar   bool
 	solarYear  int
 	solarMonth time.Month
-	lunarYear  int
-	lunarMonth int
 }
 
-// showDay selects day and brings both calendar views to its month.
+// showDay selects day and brings the Gregorian calendar to its month.
 func (st *datePickerState) showDay(day tasks.Day) {
 	st.selected = day
 	if day == "" {
@@ -49,9 +43,6 @@ func (st *datePickerState) showDay(day tasks.Day) {
 	}
 	y, m, _ := day.CalendarTime().Date()
 	st.solarYear, st.solarMonth = y, m
-	if lunar, ok := tasks.LunarOf(day); ok {
-		st.lunarYear, st.lunarMonth = lunar.Year, lunar.Month
-	}
 }
 
 // stepSolar moves the visible solar month by whole months or years. It
@@ -65,76 +56,12 @@ func (st *datePickerState) stepSolar(months, years int) bool {
 	return true
 }
 
-// stepLunar moves the visible lunar month. Leap months appear as extra
-// entries in LunarMonths, so a month step passes through them in calendar
-// order; a year step keeps the month number when the target year has it.
-func (st *datePickerState) stepLunar(months, years int) bool {
-	list := tasks.LunarMonths(st.lunarYear)
-	if len(list) == 0 {
-		return false
-	}
-	idx := pickerMonthIndex(list, st.lunarMonth)
-	if idx < 0 {
-		idx = 0
-	}
-	if years != 0 {
-		year := st.lunarYear + years
-		if year < pickerFirstYear || year > pickerLastLunarYear {
-			return false
-		}
-		target := tasks.LunarMonths(year)
-		if len(target) == 0 {
-			return false
-		}
-		st.lunarYear, st.lunarMonth = year, target[pickerMonthIndex(target, st.lunarMonth)]
-		return true
-	}
-	if months == 0 {
-		return false
-	}
-	idx += months
-	if idx < 0 {
-		year := st.lunarYear - 1
-		if year < pickerFirstYear {
-			return false
-		}
-		target := tasks.LunarMonths(year)
-		if len(target) == 0 {
-			return false
-		}
-		st.lunarYear, st.lunarMonth = year, target[len(target)-1]
-		return true
-	}
-	if idx >= len(list) {
-		year := st.lunarYear + 1
-		if year > pickerLastLunarYear {
-			return false
-		}
-		target := tasks.LunarMonths(year)
-		if len(target) == 0 {
-			return false
-		}
-		st.lunarYear, st.lunarMonth = year, target[0]
-		return true
-	}
-	st.lunarMonth = list[idx]
-	return true
-}
-
 func (st *datePickerState) solarCanStep(months, years int) bool {
 	probe := *st
 	return probe.stepSolar(months, years)
 }
 
-func (st *datePickerState) lunarCanStep(months, years int) bool {
-	probe := *st
-	return probe.stepLunar(months, years)
-}
-
 func (st *datePickerState) title() string {
-	if st.useLunar {
-		return tr("datePicker.lunarYear", st.lunarYear) + " · " + tasks.LunarMonthName(st.lunarMonth)
-	}
 	return tr("datePicker.solarMonth", st.solarYear, tr("month."+strconv.Itoa(int(st.solarMonth))))
 }
 
@@ -154,30 +81,6 @@ func datePickerSolarCells(year int, month time.Month) [datePickerRows * 7]datePi
 			day:     day,
 			inMonth: date.Year() == year && date.Month() == month,
 		}
-	}
-	return cells
-}
-
-// datePickerLunarCells places the days of one lunar month in the same
-// Monday-first grid, starting at the weekday of its first solar day.
-func datePickerLunarCells(year, month int) [datePickerRows * 7]datePickerCell {
-	var cells [datePickerRows * 7]datePickerCell
-	first, ok := (tasks.LunarDate{Year: year, Month: month, Day: 1}).SolarDay()
-	if !ok {
-		return cells
-	}
-	offset := tasks.WeekdayIndex(first.CalendarTime())
-	days := tasks.LunarMonthDays(year, month)
-	for day := 1; day <= days; day++ {
-		index := offset + day - 1
-		if index >= len(cells) {
-			break
-		}
-		solar, ok := (tasks.LunarDate{Year: year, Month: month, Day: day}).SolarDay()
-		if !ok {
-			continue
-		}
-		cells[index] = datePickerCell{day: solar, lunarDay: day, inMonth: true}
 	}
 	return cells
 }
@@ -216,17 +119,7 @@ func (v *imguiView) drawDatePickerCalendar(card imguiBoardRect, st *datePickerSt
 	}
 	canPrevYear, canNextYear := st.solarCanStep(0, -1), st.solarCanStep(0, 1)
 	canPrevMonth, canNextMonth := st.solarCanStep(-1, 0), st.solarCanStep(1, 0)
-	if st.useLunar {
-		canPrevYear, canNextYear = st.lunarCanStep(0, -1), st.lunarCanStep(0, 1)
-		canPrevMonth, canNextMonth = st.lunarCanStep(-1, 0), st.lunarCanStep(1, 0)
-	}
-	step := func(months, years int) {
-		if st.useLunar {
-			st.stepLunar(months, years)
-		} else {
-			st.stepSolar(months, years)
-		}
-	}
+	step := func(months, years int) { st.stepSolar(months, years) }
 	stepX := float32(datePickerNavButtonW + datePickerNavGap)
 	button(innerX, "«", "picker-prev-year", tr("datePicker.yearPrev"), canPrevYear, func() { step(0, -1) })
 	button(innerX+stepX, "‹", "picker-prev-month", tr("datePicker.monthPrev"), canPrevMonth, func() { step(-1, 0) })
@@ -267,12 +160,7 @@ func (v *imguiView) drawDatePickerCalendar(card imguiBoardRect, st *datePickerSt
 	}
 
 	grid := imguiBoardRect{innerX, weekY + datePickerWeekdayRow, innerW, datePickerRows * datePickerCellHeight}
-	var cells [datePickerRows * 7]datePickerCell
-	if st.useLunar {
-		cells = datePickerLunarCells(st.lunarYear, st.lunarMonth)
-	} else {
-		cells = datePickerSolarCells(st.solarYear, st.solarMonth)
-	}
+	cells := datePickerSolarCells(st.solarYear, st.solarMonth)
 	for i, cell := range cells {
 		if cell.day == "" {
 			continue
@@ -300,19 +188,13 @@ func (v *imguiView) drawDatePickerCalendar(card imguiBoardRect, st *datePickerSt
 			ink = ui.FaintInk
 		}
 		date := cell.day.CalendarTime()
-		if st.useLunar {
-			imguiBoardRect{rect.x, rect.y + 3, rect.w, 19}.text(tasks.LunarDayName(cell.lunarDay), ink, epFontSize, .5)
-			sub := fmt.Sprintf("%d/%d", int(date.Month()), date.Day())
-			imguiBoardRect{rect.x, rect.y + 21, rect.w, 16}.text(sub, ui.MutedInk, epSmallFontSize, .5)
-		} else {
-			imguiBoardRect{rect.x, rect.y + 3, rect.w, 19}.text(strconv.Itoa(date.Day()), ink, epFontSize, .5)
-			mark := v.a.holidays.Mark(cell.day)
-			subInk := ui.MutedInk
-			if !cell.inMonth {
-				subInk = ui.FaintInk
-			}
-			imguiBoardRect{rect.x, rect.y + 21, rect.w, 16}.text(lunarText(mark, true), subInk, epSmallFontSize, .5)
+		imguiBoardRect{rect.x, rect.y + 3, rect.w, 19}.text(strconv.Itoa(date.Day()), ink, epFontSize, .5)
+		mark := v.a.holidays.Mark(cell.day)
+		subInk := ui.MutedInk
+		if !cell.inMonth {
+			subInk = ui.FaintInk
 		}
+		imguiBoardRect{rect.x, rect.y + 21, rect.w, 16}.text(lunarText(mark, true), subInk, epSmallFontSize, .5)
 		if today {
 			imguiBoardRect{rect.x + rect.w - 12, rect.y + 6, 5, 5}.box(ui.Accent, ui.NoColor, 3)
 		}

@@ -77,13 +77,24 @@ func (s State) Timeline(from, to Day, f Filter, now time.Time) []TimelineItem {
 	return out
 }
 
+// MaxTimelineDays bounds the inclusive day span of a timeline query so a
+// repeating task cannot expand millions of occurrences in one request. Long
+// projects are inspected in consecutive ranges without changing stored dates.
+const MaxTimelineDays = 3660
+
 func timelineRangeValid(from, to Day) bool {
 	if from == "" || to == "" || from > to {
 		return false
 	}
-	_, fromOK := ParseDay(string(from))
-	_, toOK := ParseDay(string(to))
-	return fromOK && toOK
+	if _, ok := ParseDay(string(from)); !ok {
+		return false
+	}
+	if _, ok := ParseDay(string(to)); !ok {
+		return false
+	}
+	// Unix seconds avoid time.Duration saturation across the calendar limits.
+	days := (to.CalendarTime().Unix()-from.CalendarTime().Unix())/86400 + 1
+	return days <= MaxTimelineDays
 }
 
 // Timeline is also used while recovering old snapshots. Do not let malformed
@@ -145,5 +156,33 @@ func (s *State) RescheduleTask(id string, start, deadline Day) error {
 	}
 	edited := old
 	edited.Start, edited.Deadline = start, deadline
+	if len(edited.Subtasks) > 0 {
+		edited.Subtasks = slices.Clone(edited.Subtasks)
+		for i := range edited.Subtasks {
+			normalizeRescheduledSubtask(&edited.Subtasks[i], start)
+		}
+	}
 	return s.PutTask(edited)
+}
+
+// normalizeRescheduledSubtask matches the timeline drag preview: a child with
+// an explicit start is clamped up to the moved parent start, and a deadline
+// that would precede the resulting start is normalized to that start. Children
+// without dates inherit the parent and stay empty.
+func normalizeRescheduledSubtask(item *Subtask, parentStart Day) {
+	if parentStart == "" {
+		return
+	}
+	if item.Start != "" && item.Start < parentStart {
+		item.Start = parentStart
+	}
+	if item.Start != "" {
+		if item.Deadline != "" && item.Deadline < item.Start {
+			item.Deadline = item.Start
+		}
+		return
+	}
+	if item.Deadline != "" && item.Deadline < parentStart {
+		item.Deadline = parentStart
+	}
 }

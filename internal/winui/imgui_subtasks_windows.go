@@ -13,9 +13,9 @@ import (
 // Edit a separate draft so canceling either dialog never changes the saved task.
 // Rows behave like a spreadsheet: the trailing blank row waits for input,
 // Enter moves to the next row, and rows grow with Alt+Enter line breaks.
-func (v *imguiView) editSubtaskDefinitions(draft *tasks.Task) {
+func (v *imguiView) editSubtaskDefinitions(draft *tasks.Task, parent tasks.Task) {
 	rows, nextKey := newSubtaskRows(draft.Subtasks)
-	initialTitles := subtaskTitleKey(rows)
+	initialDefinitions := subtaskDefinitionsKey(rows)
 	// A nonzero key requests keyboard focus for that row on the next frame.
 	// Zero means the user is free to click elsewhere.
 	focusKey := rows[0].key
@@ -38,6 +38,10 @@ func (v *imguiView) editSubtaskDefinitions(draft *tasks.Task) {
 				if !row.ghost {
 					height = max(lineHeight, ui.TextLinesHeight(row.item.Title, inputWidth))
 				}
+				inputHeight := height
+				if !row.ghost {
+					height += 24
+				}
 				ui.PushID(strconv.Itoa(row.key))
 				ink := ui.MutedInk
 				if row.ghost {
@@ -55,7 +59,7 @@ func (v *imguiView) editSubtaskDefinitions(draft *tasks.Task) {
 				if row.ghost {
 					hint = tr("subtask.editor.placeholder")
 				}
-				if ui.InputSubmitLines("title", hint, &row.item.Title, ui.Vec{X: inputWidth, Y: height}) {
+				if ui.InputSubmitLines("title", hint, &row.item.Title, ui.Vec{X: inputWidth, Y: inputHeight}) {
 					if row.ghost {
 						ghostSubmitted = true
 					} else {
@@ -63,6 +67,10 @@ func (v *imguiView) editSubtaskDefinitions(draft *tasks.Task) {
 					}
 				}
 				if !row.ghost {
+					ui.Place(ui.Vec{X: inputX, Y: y + height - 24})
+					if ui.Button(tr("subtask.schedule.editButton")+"###timing", 0, ui.Link) {
+						v.editSubtaskDefinitionTiming(parent, row)
+					}
 					ui.Place(ui.Vec{X: removeX, Y: y})
 					if ui.Button(tr("subtask.editor.remove")+"###remove", removeWidth, ui.Plain) {
 						remove = i
@@ -92,7 +100,7 @@ func (v *imguiView) editSubtaskDefinitions(draft *tasks.Task) {
 		}
 	})
 	v.setBeforeClose(func() bool {
-		if subtaskTitleKey(rows) == initialTitles {
+		if subtaskDefinitionsKey(rows) == initialDefinitions {
 			return true
 		}
 		v.confirmDiscard(func() { v.close() })
@@ -129,8 +137,9 @@ func (v *imguiView) subtaskChecklist(ref tasks.Ref) {
 						}
 					}
 					ui.Space(2)
-					ui.Text(subtaskScheduleSummary(row.Task, item), ui.TextSmall)
-					ui.SameLine()
+					// Long schedules wrap inside the dialog instead of pushing
+					// the edit link past the right edge.
+					ui.Wrap(subtaskOccurrenceScheduleSummary(row, item), ui.TextSmall)
 					if ui.Button(tr("subtask.schedule.editButton")+"###subtask-schedule", 0, ui.Link) {
 						v.editSubtaskSchedule(row, item)
 					}

@@ -1,6 +1,7 @@
 package winui
 
 import (
+	"fmt"
 	"slices"
 	"strings"
 
@@ -15,6 +16,12 @@ type subtaskRow struct {
 	item  tasks.Subtask
 	ghost bool
 	fresh bool // created from the ghost row in this dialog; folds back when cleared
+}
+
+// cloneSubtaskDefinitions detaches editable scalar definitions from the saved
+// task slice so nested editor saves stay draft-only until the parent commits.
+func cloneSubtaskDefinitions(items []tasks.Subtask) []tasks.Subtask {
+	return slices.Clone(items)
 }
 
 func newSubtaskRows(items []tasks.Subtask) ([]subtaskRow, int) {
@@ -93,6 +100,20 @@ func savedSubtasks(rows []subtaskRow) []tasks.Subtask {
 		out = append(out, row.item)
 	}
 	return out
+}
+
+// subtaskDefinitionsKey includes schedule fields so a timing-only edit in the
+// definitions page receives the same discard warning as a title edit.
+func subtaskDefinitionsKey(rows []subtaskRow) string {
+	var b strings.Builder
+	for _, row := range rows {
+		if row.ghost {
+			continue
+		}
+		fmt.Fprintf(&b, "%q|%q|%q|%q|%q|%#v\n", row.item.Title, row.item.Start, row.item.Clock,
+			row.item.Deadline, row.item.DeadlineClock, row.item.Reminder)
+	}
+	return b.String()
 }
 
 // subtaskTitleKey compares the saved (non-blank) titles to detect edits; a

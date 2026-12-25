@@ -276,6 +276,9 @@ func (v *imguiView) taskEditor(row tasks.Occurrence) {
 		titleKey = "task.editor.title.newSeries"
 	}
 	draft := original
+	// Child schedule dialogs edit this draft's subtask elements in place. Give
+	// them private storage so canceling the parent editor cannot mutate state.
+	draft.Subtasks = cloneSubtaskDefinitions(original.Subtasks)
 	if v.a.state.CategoryName(draft.CategoryID) == tasks.DefaultCategoryName {
 		draft.CategoryID = ""
 	}
@@ -344,7 +347,7 @@ func (v *imguiView) taskEditor(row tasks.Occurrence) {
 			b.WriteByte(':')
 			b.WriteString(string(subtaskStatus[item.ID]))
 			b.WriteByte(':')
-			fmt.Fprintf(&b, "%q/%q/%#v", item.Deadline, item.DeadlineClock, item.Reminder)
+			fmt.Fprintf(&b, "%q/%q/%q/%q/%#v", item.Start, item.Clock, item.Deadline, item.DeadlineClock, item.Reminder)
 			b.WriteByte('\n')
 		}
 		return b.String()
@@ -709,8 +712,22 @@ func (v *imguiView) taskEditor(row tasks.Occurrence) {
 			ui.Space(4)
 			ui.Text(tr("subtask.count", len(draft.Subtasks)), ui.TextRegular)
 			ui.SameLine()
+			parent := draft
+			parent.Start = tasks.Day(strings.TrimSpace(start))
+			parent.Clock = strings.TrimSpace(draft.Clock)
+			parent.Deadline = tasks.Day(strings.TrimSpace(deadline))
+			parent.DeadlineClock = strings.TrimSpace(deadlineClock)
+			parent.Repeat = tasks.Repeat{Unit: repeatOptions[repeat].unit}
+			parent.Reminder.Delivery = reminder.delivery
 			if ui.Button(tr("subtask.editor.button")+"###edit-subtasks", 128, ui.Plain) {
-				v.editSubtaskDefinitions(&draft)
+				parent := draft
+				parent.Start = tasks.Day(strings.TrimSpace(start))
+				parent.Clock = strings.TrimSpace(draft.Clock)
+				parent.Deadline = tasks.Day(strings.TrimSpace(deadline))
+				parent.DeadlineClock = strings.TrimSpace(deadlineClock)
+				parent.Repeat = tasks.Repeat{Unit: repeatOptions[repeat].unit}
+				parent.Reminder.Delivery = reminder.delivery
+				v.editSubtaskDefinitions(&draft, parent)
 			}
 			for i, item := range draft.Subtasks {
 				if strings.TrimSpace(item.Title) == "" || item.ID == "" {
@@ -727,10 +744,13 @@ func (v *imguiView) taskEditor(row tasks.Occurrence) {
 				}
 				repeating := repeatOptions[repeat].unit != tasks.NoRepeat
 				ui.Space(2)
-				ui.Text(subtaskScheduleSummary(tasks.Task{Repeat: tasks.Repeat{Unit: repeatOptions[repeat].unit}}, item), ui.TextSmall)
+				if repeating {
+					parent.Repeat.Unit = repeatOptions[repeat].unit
+				}
+				ui.Text(subtaskScheduleSummary(parent, item), ui.TextSmall)
 				ui.SameLine()
 				if ui.Button(tr("subtask.schedule.editButton")+"###subtask-schedule", 0, ui.Link) {
-					v.editDraftSubtaskSchedule(&draft, item.ID, repeating)
+					v.editDraftSubtaskSchedule(&draft, item.ID, parent)
 				}
 				ui.Space(4)
 				ui.PopID()
@@ -903,7 +923,7 @@ func (v *imguiView) taskViewer(row tasks.Occurrence) {
 				done, total := current.SubtaskProgress()
 				ui.Text(tr("subtask.summaryProgress", done, total), ui.TextRegular)
 				for _, item := range current.Task.Subtasks {
-					schedule := subtaskScheduleSummary(current.Task, item)
+					schedule := subtaskOccurrenceScheduleSummary(current, item)
 					if schedule == tr("subtask.schedule.none") {
 						schedule = ""
 					}

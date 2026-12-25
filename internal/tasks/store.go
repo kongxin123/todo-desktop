@@ -19,7 +19,7 @@ const (
 	DatabaseName  = "tasks.sqlite3"
 	LegacyName    = "data.json"
 	applicationID = 0x54434c44
-	schemaVersion = 31
+	schemaVersion = 32
 )
 
 //go:embed schema_task_sort.sql
@@ -36,6 +36,9 @@ var schemaSubtaskStatus string
 
 //go:embed schema_subtask_schedule.sql
 var schemaSubtaskSchedule string
+
+//go:embed schema_subtask_timing.sql
+var schemaSubtaskTiming string
 
 //go:embed schema_previous_status.sql
 var schemaPreviousStatus string
@@ -344,6 +347,11 @@ func openSnapshot(db *sql.DB, seed *State, initial func() (State, error)) (*Stor
 				return nil, i18n.Wrap("storage.migrate.subtaskSchedule", err)
 			}
 		}
+		if version < 32 {
+			if _, err = tx.Exec(schemaSubtaskTiming); err != nil {
+				return nil, i18n.Wrap("storage.migrate.subtaskTiming", err)
+			}
+		}
 		s.state, s.revision, err = readSnapshot(tx)
 		if err != nil {
 			return nil, err
@@ -383,6 +391,9 @@ func openSnapshot(db *sql.DB, seed *State, initial func() (State, error)) (*Stor
 			return nil, err
 		}
 		if _, err = tx.Exec(schemaSubtaskSchedule); err != nil {
+			return nil, err
+		}
+		if _, err = tx.Exec(schemaSubtaskTiming); err != nil {
 			return nil, err
 		}
 		if err = writeSnapshot(tx, State{}, s.state, 0); err != nil {
@@ -434,6 +445,15 @@ func (s *Store) Update(change func(*State) error) error {
 	next := s.state.clone()
 	if err := change(&next); err != nil {
 		return err
+	}
+	for _, task := range next.Tasks {
+		var previous *Task
+		if i := s.state.taskIndex(task.ID); i >= 0 {
+			previous = &s.state.Tasks[i]
+		}
+		if err := task.validateSubtaskStartSchedulesAfter(previous); err != nil {
+			return err
+		}
 	}
 	if err := next.validate(); err != nil {
 		return err

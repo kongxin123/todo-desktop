@@ -39,20 +39,6 @@ func TestLunarPickerYearBounds(t *testing.T) {
 	}
 }
 
-func TestLunarPickerKeepsTheChosenMonth(t *testing.T) {
-	for _, tt := range []struct{ year, preferred, want int }{
-		{2025, -6, -6}, // Preserve the existing leap month when reopening.
-		{2025, 6, 6},   // The regular month must not jump to the leap month.
-		{2026, -6, 6},  // With no leap month, keep the month number.
-	} {
-		months := tasks.LunarMonths(tt.year)
-		i := pickerMonthIndex(months, tt.preferred)
-		if i < 0 || i >= len(months) || months[i] != tt.want {
-			t.Fatalf("choosing month %d in lunar year %d selected index %d in %v; want month %d", tt.preferred, tt.year, i, months, tt.want)
-		}
-	}
-}
-
 func TestLunarValueTextForTheFieldHint(t *testing.T) {
 	// The hint under a lunar-entered date names the lunar day it stores.
 	if got := lunarValueText("2026-12-10"); got == "" {

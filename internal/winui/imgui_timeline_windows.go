@@ -9,14 +9,14 @@ import (
 	"todo-desktop/internal/tasks"
 )
 
-type timelineZoom uint8
+type timelineRangePeriod uint8
 
 const (
-	timelineWeek timelineZoom = iota
+	timelineWeek timelineRangePeriod = iota
 	timelineMonth
 	timelineQuarter
 	timelineYear
-	timelineCustom // Range kind only; never a display granularity.
+	timelineCustom
 )
 
 const (
@@ -32,6 +32,10 @@ type imguiTimelineDrag struct {
 	barX, barY       float32
 	barW, barH       float32
 	dayWidth         float32
+	originalWidth    float32
+	previewWidth     float32
+	minimumWidth     float32
+	fullTitleWidth   float32
 	clickCanceled    bool
 	originalStart    tasks.Day
 	originalDeadline tasks.Day
@@ -46,13 +50,16 @@ type timelineDragKind uint8
 const (
 	timelineMove timelineDragKind = iota
 	timelineResizeStart
-	timelineResizeDeadline
+	timelineResizeDisplay
+	timelineTitleOnly // Caption overflow can be selected, but never changes dates.
 )
 
 type imguiTimelineTaskRow struct {
 	categoryID, category string
 	task                 tasks.Task
+	anchor               tasks.Occurrence
 	items                []tasks.TimelineItem
+	children             map[string][]tasks.SubtaskTimelineItem
 }
 
 type imguiTimelineLine struct {
@@ -71,9 +78,14 @@ type imguiBoardTimeline struct {
 	rowByID              map[string]int
 	occurrenceRows       []tasks.Occurrence
 	axisDayWidth         float32
-	axisZoom             timelineZoom
 	axisLanguage         string
 	axisMajor, axisMinor []timelineTick
+	cells                []timelineCell
+	cellTextWidth        float32
+	cellScale            int
+	cellFrom, cellTo     tasks.Day
+	cellDayWidth         float32
+	contentHeight        float32
 }
 
 func (v *imguiView) boardTimeline(from, to tasks.Day) *imguiBoardTimeline {
@@ -81,9 +93,9 @@ func (v *imguiView) boardTimeline(from, to tasks.Day) *imguiBoardTimeline {
 	if b := v.board.timeline; b != nil && b.key == key && b.from == from && b.to == to {
 		return b
 	}
+	now := time.Now()
 	b := &imguiBoardTimeline{key: key, from: from, to: to,
-		items: v.a.state.Timeline(from, to, v.filter, time.Now()), rowByID: make(map[string]int)}
-	rowsByTask := b.rowByID
+		items: v.a.state.Timeline(from, to, v.filter, now), rowByID: make(map[string]int)}
 	groups := make(map[string]bool)
 	categoryName := func(id string) string {
 		if id == "" {
@@ -91,19 +103,27 @@ func (v *imguiView) boardTimeline(from, to tasks.Day) *imguiBoardTimeline {
 		}
 		return v.a.state.CategoryName(id)
 	}
-	for _, item := range b.items {
-		groups[item.Task.CategoryID] = true
-		index, ok := rowsByTask[item.Task.ID]
-		if !ok {
-			index = len(b.rows)
-			rowsByTask[item.Task.ID] = index
-			b.rows = append(b.rows, imguiTimelineTaskRow{
-				categoryID: item.Task.CategoryID,
-				category:   categoryName(item.Task.CategoryID),
-				task:       item.Task,
-			})
+	addRow := func(parent tasks.Occurrence) int {
+		groups[parent.Task.CategoryID] = true
+		if index, ok := b.rowByID[parent.Task.ID]; ok {
+			return index
 		}
+		index := len(b.rows)
+		b.rowByID[parent.Task.ID] = index
+		b.rows = append(b.rows, imguiTimelineTaskRow{
+			categoryID: parent.Task.CategoryID, category: categoryName(parent.Task.CategoryID),
+			task: parent.Task, anchor: parent, children: make(map[string][]tasks.SubtaskTimelineItem),
+		})
+		return index
+	}
+	for _, item := range b.items {
+		index := addRow(item.Occurrence)
 		b.rows[index].items = append(b.rows[index].items, item)
+	}
+	for _, item := range v.a.state.SubtaskTimeline(from, to, v.filter, now) {
+		index := addRow(item.Occurrence)
+		children := b.rows[index].children
+		children[item.Subtask.ID] = append(children[item.Subtask.ID], item)
 	}
 	ordered := make([]string, 0, len(groups))
 	seen := make(map[string]bool, len(groups))
@@ -117,8 +137,8 @@ func (v *imguiView) boardTimeline(from, to tasks.Day) *imguiBoardTimeline {
 		ordered = append(ordered, "")
 		seen[""] = true
 	}
-	for _, item := range b.items {
-		id := item.Task.CategoryID
+	for _, row := range b.rows {
+		id := row.categoryID
 		if !seen[id] {
 			ordered = append(ordered, id)
 			seen[id] = true
@@ -166,6 +186,11 @@ func (board *imguiBoardTimeline) occurrences() []tasks.Occurrence {
 		for i, item := range board.items {
 			board.occurrenceRows[i] = item.Occurrence
 		}
+		for _, row := range board.rows {
+			if len(row.items) == 0 {
+				board.occurrenceRows = append(board.occurrenceRows, row.anchor)
+			}
+		}
 	}
 	return board.occurrenceRows
 }
@@ -198,18 +223,12 @@ func timelineDragMode(task tasks.Task, mouseX, barX, barWidth float32, from, to 
 	}
 	handleWidth := min(float32(12), barWidth/3)
 	leftHandle, rightHandle := mouseX <= barX+handleWidth, mouseX >= barX+barWidth-handleWidth
-	validInterval := task.Start != "" && task.Deadline != "" && task.Start <= task.Deadline
-	if validInterval && task.Start == task.Deadline && task.Start >= from && task.Deadline <= to {
-		if mouseX <= barX+barWidth/2 {
-			return timelineResizeStart
-		}
-		return timelineResizeDeadline
+	if rightHandle {
+		return timelineResizeDisplay
 	}
+	validInterval := task.Start != "" && task.Deadline != "" && task.Start <= task.Deadline
 	if leftHandle && validInterval && task.Start >= from {
 		return timelineResizeStart
-	}
-	if rightHandle && validInterval && task.Deadline <= to {
-		return timelineResizeDeadline
 	}
 	return timelineMove
 }
@@ -241,13 +260,30 @@ func (v *imguiView) updateTimelineDrag() {
 	}
 	mouse := ui.MousePos()
 	pixels := mouse.X - drag.pressX
-	delta := timelineDragOffset(pixels, drag.dayWidth)
 	if pixels > ui.MouseClickSlop() || pixels < -ui.MouseClickSlop() ||
 		mouse.Y-drag.pressY > ui.MouseClickSlop() || mouse.Y-drag.pressY < -ui.MouseClickSlop() ||
 		mouse.X < drag.barX || mouse.X > drag.barX+drag.barW ||
 		mouse.Y < drag.barY || mouse.Y > drag.barY+drag.barH {
 		drag.clickCanceled = true
 	}
+	if drag.kind == timelineTitleOnly {
+		return // Text outside the date interval has no scheduling gesture.
+	}
+	if drag.kind == timelineResizeDisplay {
+		if pixels > ui.MouseClickSlop() || pixels < -ui.MouseClickSlop() {
+			drag.moved = true
+		}
+		if drag.moved {
+			drag.previewWidth = max(drag.minimumWidth, drag.originalWidth+pixels)
+			if drag.previewWidth > drag.minimumWidth {
+				// Expanding a short block must reveal the entire title, not a
+				// slightly longer ellipsis. Users can extend it further afterward.
+				drag.previewWidth = max(drag.previewWidth, drag.fullTitleWidth)
+			}
+		}
+		return // Pure view geometry: never convert pixels to dates.
+	}
+	delta := timelineDragOffset(pixels, drag.dayWidth)
 	if delta != 0 && (pixels > ui.MouseClickSlop() || pixels < -ui.MouseClickSlop()) {
 		drag.moved = true
 	}
@@ -286,19 +322,6 @@ func (v *imguiView) updateTimelineDrag() {
 		if deadline != "" && start > deadline {
 			start = deadline
 		}
-	case timelineResizeDeadline:
-		base := deadline
-		if base == "" {
-			base = start
-		}
-		var ok bool
-		deadline, ok = timelineShiftDay(base, drag.delta)
-		if !ok {
-			return
-		}
-		if start != "" && deadline < start {
-			deadline = start
-		}
 	}
 	if legacyReversed {
 		// Legacy reversed bounds are drawn at the known start date. Normalize
@@ -336,6 +359,17 @@ func (v *imguiView) finishTimelineDrag() {
 		return
 	}
 	v.timelineDrag = nil
+	if drag.kind == timelineResizeDisplay && drag.moved {
+		if v.timelineDisplayWidths == nil {
+			v.timelineDisplayWidths = make(map[tasks.Ref]float32)
+		}
+		if drag.previewWidth <= drag.minimumWidth {
+			delete(v.timelineDisplayWidths, drag.ref)
+		} else {
+			v.timelineDisplayWidths[drag.ref] = drag.previewWidth
+		}
+		return // No queued task action, database update, or reminder reschedule.
+	}
 	if !drag.moved {
 		if drag.clickCanceled {
 			return
@@ -362,5 +396,103 @@ func (v *imguiView) finishTimelineDrag() {
 		keep.Day = ""
 	}
 	v.selected = keep
+	v.setTimelineUndo(&imguiTimelineUndo{
+		taskID: drag.ref.TaskID, oldStart: drag.originalStart, oldDeadline: drag.originalDeadline,
+		newStart: start, newDeadline: deadline, revision: v.revision,
+	})
 	v.notice(tr("timeline.saved"))
+}
+
+// imguiTimelineUndo is a one-shot reversal of the most recent drag commit. It
+// lives only on the view (never persisted) and is dropped on any other change.
+type imguiTimelineUndo struct {
+	taskID                string
+	oldStart, oldDeadline tasks.Day
+	newStart, newDeadline tasks.Day
+	// revision is the board revision right after the drag committed. Any
+	// later edit, status change, deletion or another drag bumps it and
+	// invalidates the one-shot undo.
+	revision uint64
+}
+
+// The undo entry is kept beside the view rather than in imguiView because the
+// view struct lives in a file this change does not own. Entries are removed as
+// soon as they are consumed or invalidated, so the map stays tiny.
+var timelineUndoStates = make(map[*imguiView]*imguiTimelineUndo)
+
+func (v *imguiView) timelineUndoEntry() *imguiTimelineUndo { return timelineUndoStates[v] }
+
+func (v *imguiView) setTimelineUndo(u *imguiTimelineUndo) {
+	if u == nil {
+		delete(timelineUndoStates, v)
+		return
+	}
+	timelineUndoStates[v] = u
+}
+
+func (v *imguiView) clearTimelineUndo() { delete(timelineUndoStates, v) }
+
+// timelineUndoValid reports whether the recorded task still has the schedule the
+// drag saved; an edit, undo or reload in between invalidates the entry.
+func (v *imguiView) timelineUndoValid() bool {
+	u := v.timelineUndoEntry()
+	if u == nil || u.revision != v.revision {
+		return false
+	}
+	for _, task := range v.a.state.Tasks {
+		if task.ID == u.taskID {
+			return !task.Repeats() && task.Start == u.newStart && task.Deadline == u.newDeadline
+		}
+	}
+	return false
+}
+
+func (v *imguiView) undoLastTimelineDrag() {
+	if !v.timelineUndoValid() {
+		v.clearTimelineUndo()
+		return
+	}
+	u := v.timelineUndoEntry()
+	if err := v.update(func(s *tasks.State) error {
+		return s.RescheduleTask(u.taskID, u.oldStart, u.oldDeadline)
+	}); err != nil {
+		v.warn(trError(err))
+		return
+	}
+	v.clearTimelineUndo()
+	keep := tasks.Ref{TaskID: u.taskID, Day: u.oldStart}
+	if u.oldStart == "" {
+		keep.Day = u.oldDeadline
+	}
+	v.selected = keep
+	v.notice(tr("timeline.saved"))
+}
+
+// pruneTimelineDisplayWidths drops session-only title widths whose task was
+// deleted, or whose occurrence no longer exists in the current state.
+func (v *imguiView) pruneTimelineDisplayWidths() {
+	if len(v.timelineDisplayWidths) == 0 {
+		return
+	}
+	exists := make(map[string]bool, len(v.a.state.Tasks))
+	for _, task := range v.a.state.Tasks {
+		exists[task.ID] = true
+	}
+	for ref := range v.timelineDisplayWidths {
+		if !exists[ref.TaskID] {
+			delete(v.timelineDisplayWidths, ref)
+			continue
+		}
+		// A one-off task has a single anchor day; a repeating one keeps its
+		// per-occurrence widths while the series still exists.
+		for _, task := range v.a.state.Tasks {
+			if task.ID != ref.TaskID || task.Repeats() {
+				continue
+			}
+			if ref.Day != task.Start {
+				delete(v.timelineDisplayWidths, ref)
+			}
+			break
+		}
+	}
 }

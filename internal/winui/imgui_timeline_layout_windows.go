@@ -4,20 +4,18 @@ package winui
 
 import (
 	"fmt"
-	"math"
 	"strconv"
 
 	ui "todo-desktop/internal/imgui"
 	"todo-desktop/internal/tasks"
 )
 
-var timelineScaleKeys = [...]string{"timeline.zoom.week", "timeline.zoom.month", "timeline.zoom.quarter", "timeline.zoom.year"}
 var timelinePresetKeys = [...]string{"timeline.preset.week", "timeline.preset.month", "timeline.preset.quarter", "timeline.preset.year", "timeline.custom"}
 
 type timelineLayout struct {
-	title, rangeRow, scaleRow, names, axis, body, actions imguiBoardRect
-	wide                                                  bool
-	wrapActions                                           bool
+	title, rangeRow, presetRow, names, axis, body, actions imguiBoardRect
+	wide                                                   bool
+	wrapActions                                            bool
 }
 
 func timelineHasVerticalOverflow(contentHeight, viewportHeight float32) bool {
@@ -40,11 +38,17 @@ func layoutTimeline(r imguiBoardRect) timelineLayout {
 		headerY += 28
 		remaining -= 28
 	}
-	if remaining >= 80 {
+	toolbarHeight := float32(40)
+	if !l.wide {
+		toolbarHeight += 38
+	}
+	if remaining >= toolbarHeight {
 		l.rangeRow = imguiBoardRect{r.x, headerY, r.w, 32}
-		l.scaleRow = imguiBoardRect{r.x, headerY + 38, r.w, 32}
-		headerY += 78
-		remaining -= 78
+		if !l.wide {
+			l.presetRow = imguiBoardRect{r.x, headerY + 38, r.w, 32}
+		}
+		headerY += toolbarHeight
+		remaining -= toolbarHeight
 	}
 	if remaining < timelineHeaderHeight+12 || r.w < 180 {
 		return l
@@ -103,15 +107,16 @@ func (v *imguiView) drawTimelineToolbar(l timelineLayout, count int, from, to ta
 		width := min(float32(96), (r.w-rangeWidth-navWidth-36)/4)
 		for i := 0; i < 4; i++ {
 			kind := ui.Plain
-			if timelineZoom(i) == v.timelinePeriod {
+			if timelineRangePeriod(i) == v.timelinePeriod {
 				kind = ui.SelectedTab
 			}
 			ui.Place(imguiBoardPoint(x, r.y))
 			if ui.Button(tr(timelinePresetKeys[i])+"###timeline-preset/"+strconv.Itoa(i), width, kind) {
-				v.setTimelinePreset(timelineZoom(i))
+				v.setTimelinePreset(timelineRangePeriod(i))
 			}
 			x += width + 4
 		}
+		imguiBoardRect{x, r.y, max(float32(0), r.x+r.w-navWidth-12-x), r.h}.text(tr("timeline.scheduleDragHint"), ui.MutedInk, epSmallFontSize, 0)
 	}
 	x := r.x + r.w - navWidth
 	for i, label := range []string{"‹", tr("common.today"), "›"} {
@@ -133,25 +138,10 @@ func (v *imguiView) drawTimelineToolbar(l timelineLayout, count int, from, to ta
 		ui.Tip(tr([]string{"timeline.previous", "timeline.today", "timeline.next"}[i]))
 		x += width + navGap
 	}
-	r = l.scaleRow
-	if l.wide {
-		imguiBoardRect{r.x, r.y, 72, r.h}.text(tr("timeline.granularity"), ui.MutedInk, epSmallFontSize, 0)
-		x = r.x + 76
-		for i, key := range timelineScaleKeys {
-			kind := ui.Plain
-			if timelineZoom(i) == v.timelineZoom && !v.timelineFit {
-				kind = ui.SelectedTab
-			}
-			ui.Place(imguiBoardPoint(x, r.y))
-			if ui.Button(tr(key)+"###timeline-zoom/"+strconv.Itoa(i), 66, kind) {
-				v.setTimelineZoom(timelineZoom(i))
-			}
-			x += 70
-		}
-	} else {
-		// Compact comboboxes retain every option at high DPI and on small screens.
-		presetWidth := max(float32(12), min(float32(165), (r.w-24)*.32))
-		scaleWidth := max(float32(12), min(float32(150), (r.w-24)*.28))
+	if !l.wide && l.presetRow.h > 0 {
+		r = l.presetRow
+		// Keep range presets available in compact windows; display density is automatic.
+		presetWidth := min(float32(165), r.w)
 		ui.Place(r.start())
 		period := min(int(v.timelinePeriod), len(timelinePresetKeys)-1)
 		openCustom := false
@@ -161,7 +151,7 @@ func (v *imguiView) drawTimelineToolbar(l timelineLayout, count int, from, to ta
 					if i == int(timelineCustom) {
 						openCustom = true
 					} else {
-						v.setTimelinePreset(timelineZoom(i))
+						v.setTimelinePreset(timelineRangePeriod(i))
 					}
 				}
 			}
@@ -170,37 +160,11 @@ func (v *imguiView) drawTimelineToolbar(l timelineLayout, count int, from, to ta
 		if openCustom {
 			v.timelineRangeEditor()
 		}
-		x = r.x + presetWidth + 8
-		ui.Place(imguiBoardPoint(x, r.y))
-		if ui.Combo("timeline-granularity", tr("timeline.granularity")+" · "+tr(timelineScaleKeys[min(int(v.timelineZoom), 3)]), scaleWidth) {
-			for i, key := range timelineScaleKeys {
-				if ui.Option(tr(key), timelineZoom(i) == v.timelineZoom && !v.timelineFit) {
-					v.setTimelineZoom(timelineZoom(i))
-				}
-			}
-			ui.EndCombo()
-		}
-		x += scaleWidth + 8
-	}
-	fitWidth := min(float32(122), max(float32(12), r.x+r.w-x))
-	ui.Place(imguiBoardPoint(x, r.y))
-	kind := ui.Plain
-	if v.timelineFit {
-		kind = ui.SelectedTab
-	}
-	if ui.Button(tr("timeline.fit")+"###timeline-fit", fitWidth, kind) {
-		v.cancelClick()
-		v.timelineDrag = nil
-		v.timelineFit, v.timelineScrollX, v.timelineScrollReset = true, 0, true
-	}
-	ui.Tip(tr("timeline.fitHint"))
-	if l.wide {
-		x += fitWidth + 16
-		imguiBoardRect{x, r.y, max(float32(0), r.x+r.w-x), r.h}.text(tr("timeline.dragHint"), ui.MutedInk, epSmallFontSize, 0)
 	}
 }
 
 func (v *imguiView) drawBoardTimeline(r imguiBoardRect) int {
+	v.pruneTimelineDisplayWidths()
 	from, to := v.timelineRange()
 	board := v.boardTimeline(from, to)
 	l := layoutTimeline(r)
@@ -221,97 +185,213 @@ func (v *imguiView) drawBoardTimeline(r imguiBoardRect) int {
 	if l.actions.h >= epControlHeight {
 		v.drawBoardActions(l.actions, board.occurrences(), l.wrapActions)
 	}
+	v.drawTimelineUndo(l)
 	return len(board.rows)
+}
+
+// drawTimelineUndo offers a one-shot reversal of the latest committed drag.
+// It sits in the free space beside the action buttons, the compact preset row,
+// or the third wrapped action row, depending on the available width.
+func (v *imguiView) drawTimelineUndo(l timelineLayout) {
+	if v.timelineUndoEntry() == nil {
+		return
+	}
+	if !v.timelineUndoValid() {
+		v.clearTimelineUndo()
+		return
+	}
+	label := tr("timeline.undo")
+	width := min(float32(120), max(float32(56), ui.TextSize(label, epFontSize).X+28))
+	var r imguiBoardRect
+	switch {
+	case l.wrapActions:
+		if l.actions.h < 3*epControlHeight+16 {
+			return
+		}
+		r = imguiBoardRect{l.actions.x, l.actions.y + 2*(epControlHeight+8), min(width, l.actions.w), epControlHeight}
+	case l.wide:
+		if l.actions.w < 760 {
+			return
+		}
+		r = imguiBoardRect{l.actions.x + l.actions.w - width, l.actions.y, width, epControlHeight}
+	default:
+		if l.presetRow.h <= 0 || l.presetRow.w < 200 {
+			return
+		}
+		r = imguiBoardRect{l.presetRow.x + l.presetRow.w - width, l.presetRow.y, width, l.presetRow.h}
+	}
+	ui.Place(r.start())
+	if ui.Button(label+"###timeline-undo", r.w, ui.Link) {
+		v.cancelClick()
+		v.undoLastTimelineDrag()
+	}
+}
+
+// Caption overflow extends scrollable blank space, never the date range.
+func (v *imguiView) timelineContentWidth(board *imguiBoardTimeline, from, to tasks.Day, chartWidth, dayWidth float32) float32 {
+	width := chartWidth
+	for _, item := range board.items {
+		if bar, ok := timelineBarRect(imguiBoardRect{0, 0, chartWidth, timelineRowHeight}, item, from, to, dayWidth); ok {
+			display := v.timelineDisplayRect(bar, item)
+			if drag := v.timelineDrag; drag != nil && drag.kind == timelineResizeDisplay && drag.ref == item.Ref() {
+				// Retain the original scroll limit until release so a shrinking
+				// preview cannot clamp ScrollX and cancel its own gesture.
+				display.w = max(display.w, drag.originalWidth)
+			}
+			if display.w > bar.w {
+				width = max(width, display.x+display.w+4)
+			}
+		}
+	}
+	return width
 }
 
 func (v *imguiView) drawTimelinePanes(l timelineLayout, board *imguiBoardTimeline, from, to tasks.Day) {
 	days := timelineDayCount(from, to)
-	contentHeight := float32(len(board.lines)) * timelineRowHeight
-	dayWidth := timelineScaleWidth(v.timelineZoom)
-	// Reserve only an actual, DPI-rounded vertical scrollbar, not a guessed gutter.
+	if days <= 0 {
+		return
+	}
+	// Reserve the possible scrollbar during text measurement, so its appearance
+	// cannot cause a width/height feedback loop. Horizontal panning never changes
+	// wrapping; child text stays within the visible part of its owning task cell.
+	textWidth := max(float32(1), l.body.w-ui.ScrollbarSize()-60)
+	// Short ranges fill the pane; long ranges retain a usable day width and
+	// overflow horizontally. A horizontal scrollbar can itself require a
+	// vertical scrollbar, so account for both before fitting the short range.
+	// Child row heights depend on the day width, so re-measure when it changes.
+	const minDayWidth = float32(32)
 	available := l.body.w
-	if timelineHasVerticalOverflow(contentHeight, l.body.h) {
+	if timelineHasVerticalOverflow(board.contentHeight, l.body.h) {
 		available -= ui.ScrollbarSize()
 	}
-	if v.timelineFit {
-		dayWidth = max(float32(.02), (available-.5)/float32(days))
+	dayWidth := max(minDayWidth, max(float32(0), available-.5)/float32(days))
+	board.layoutCells(textWidth, from, to, dayWidth)
+	contentHeight := board.contentHeight
+	verticalOverflow := timelineHasVerticalOverflow(contentHeight, l.body.h)
+	var chartWidth, contentWidth float32
+	for attempt := 0; attempt < 3; attempt++ {
+		available = l.body.w
+		if verticalOverflow {
+			available -= ui.ScrollbarSize()
+		}
+		dayWidth = max(minDayWidth, max(float32(0), available-.5)/float32(days))
+		chartWidth = dayWidth * float32(days)
+		board.layoutCells(textWidth, from, to, dayWidth)
+		contentHeight = board.contentHeight
+		verticalOverflow = timelineHasVerticalOverflow(contentHeight, l.body.h)
+		// Caption overflow, as well as a long date range, can introduce a
+		// horizontal scrollbar. Fit dates to the resulting actual viewport.
+		contentWidth = v.timelineContentWidth(board, from, to, chartWidth, dayWidth)
+		horizontalOverflow := ui.QuantizedPixels(contentWidth) > ui.QuantizedPixels(available)
+		if !verticalOverflow && horizontalOverflow && timelineHasVerticalOverflow(contentHeight, l.body.h-ui.ScrollbarSize()) {
+			verticalOverflow = true
+			continue
+		}
+		break
 	}
-	// Preserve the selected pixels/day when the range is long, but avoid
-	// collapsing a short range to a narrow strip (for example a week at yearly
-	// zoom, where seven days would otherwise occupy only 21px). This expands
-	// only the visible mapping; it never changes the date range or zoom.
-	if !v.timelineFit && days > 0 && dayWidth*float32(days) < available {
-		dayWidth = available / float32(days)
-	}
-	chartWidth := float32(days) * dayWidth
-	if len(board.axisMajor) == 0 || board.axisDayWidth != dayWidth || board.axisZoom != v.timelineZoom || board.axisLanguage != language().ID() {
-		board.axisMajor, board.axisMinor = timelineTicks(from, days, dayWidth, v.timelineZoom)
-		board.axisDayWidth, board.axisZoom, board.axisLanguage = dayWidth, v.timelineZoom, language().ID()
+	// A body shorter than one task row cannot show a scrolled list normally;
+	// collapse the leading category header so the first task remains clickable.
+	headerShift := board.shortBodyShift(l.body.h)
+	languageID := language().ID()
+	if len(board.axisMajor) == 0 || board.axisDayWidth != dayWidth || board.axisLanguage != languageID {
+		board.axisMajor, board.axisMinor = timelineTicks(from, days, dayWidth)
+		board.axisDayWidth, board.axisLanguage = dayWidth, languageID
 	}
 	// A resize during a drag invalidates its pixel/day mapping. Cancel instead
 	// of committing an unintended schedule change on mouse release.
-	if v.timelineDrag != nil && v.timelineDrag.dayWidth != dayWidth {
-		v.timelineDrag = nil
+	if drag := v.timelineDrag; drag != nil && drag.dayWidth != dayWidth {
+		if drag.kind == timelineResizeDisplay {
+			// A title can add a scrollbar mid-gesture. Its width is measured
+			// in pixels and has no date mapping to invalidate.
+			drag.dayWidth = dayWidth
+		} else {
+			v.timelineDrag = nil
+		}
 	}
 	v.timelineRenderedDayWidth = dayWidth
 	if v.timelineScrollReset {
 		ui.SetNextScroll(ui.Vec{X: v.timelineScrollX, Y: v.timelineScrollY})
 	}
-	ui.SetNextContentSize(ui.Vec{X: chartWidth, Y: contentHeight})
+	ui.SetNextContentSize(ui.Vec{X: contentWidth, Y: contentHeight})
 	ui.Place(l.body.start())
 	viewport := l.body.size()
 	if ui.Child("timeline-bars", l.body.size(), ui.ChildHorizontal) {
 		viewport = ui.Viewport()
 		scroll := ui.Scroll()
+		// Observe scrolling even when it culls the pressed child's whole cell.
+		// Its handler cannot cancel the gesture while that cell is not drawn.
+		if gesture := v.timelineChildGesture; gesture != nil && (scroll != gesture.scroll || ui.PointerCanceled()) {
+			gesture.canceled = true
+		}
+		// Scrolling during a schedule drag changes the content-to-pointer
+		// mapping. Cancel the gesture rather than committing unintended dates.
+		if v.timelineDrag != nil && scroll.X != v.timelineScrollX {
+			v.timelineDrag = nil
+			v.cancelClick()
+		}
 		v.timelineScrollX, v.timelineScrollY, v.timelineScrollReset = scroll.X, scroll.Y, false
+		// Collapsing the header only makes sense at the top of the list.
+		shift := headerShift
+		if scroll.Y != 0 {
+			shift = 0
+		}
 		origin := ui.Cursor()
-		ui.Content(ui.Vec{X: chartWidth, Y: contentHeight})
-		v.drawTimelineGrid(imguiBoardRect{origin.X, origin.Y, chartWidth, max(contentHeight, viewport.Y)}, from, days, dayWidth, len(board.lines), scroll.X, viewport.X, board.axisMajor, board.axisMinor)
-		visibleFrom := from.Add(max(0, int(scroll.X/dayWidth)-1))
-		visibleTo := from.Add(min(days-1, int((scroll.X+viewport.X)/dayWidth)+1))
-		firstRow := max(0, int(scroll.Y/timelineRowHeight))
-		lastRow := min(len(board.lines), int((scroll.Y+viewport.Y)/timelineRowHeight)+1)
+		ui.Content(ui.Vec{X: contentWidth, Y: contentHeight})
+		shifted := imguiBoardRect{origin.X, origin.Y - shift, chartWidth, max(contentHeight, viewport.Y+shift)}
+		v.drawTimelineGrid(shifted, from, days, dayWidth, board.cells, board.axisMajor, board.axisMinor)
+		// Blank space keeps the guide; each task redraws it after its group
+		// wash, then paints its opaque labels on top so glyphs stay readable.
+		v.drawTimelineToday(shifted, from, days, dayWidth)
+		firstRow, lastRow := board.visibleCellsShifted(scroll.Y, viewport.Y, shift)
 		dragVisible := false
 		for index := firstRow; index < lastRow; index++ {
-			line := board.lines[index]
-			y := origin.Y + float32(index)*timelineRowHeight
-			rowRect := imguiBoardRect{origin.X, y, chartWidth, timelineRowHeight}
+			line, cell := board.lines[index], board.cells[index]
+			y := origin.Y + cell.top - shift
+			rowRect := imguiBoardRect{origin.X, y, chartWidth, cell.height}
 			if line.isCategory {
 				rowRect.box(ui.Field, ui.NoColor, 0)
 				rowRect.bottomRule(ui.LightBorder)
 				continue
 			}
 			row := board.rows[board.rowByID[line.taskID]]
-			if v.selected.TaskID == line.taskID {
+			if v.selected.TaskID == line.taskID && len(row.task.Subtasks) == 0 {
 				rowRect.box(ui.AccentSoft, ui.NoColor, 0)
 			}
 			if v.timelineDrag != nil && v.timelineDrag.ref.TaskID == line.taskID {
 				dragVisible = true
-			}
-			for _, item := range row.items {
-				if (item.End < visibleFrom || item.Start > visibleTo) && (v.timelineDrag == nil || v.timelineDrag.ref != item.Ref()) {
-					continue
+				if v.timelineDrag.barY != rowRect.y || v.timelineDrag.barH != timelineRowHeight {
+					v.timelineDrag = nil
+					v.cancelClick()
 				}
-				v.drawTimelineItem(rowRect, item, from, to, dayWidth)
+			}
+			v.drawTimelineTaskCell(rowRect, cell, row, from, to, dayWidth, l.body.x+30, board.cellTextWidth, board.axisMajor, board.axisMinor)
+			// A press can start a drag while drawing this visible cell. It must
+			// not be mistaken for an existing drag whose row was scrolled away.
+			if v.timelineDrag != nil && v.timelineDrag.ref.TaskID == line.taskID {
+				dragVisible = true
 			}
 		}
 		if v.timelineDrag != nil && !dragVisible {
 			v.timelineDrag = nil
 		}
 		v.finishTimelineDrag()
-		v.drawTimelineToday(imguiBoardRect{origin.X, origin.Y, chartWidth, max(contentHeight, viewport.Y)}, from, days, dayWidth)
 	}
 	ui.EndChild()
-	// Read the bars' current-frame viewport and scroll BEFORE BeginChild on the
-	// companions. SetNextScroll applies immediately, including after a resize.
+	// Visible child handlers have already processed release. A culled child
+	// cannot activate, and must not retain a gesture after the button is up.
+	if !ui.MouseDown() {
+		v.timelineChildGesture = nil
+	}
+	// The bars are the single scroll source. Mirror X in the date axis and Y
+	// in the fixed name column in the same frame, using the clamped offsets.
 	if viewport.X > 0 {
 		ui.Place(l.axis.start())
-		ui.SetNextContentSize(ui.Vec{X: chartWidth, Y: timelineHeaderHeight})
 		ui.SetNextScroll(ui.Vec{X: v.timelineScrollX})
+		ui.SetNextContentSize(ui.Vec{X: contentWidth, Y: timelineHeaderHeight})
 		if ui.Child("timeline-date-axis", ui.Vec{X: viewport.X, Y: l.axis.h}, ui.ChildNoScroll) {
 			origin := ui.Cursor()
-			ui.Content(ui.Vec{X: chartWidth, Y: timelineHeaderHeight})
-			v.drawTimelineAxis(imguiBoardRect{origin.X, origin.Y, chartWidth, timelineHeaderHeight}, from, days, dayWidth, v.timelineScrollX, viewport.X, board.axisMajor, board.axisMinor)
+			ui.Content(ui.Vec{X: contentWidth, Y: timelineHeaderHeight})
+			v.drawTimelineAxis(imguiBoardRect{origin.X, origin.Y, chartWidth, timelineHeaderHeight}, from, days, dayWidth, l.axis.x, viewport.X, board.axisMajor, board.axisMinor)
 		}
 		ui.EndChild()
 	}
@@ -326,10 +406,15 @@ func (v *imguiView) drawTimelinePanes(l timelineLayout, board *imguiBoardTimelin
 		if ui.Child("timeline-names", ui.Vec{X: l.names.w, Y: viewport.Y}, ui.ChildNoScroll) {
 			origin := ui.Cursor()
 			ui.Content(ui.Vec{Y: contentHeight})
-			first := max(0, int(v.timelineScrollY/timelineRowHeight))
-			last := min(len(board.lines), int((v.timelineScrollY+viewport.Y)/timelineRowHeight)+1)
+			first, last := board.visibleCellsShifted(v.timelineScrollY, viewport.Y, headerShift)
 			for index := first; index < last; index++ {
-				v.drawTimelineName(imguiBoardRect{origin.X, origin.Y + float32(index)*timelineRowHeight, l.names.w, timelineRowHeight}, board, board.lines[index])
+				cell := board.cells[index]
+				shift := headerShift
+				if v.timelineScrollY != 0 {
+					shift = 0
+				}
+				rect := imguiBoardRect{origin.X, origin.Y + cell.top - shift, l.names.w, cell.height}
+				v.drawTimelineName(rect, board, board.lines[index], l.names.y)
 			}
 		}
 		ui.EndChild()
@@ -340,7 +425,7 @@ func (v *imguiView) drawTimelinePanes(l timelineLayout, board *imguiBoardTimelin
 	}
 }
 
-func (v *imguiView) drawTimelineName(row imguiBoardRect, board *imguiBoardTimeline, line imguiTimelineLine) {
+func (v *imguiView) drawTimelineName(row imguiBoardRect, board *imguiBoardTimeline, line imguiTimelineLine, visibleTop float32) {
 	if line.isCategory {
 		row.box(ui.Field, ui.NoColor, 0)
 		label := line.category
@@ -352,7 +437,7 @@ func (v *imguiView) drawTimelineName(row imguiBoardRect, board *imguiBoardTimeli
 		return
 	}
 	taskRow := board.rows[board.rowByID[line.taskID]]
-	item := taskRow.items[0].Occurrence
+	item := taskRow.anchor
 	if v.selected.TaskID == line.taskID {
 		for _, candidate := range taskRow.items {
 			if candidate.Ref() == v.selected {
@@ -364,33 +449,60 @@ func (v *imguiView) drawTimelineName(row imguiBoardRect, board *imguiBoardTimeli
 	ui.Place(row.start())
 	hit := ui.Hit("timeline-name/"+imguiBoardIDs.Replace(line.taskID), row.size())
 	v.handleBoardRow(item, hit)
+	rgb := v.a.state.Color(taskRow.task.ColorID).RGB
 	bg := ui.Panel
-	if v.selected.TaskID == line.taskID {
+	if len(taskRow.task.Subtasks) > 0 {
+		amount := float32(.98)
+		if v.selected.TaskID == line.taskID {
+			amount = .95
+		} else if hit.Hovered {
+			amount = .96
+		}
+		bg = blendTimeline(rgb, ui.ResolvePaint(ui.Panel), amount)
+	} else if v.selected.TaskID == line.taskID {
 		bg = ui.AccentSoft
 	} else if hit.Hovered {
 		bg = ui.HoverFill
 	}
 	row.box(bg, ui.NoColor, 0)
 	status, mixed := timelineRowStatus(taskRow.items)
-	rgb := v.a.state.Color(taskRow.task.ColorID).RGB
-	imguiBoardTaskMarker(row.x+12, row.y+14, status, rgb, bg)
+	if len(taskRow.items) == 0 {
+		status = item.Status
+	}
+	// Keep the parent's name readable while scrolling through a tall group,
+	// without moving any of its bars or its name-cell hit region.
+	labelY := min(max(row.y, visibleTop), row.y+row.h-timelineRowHeight)
+	timelineBoardTaskMarker(row.x+12, labelY+14, status, mixed, rgb, bg)
 	// The title gets almost all the column; status is a quiet second line, not
 	// a permanently reserved 72px column that truncates long task names.
-	label := imguiBoardRect{row.x + 30, row.y + 2, max(float32(0), row.w-40), 20}
+	label := imguiBoardRect{row.x + 30, labelY + 2, max(float32(0), row.w-40), 20}
 	if !mixed && status == tasks.Done {
-		ui.StruckTextAt(label.start(), label.end(), taskRow.task.Title, ui.MutedInk, epSmallFontSize)
+		ui.StruckTextAt(label.start(), label.end(), taskRow.task.Title, ui.MutedInk, epFontSize)
 	} else {
-		label.text(taskRow.task.Title, ui.Ink, epSmallFontSize, 0)
+		label.text(taskRow.task.Title, ui.Ink, epFontSize, 0)
 	}
 	statusLabel := statusText(status)
 	if mixed {
 		statusLabel = tr("timeline.mixedStatus")
 	}
-	imguiBoardRect{label.x, row.y + 20, label.w, 16}.text(statusLabel, ui.MutedInk, 10, 0)
+	imguiBoardRect{label.x, labelY + 20, label.w, 16}.text(statusLabel, ui.MutedInk, 10, 0)
 	if hit.Hovered {
 		ui.Tip(taskRow.task.Title + "\n" + statusLabel)
 	}
 	row.bottomRule(ui.LightBorder)
+}
+
+// timelineBoardTaskMarker draws the row status icon. Mixed rows have no single
+// status, so they get a half-filled circle instead of a pending ring that would
+// contradict the "mixed" label beside it.
+func timelineBoardTaskMarker(x, y float32, status tasks.Status, mixed bool, edge, bg uint32) uint32 {
+	if !mixed {
+		return imguiBoardTaskMarker(x, y, status, edge, bg)
+	}
+	imguiBoardRect{x, y, 10, 10}.box(bg, edge, 5)
+	// Left half filled: a distinct icon that reads as "partly done".
+	imguiBoardRect{x + 3, y + 3, 2, 4}.box(ui.TextColor, ui.NoColor, 1)
+	return ui.TextColor
 }
 
 type timelineTick struct {
@@ -399,9 +511,9 @@ type timelineTick struct {
 	major        bool
 }
 
-// Tick density is based on actual geometry. At yearly/custom scales it skips
-// weeks/days instead of drawing thousands of illegible labels and grid lines.
-func timelineTicks(from tasks.Day, days int, dayWidth float32, zoom timelineZoom) (major, minor []timelineTick) {
+// Tick density is based only on actual geometry. Long ranges skip weeks/days
+// instead of drawing thousands of illegible labels and grid lines.
+func timelineTicks(from tasks.Day, days int, dayWidth float32) (major, minor []timelineTick) {
 	monthWidth := dayWidth * 30
 	majorUnit := 0 // months
 	if monthWidth < 70 {
@@ -436,10 +548,10 @@ func timelineTicks(from tasks.Day, days int, dayWidth float32, zoom timelineZoom
 	}
 	major = groups
 	stride := 1
-	if dayWidth < 46 || zoom != timelineWeek {
+	if dayWidth < 46 {
 		stride = 7
 	}
-	if dayWidth*7 < 42 || zoom == timelineYear {
+	if dayWidth*7 < 42 {
 		stride = 30
 	}
 	if stride == 30 && monthWidth < 30 {
@@ -461,7 +573,13 @@ func timelineTicks(from tasks.Day, days int, dayWidth float32, zoom timelineZoom
 			label = fmt.Sprintf("%02d/%02d", d.Month(), d.Day())
 		case 30:
 			show = show || d.Day() == 1
-			label = fmt.Sprintf("%02d", d.Month())
+			if int(d.Month()) == 1 {
+				// A new year starts with a year label so cross-year ranges
+				// read 11, 12, 2026, 02 instead of an ambiguous 01.
+				label = strconv.Itoa(d.Year())
+			} else {
+				label = fmt.Sprintf("%02d", d.Month())
+			}
 		case 90:
 			show = show || (d.Day() == 1 && (int(d.Month())-1)%3 == 0)
 			label = fmt.Sprintf("Q%d", (int(d.Month())-1)/3+1)
@@ -483,28 +601,22 @@ func timelineTicks(from tasks.Day, days int, dayWidth float32, zoom timelineZoom
 	return
 }
 
-func (v *imguiView) drawTimelineAxis(r imguiBoardRect, from tasks.Day, days int, dayWidth, scrollX, viewportWidth float32, major, minor []timelineTick) {
+func (v *imguiView) drawTimelineAxis(r imguiBoardRect, from tasks.Day, days int, dayWidth, viewportLeft, viewportWidth float32, major, minor []timelineTick) {
 	r.box(ui.Field, ui.NoColor, 0)
 	for _, tick := range major {
 		x, w := r.x+float32(tick.offset)*dayWidth, float32(tick.span)*dayWidth
-		if x+w < r.x+scrollX || x > r.x+scrollX+viewportWidth {
-			continue
-		}
-		left := max(x, r.x+scrollX)
+		left := x
 		imguiBoardRect{left + 7, r.y + 1, max(float32(0), x+w-left-10), 23}.text(tick.label, ui.Ink, epSmallFontSize, 0)
 		imguiBoardRect{x, r.y, 1, r.h}.box(ui.Divider, ui.NoColor, 0)
 	}
 	for _, tick := range minor {
 		x, w := r.x+float32(tick.offset)*dayWidth, float32(tick.span)*dayWidth
-		if x+w < r.x+scrollX || x > r.x+scrollX+viewportWidth {
-			continue
-		}
 		imguiBoardRect{x + 5, r.y + 25, max(float32(0), w-8), 23}.text(tick.label, ui.MutedInk, epSmallFontSize, 0)
 	}
 	if v.a.today >= from && timelineDayCount(from, v.a.today) <= days {
 		x := r.x + float32(timelineDayCount(from, v.a.today)-1)*dayWidth + dayWidth/2
-		if x >= r.x+scrollX && x < r.x+scrollX+viewportWidth {
-			badge := imguiBoardRect{min(max(x-24, r.x+scrollX), r.x+scrollX+viewportWidth-48), r.y + 27, 48, 20}
+		if x >= viewportLeft && x < viewportLeft+viewportWidth {
+			badge := imguiBoardRect{min(max(x-24, viewportLeft), viewportLeft+viewportWidth-48), r.y + 27, 48, 20}
 			badge.box(ui.AccentSoft, ui.NoColor, 4)
 			badge.text(tr("common.today"), ui.AccentText, epSmallFontSize, .5)
 		}
@@ -512,10 +624,10 @@ func (v *imguiView) drawTimelineAxis(r imguiBoardRect, from tasks.Day, days int,
 	r.bottomRule(ui.Divider)
 }
 
-func (v *imguiView) drawTimelineGrid(r imguiBoardRect, from tasks.Day, days int, dayWidth float32, rowCount int, scrollX, viewportWidth float32, major, minor []timelineTick) {
+func (v *imguiView) drawTimelineGrid(r imguiBoardRect, from tasks.Day, days int, dayWidth float32, cells []timelineCell, major, minor []timelineTick) {
 	if dayWidth >= 18 {
-		first := max(0, int(scrollX/dayWidth))
-		last := min(days, int(math.Ceil(float64((scrollX+viewportWidth)/dayWidth))))
+		first := 0
+		last := days
 		for offset := first; offset < last; offset++ {
 			d := from.Add(offset).CalendarTime()
 			if tasks.WeekdayIndex(d) >= 5 {
@@ -526,9 +638,6 @@ func (v *imguiView) drawTimelineGrid(r imguiBoardRect, from tasks.Day, days int,
 	for _, group := range [][]timelineTick{minor, major} {
 		for _, tick := range group {
 			x := float32(tick.offset) * dayWidth
-			if x < scrollX || x > scrollX+viewportWidth {
-				continue
-			}
 			ink := ui.LightBorder
 			if tick.major {
 				ink = ui.Divider
@@ -536,8 +645,9 @@ func (v *imguiView) drawTimelineGrid(r imguiBoardRect, from tasks.Day, days int,
 			imguiBoardRect{r.x + x, r.y, 1, r.h}.box(ink, ui.NoColor, 0)
 		}
 	}
-	for row := 0; row <= rowCount; row++ {
-		imguiBoardRect{r.x, r.y + float32(row)*timelineRowHeight, r.w, 1}.box(ui.LightBorder, ui.NoColor, 0)
+	imguiBoardRect{r.x, r.y, r.w, 1}.box(ui.LightBorder, ui.NoColor, 0)
+	for _, cell := range cells {
+		imguiBoardRect{r.x, r.y + cell.top + cell.height - 1, r.w, 1}.box(ui.LightBorder, ui.NoColor, 0)
 	}
 }
 

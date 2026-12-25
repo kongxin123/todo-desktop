@@ -12,7 +12,7 @@ func TestTimelinePresetRangeUsesCalendarBoundaries(t *testing.T) {
 	for _, tc := range []struct {
 		name             string
 		anchor           tasks.Day
-		period           timelineZoom
+		period           timelineRangePeriod
 		wantFrom, wantTo tasks.Day
 	}{
 		{"Monday-first week", "2026-12-23", timelineWeek, "2026-12-21", "2026-12-27"},
@@ -100,7 +100,7 @@ func TestTimelineShiftRangeUsesPeriodAndPreservesCustomLength(t *testing.T) {
 	for _, tc := range []struct {
 		name             string
 		from, to         tasks.Day
-		period           timelineZoom
+		period           timelineRangePeriod
 		direction        int
 		wantFrom, wantTo tasks.Day
 	}{
@@ -129,30 +129,25 @@ func TestTimelineShiftRangeUsesPeriodAndPreservesCustomLength(t *testing.T) {
 	}
 }
 
-func TestTimelineRangeInitializesOnceAndZoomCannotRenormalizeIt(t *testing.T) {
+func TestTimelineRangeInitializesOnceFromSelectedPeriod(t *testing.T) {
 	v := &imguiView{
-		a:             &app{today: "2026-12-23"},
-		timelineStart: "2026-12-23",
-		timelineZoom:  timelineMonth,
+		a:              &app{today: "2026-12-23"},
+		timelineStart:  "2026-12-23",
+		timelinePeriod: timelineMonth,
 	}
 	from, to := v.timelineRange()
 	if from != "2026-12-01" || to != "2026-12-31" || v.timelinePeriod != timelineMonth {
 		t.Fatalf("initial month = %s..%s, period %d", from, to, v.timelinePeriod)
 	}
-	// December starts on a Tuesday. The former month -> week -> month path
-	// replaced December 1 with November 30 and then with November 1.
-	for round := 0; round < 10; round++ {
-		for _, zoom := range []timelineZoom{timelineWeek, timelineMonth, timelineQuarter, timelineYear} {
-			v.setTimelineZoom(zoom)
-			gotFrom, gotTo := v.timelineRange()
-			if gotFrom != from || gotTo != to || v.timelinePeriod != timelineMonth {
-				t.Fatalf("round %d zoom %d moved range to %s..%s, period %d", round, zoom, gotFrom, gotTo, v.timelinePeriod)
-			}
+	for call := 0; call < 10; call++ {
+		gotFrom, gotTo := v.timelineRange()
+		if gotFrom != from || gotTo != to || v.timelinePeriod != timelineMonth {
+			t.Fatalf("call %d changed initialized range to %s..%s, period %d", call+1, gotFrom, gotTo, v.timelinePeriod)
 		}
 	}
 }
 
-func TestTimelineZoomRoundTripsKeepCustomRangeAndSelection(t *testing.T) {
+func TestTimelineRangePreservesExplicitCustomBoundsAndSelection(t *testing.T) {
 	const from, to = tasks.Day("2026-12-10"), tasks.Day("2027-02-04")
 	selected := tasks.Ref{TaskID: "selected-occurrence", Day: "2026-12-15"}
 	v := &imguiView{
@@ -160,23 +155,19 @@ func TestTimelineZoomRoundTripsKeepCustomRangeAndSelection(t *testing.T) {
 		timelineStart:  from,
 		timelineEnd:    to,
 		timelinePeriod: timelineCustom,
-		timelineZoom:   timelineMonth,
 		selected:       selected,
 	}
-	for round := 0; round < 10; round++ {
-		for _, zoom := range []timelineZoom{timelineYear, timelineQuarter, timelineWeek, timelineMonth} {
-			v.setTimelineZoom(zoom)
-			gotFrom, gotTo := v.timelineRange()
-			if gotFrom != from || gotTo != to || v.timelinePeriod != timelineCustom || v.selected != selected {
-				t.Fatalf("round %d zoom %d changed custom bounds, period, or selection: %s..%s period %d selected %+v", round, zoom, gotFrom, gotTo, v.timelinePeriod, v.selected)
-			}
+	for call := 0; call < 10; call++ {
+		gotFrom, gotTo := v.timelineRange()
+		if gotFrom != from || gotTo != to || v.timelinePeriod != timelineCustom || v.selected != selected {
+			t.Fatalf("call %d changed custom bounds, period, or selection: %s..%s period %d selected %+v", call+1, gotFrom, gotTo, v.timelinePeriod, v.selected)
 		}
 	}
 }
 
-func TestTimelinePresetsUseTodayWithoutChangingGranularity(t *testing.T) {
+func TestTimelinePresetsUseTodayAndClearSelection(t *testing.T) {
 	for _, tc := range []struct {
-		period           timelineZoom
+		period           timelineRangePeriod
 		wantFrom, wantTo tasks.Day
 	}{
 		{timelineWeek, "2026-12-21", "2026-12-27"},
@@ -189,54 +180,70 @@ func TestTimelinePresetsUseTodayWithoutChangingGranularity(t *testing.T) {
 			timelineStart:  "2024-02-10",
 			timelineEnd:    "2024-02-12",
 			timelinePeriod: timelineCustom,
-			timelineZoom:   timelineQuarter,
+			selected:       tasks.Ref{TaskID: "selected", Day: "2024-02-11"},
 		}
 		v.setTimelinePreset(tc.period)
-		if v.timelineStart != tc.wantFrom || v.timelineEnd != tc.wantTo || v.timelinePeriod != tc.period || v.timelineZoom != timelineQuarter {
-			t.Fatalf("preset %d = %s..%s period %d zoom %d", tc.period, v.timelineStart, v.timelineEnd, v.timelinePeriod, v.timelineZoom)
+		if v.timelineStart != tc.wantFrom || v.timelineEnd != tc.wantTo || v.timelinePeriod != tc.period || v.selected != (tasks.Ref{}) {
+			t.Fatalf("preset %d = %s..%s period %d selected %+v", tc.period, v.timelineStart, v.timelineEnd, v.timelinePeriod, v.selected)
 		}
 	}
 }
 
-func TestTimelinePagingDoesNotDependOnDisplayGranularity(t *testing.T) {
-	for _, zoom := range []timelineZoom{timelineWeek, timelineMonth, timelineQuarter, timelineYear} {
-		for _, tc := range []struct {
-			period           timelineZoom
-			from, to         tasks.Day
-			wantFrom, wantTo tasks.Day
-		}{
-			{timelineMonth, "2024-02-01", "2024-02-29", "2024-03-01", "2024-03-31"},
-			{timelineCustom, "2024-02-27", "2024-03-01", "2024-03-02", "2024-03-05"},
-		} {
+func TestTimelinePresetRejectsCustomAndUnknownPeriods(t *testing.T) {
+	for _, period := range []timelineRangePeriod{timelineCustom, timelineRangePeriod(255)} {
+		v := &imguiView{
+			a:              &app{today: "2026-12-23"},
+			timelineStart:  "2024-02-10",
+			timelineEnd:    "2024-02-12",
+			timelinePeriod: timelineCustom,
+			selected:       tasks.Ref{TaskID: "selected", Day: "2024-02-11"},
+		}
+		v.setTimelinePreset(period)
+		if v.timelineStart != "2024-02-10" || v.timelineEnd != "2024-02-12" || v.timelinePeriod != timelineCustom || v.selected.TaskID != "selected" {
+			t.Fatalf("invalid preset %d changed range or selection: %s..%s period %d selected %+v", period, v.timelineStart, v.timelineEnd, v.timelinePeriod, v.selected)
+		}
+	}
+}
+
+func TestTimelinePagingUsesPresetAndCustomPeriods(t *testing.T) {
+	for _, tc := range []struct {
+		name             string
+		period           timelineRangePeriod
+		from, to         tasks.Day
+		wantFrom, wantTo tasks.Day
+	}{
+		{"month", timelineMonth, "2024-02-01", "2024-02-29", "2024-03-01", "2024-03-31"},
+		{"custom", timelineCustom, "2024-02-27", "2024-03-01", "2024-03-02", "2024-03-05"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
 			v := &imguiView{
 				a:              &app{today: "2026-12-23"},
 				timelineStart:  tc.from,
 				timelineEnd:    tc.to,
 				timelinePeriod: tc.period,
-				timelineZoom:   zoom,
 			}
 			v.shiftTimelinePage(1)
-			if v.timelineStart != tc.wantFrom || v.timelineEnd != tc.wantTo || v.timelineZoom != zoom || v.timelinePeriod != tc.period {
-				t.Fatalf("zoom %d period %d next page = %s..%s", zoom, tc.period, v.timelineStart, v.timelineEnd)
+			if v.timelineStart != tc.wantFrom || v.timelineEnd != tc.wantTo || v.timelinePeriod != tc.period {
+				t.Fatalf("next %s page = %s..%s period %d", tc.name, v.timelineStart, v.timelineEnd, v.timelinePeriod)
 			}
 			v.shiftTimelinePage(-1)
 			if v.timelineStart != tc.from || v.timelineEnd != tc.to {
-				t.Fatalf("zoom %d period %d round trip = %s..%s, want %s..%s", zoom, tc.period, v.timelineStart, v.timelineEnd, tc.from, tc.to)
+				t.Fatalf("%s page round trip = %s..%s, want %s..%s", tc.name, v.timelineStart, v.timelineEnd, tc.from, tc.to)
 			}
-		}
+		})
 	}
 }
 
 func TestTimelineSetPageUsesRangePeriodAndRetainsCustomLength(t *testing.T) {
 	for _, tc := range []struct {
 		name             string
-		period           timelineZoom
+		period           timelineRangePeriod
 		page             tasks.Day
 		wantFrom, wantTo tasks.Day
 	}{
-		{"month despite week granularity", timelineMonth, "2027-02-18", "2027-02-01", "2027-02-28"},
-		{"quarter despite week granularity", timelineQuarter, "2027-05-15", "2027-04-01", "2027-06-30"},
-		{"year despite week granularity", timelineYear, "2024-02-29", "2024-01-01", "2024-12-31"},
+		{"month", timelineMonth, "2027-02-18", "2027-02-01", "2027-02-28"},
+		{"quarter", timelineQuarter, "2027-05-15", "2027-04-01", "2027-06-30"},
+		{"year", timelineYear, "2024-02-29", "2024-01-01", "2024-12-31"},
 		{"custom retains eleven days", timelineCustom, "2027-01-30", "2027-01-30", "2027-02-09"},
 		{"custom fits below upper boundary", timelineCustom, "9999-12-31", "9999-12-21", "9999-12-31"},
 	} {
@@ -246,12 +253,94 @@ func TestTimelineSetPageUsesRangePeriodAndRetainsCustomLength(t *testing.T) {
 				timelineStart:  "2026-12-10",
 				timelineEnd:    "2026-12-20",
 				timelinePeriod: tc.period,
-				timelineZoom:   timelineWeek,
 			}
 			v.setTimelinePage(tc.page)
-			if v.timelineStart != tc.wantFrom || v.timelineEnd != tc.wantTo || v.timelinePeriod != tc.period || v.timelineZoom != timelineWeek {
-				t.Fatalf("page = %s..%s period %d zoom %d, want %s..%s period %d", v.timelineStart, v.timelineEnd, v.timelinePeriod, v.timelineZoom, tc.wantFrom, tc.wantTo, tc.period)
+			if v.timelineStart != tc.wantFrom || v.timelineEnd != tc.wantTo || v.timelinePeriod != tc.period {
+				t.Fatalf("page = %s..%s period %d, want %s..%s period %d", v.timelineStart, v.timelineEnd, v.timelinePeriod, tc.wantFrom, tc.wantTo, tc.period)
 			}
 		})
+	}
+}
+
+func TestTimelineSetPageIgnoresInvalidDates(t *testing.T) {
+	v := &imguiView{
+		a:              &app{today: "2026-12-23"},
+		timelineStart:  "2026-12-10",
+		timelineEnd:    "2026-12-20",
+		timelinePeriod: timelineCustom,
+	}
+	v.setTimelinePage("2026-02-30")
+	if v.timelineStart != "2026-12-10" || v.timelineEnd != "2026-12-20" || v.timelinePeriod != timelineCustom {
+		t.Fatalf("invalid page changed range: %s..%s period %d", v.timelineStart, v.timelineEnd, v.timelinePeriod)
+	}
+}
+
+func TestTimelineSetRangeRejectsInvalidBoundsWithoutChangingState(t *testing.T) {
+	drag := &imguiTimelineDrag{}
+	selected := tasks.Ref{TaskID: "selected", Day: "2026-12-15"}
+	v := &imguiView{
+		timelineStart:       "2026-12-10",
+		timelineEnd:         "2026-12-20",
+		timelinePeriod:      timelineCustom,
+		timelineDrag:        drag,
+		timelineScrollX:     18,
+		timelineScrollY:     42,
+		timelineScrollReset: true,
+		selected:            selected,
+	}
+	if v.setTimelineRange("2026-12-21", "2026-12-20", timelineMonth) {
+		t.Fatal("reversed range was accepted")
+	}
+	if v.timelineStart != "2026-12-10" || v.timelineEnd != "2026-12-20" || v.timelinePeriod != timelineCustom || v.timelineDrag != drag || v.timelineScrollX != 18 || v.timelineScrollY != 42 || !v.timelineScrollReset || v.selected != selected || v.revision != 0 {
+		t.Fatalf("rejected range changed state: range %s..%s period %d drag %p scroll %v reset %t selected %+v revision %d", v.timelineStart, v.timelineEnd, v.timelinePeriod, v.timelineDrag, v.timelineScrollY, v.timelineScrollReset, v.selected, v.revision)
+	}
+}
+
+func TestTimelineSetRangeClearsSelectionAndResetsScroll(t *testing.T) {
+	selected := tasks.Ref{TaskID: "selected", Day: "2026-12-15"}
+	v := &imguiView{
+		timelineStart:   "2026-12-10",
+		timelineEnd:     "2026-12-20",
+		timelinePeriod:  timelineCustom,
+		timelineDrag:    &imguiTimelineDrag{},
+		timelineScrollX: 18,
+		timelineScrollY: 42,
+		selected:        selected,
+	}
+	if !v.setTimelineRange("2027-01-01", "2027-01-31", timelineMonth) {
+		t.Fatal("valid range was rejected")
+	}
+	if v.timelineStart != "2027-01-01" || v.timelineEnd != "2027-01-31" || v.timelinePeriod != timelineMonth || v.timelineDrag != nil || v.timelineScrollX != 0 || v.timelineScrollY != 0 || !v.timelineScrollReset || v.selected != (tasks.Ref{}) || v.revision != 1 {
+		t.Fatalf("accepted range did not reset state: range %s..%s period %d drag %p scroll %v reset %t selected %+v revision %d", v.timelineStart, v.timelineEnd, v.timelinePeriod, v.timelineDrag, v.timelineScrollY, v.timelineScrollReset, v.selected, v.revision)
+	}
+}
+
+// Typed range dates are a draft: closing the editor without applying must ask
+// before discarding them, and the guard must not block closing an unchanged
+// draft or the Apply path.
+func TestTimelineRangeEditorGuardsUnsavedDrafts(t *testing.T) {
+	open := func() *imguiView {
+		return &imguiView{
+			a:              &app{today: "2026-12-23"},
+			timelineStart:  "2026-12-10",
+			timelineEnd:    "2026-12-20",
+			timelinePeriod: timelineCustom,
+		}
+	}
+	// Unchanged draft closes directly.
+	v := open()
+	v.timelineRangeEditor()
+	if len(v.modals) != 1 || v.modals[0].beforeClose == nil {
+		t.Fatalf("range editor did not install a close guard: %+v", v.modals)
+	}
+	if !v.requestClose() || len(v.modals) != 0 {
+		t.Fatal("unchanged range draft did not close")
+	}
+	// Escape and the title-bar close both route through requestClose; a guard
+	// is what those paths consult.
+	v = open()
+	v.timelineRangeEditor()
+	if v.modals[0].beforeClose == nil {
+		t.Fatal("range editor has no beforeClose guard for Escape/close")
 	}
 }

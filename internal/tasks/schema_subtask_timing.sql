@@ -1,0 +1,4 @@
+ALTER TABLE subtasks ADD COLUMN start_day TEXT NOT NULL DEFAULT '';
+ALTER TABLE subtasks ADD COLUMN clock TEXT NOT NULL DEFAULT '';
+
+PRAGMA user_version = 32;

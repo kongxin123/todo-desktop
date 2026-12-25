@@ -27,7 +27,7 @@ func TestTimelineDragModeOnlyResizesVisibleValidEndpoints(t *testing.T) {
 			name: "visible deadline endpoint",
 			task: tasks.Task{Start: "2026-12-12", Deadline: "2026-12-18"},
 			x:    198,
-			want: timelineResizeDeadline,
+			want: timelineResizeDisplay,
 		},
 		{
 			name: "clipped start is not a resize handle",
@@ -39,13 +39,13 @@ func TestTimelineDragModeOnlyResizesVisibleValidEndpoints(t *testing.T) {
 			name: "visible deadline after clipped start",
 			task: tasks.Task{Start: "2026-11-01", Deadline: "2026-12-18"},
 			x:    198,
-			want: timelineResizeDeadline,
+			want: timelineResizeDisplay,
 		},
 		{
-			name: "clipped deadline is not a resize handle",
+			name: "clipped deadline still allows display-only resizing",
 			task: tasks.Task{Start: "2026-12-12", Deadline: "2027-01-18"},
 			x:    198,
-			want: timelineMove,
+			want: timelineResizeDisplay,
 		},
 		{
 			name: "reversed legacy bounds are a point",
@@ -63,7 +63,7 @@ func TestTimelineDragModeOnlyResizesVisibleValidEndpoints(t *testing.T) {
 			name: "same-day range right handle",
 			task: tasks.Task{Start: "2026-12-14", Deadline: "2026-12-14"},
 			x:    198,
-			want: timelineResizeDeadline,
+			want: timelineResizeDisplay,
 		},
 	}
 	for _, tc := range cases {
@@ -146,7 +146,7 @@ func TestTimelineTaskLookupUsesStableIDMapAndDoesNotReserveTaskIDs(t *testing.T)
 }
 
 func TestTimelineWeekRangeClampsAtLastSupportedDay(t *testing.T) {
-	v := &imguiView{timelineStart: "9999-12-31", timelineZoom: timelineWeek}
+	v := &imguiView{timelineStart: "9999-12-31", timelinePeriod: timelineWeek}
 	from, to := v.timelineRange()
 	if !validTimelineDay(from) || to != "9999-12-31" {
 		t.Fatalf("last week range = %q..%q, want valid start through 9999-12-31", from, to)

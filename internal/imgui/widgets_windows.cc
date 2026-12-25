@@ -191,6 +191,12 @@ void tc_text(const char* text, int kind, int wrap) {
     ImGui::PopStyleColor();
 }
 float tc_text_width(const char* text) { return logical(ImGui::CalcTextSize(text)).x; }
+tc_vec tc_text_size(const char* text, float font_size) {
+    ImGui::PushFont(nullptr, font_size);
+    const auto size = logical(ImGui::CalcTextSize(text, nullptr, false));
+    ImGui::PopFont();
+    return size;
+}
 void tc_tip(const char* text) {
     if (ImGui::IsItemHovered(ImGuiHoveredFlags_DelayNormal) && ImGui::BeginTooltip()) {
         ImGui::PushTextWrapPos(ImGui::GetCursorPosX() + 360 * scale());
@@ -781,6 +787,23 @@ void tc_box(tc_vec min, tc_vec max, uint32_t inside, uint32_t edge, float roundi
 }
 void tc_rule(tc_vec min, tc_vec max, uint32_t rgb) {
     ImGui::GetWindowDrawList()->AddLine(vec(min), vec(max), color(rgb), std::max(1.0f, scale()));
+}
+float tc_wrapped_text_height(const char* text, float width, float font_size) {
+    ImGui::PushFont(nullptr, font_size);
+    const float height = ImGui::CalcTextSize(text, nullptr, false, width * scale()).y / scale();
+    ImGui::PopFont();
+    return height;
+}
+void tc_wrapped_text_at(tc_vec min, tc_vec max, const char* text, uint32_t rgb, float font_size) {
+    if (min.x >= max.x || min.y >= max.y || !*text) return;
+    auto* dl = ImGui::GetWindowDrawList();
+    const ImVec2 lo = vec(min), hi = vec(max);
+    if (!ImGui::IsRectVisible(lo, hi)) return;
+    ImGui::PushFont(nullptr, font_size);
+    dl->PushClipRect(lo, hi, true);
+    dl->AddText(ImGui::GetFont(), ImGui::GetFontSize(), lo, color(rgb), text, nullptr, hi.x - lo.x);
+    dl->PopClipRect();
+    ImGui::PopFont();
 }
 void tc_text_at(tc_vec min, tc_vec max, const char* text, uint32_t rgb, float font_size, float align, int strike) {
     if (min.x >= max.x || min.y >= max.y || !*text) return;

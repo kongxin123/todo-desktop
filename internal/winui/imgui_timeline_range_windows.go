@@ -35,7 +35,7 @@ func timelineRangeIssue(from, to tasks.Day) string {
 	return ""
 }
 
-func timelinePresetRange(anchor tasks.Day, period timelineZoom) (tasks.Day, tasks.Day) {
+func timelinePresetRange(anchor tasks.Day, period timelineRangePeriod) (tasks.Day, tasks.Day) {
 	if !validTimelineDay(anchor) {
 		return "", ""
 	}
@@ -68,7 +68,7 @@ func timelinePresetRange(anchor tasks.Day, period timelineZoom) (tasks.Day, task
 	return tasks.DayOf(start), tasks.DayOf(end)
 }
 
-func timelineShiftRange(from, to tasks.Day, period timelineZoom, direction int) (tasks.Day, tasks.Day) {
+func timelineShiftRange(from, to tasks.Day, period timelineRangePeriod, direction int) (tasks.Day, tasks.Day) {
 	if timelineRangeIssue(from, to) != "" || direction == 0 {
 		return from, to
 	}
@@ -99,8 +99,8 @@ func timelineShiftRange(from, to tasks.Day, period timelineZoom, direction int) 
 }
 
 func (v *imguiView) timelineRange() (tasks.Day, tasks.Day) {
-	// Initialize once. Rendering and changing display granularity never
-	// normalize a valid explicit range, even when it straddles calendar periods.
+	// Initialize once. Responsive rendering never normalizes a valid explicit
+	// range, even when it straddles calendar periods.
 	if timelineRangeIssue(v.timelineStart, v.timelineEnd) == "" {
 		return v.timelineStart, v.timelineEnd
 	}
@@ -108,21 +108,21 @@ func (v *imguiView) timelineRange() (tasks.Day, tasks.Day) {
 	if !validTimelineDay(anchor) {
 		anchor = v.a.today
 	}
-	if v.timelineZoom > timelineYear {
-		v.timelineZoom = timelineMonth
+	if v.timelinePeriod > timelineYear {
+		v.timelinePeriod = timelineMonth
 	}
-	v.timelinePeriod = v.timelineZoom
 	v.timelineStart, v.timelineEnd = timelinePresetRange(anchor, v.timelinePeriod)
-	v.timelineFit = true
 	return v.timelineStart, v.timelineEnd
 }
 
-func (v *imguiView) setTimelineRange(from, to tasks.Day, period timelineZoom) bool {
+func (v *imguiView) setTimelineRange(from, to tasks.Day, period timelineRangePeriod) bool {
 	if timelineRangeIssue(from, to) != "" {
 		return false
 	}
 	v.cancelClick()
 	v.timelineDrag = nil
+	v.clearTimelineUndo()
+	v.timelineDisplayWidths = nil
 	v.timelineStart, v.timelineEnd, v.timelinePeriod = from, to, period
 	v.selected = tasks.Ref{}
 	v.timelineScrollX, v.timelineScrollY = 0, 0
@@ -131,7 +131,7 @@ func (v *imguiView) setTimelineRange(from, to tasks.Day, period timelineZoom) bo
 	return true
 }
 
-func (v *imguiView) setTimelinePreset(period timelineZoom) {
+func (v *imguiView) setTimelinePreset(period timelineRangePeriod) {
 	if period > timelineYear {
 		return
 	}
@@ -165,43 +165,14 @@ func (v *imguiView) shiftTimelinePage(direction int) {
 	}
 }
 
-func timelineScaleWidth(zoom timelineZoom) float32 {
-	switch zoom {
-	case timelineWeek:
-		return 76
-	case timelineQuarter:
-		return 12
-	case timelineYear:
-		return 3
-	default:
-		return 30
-	}
-}
-
-func (v *imguiView) setTimelineZoom(zoom timelineZoom) {
-	if zoom > timelineYear {
-		return
-	}
-	v.timelineRange()
-	if zoom == v.timelineZoom && !v.timelineFit {
-		return
-	}
-	v.cancelClick()
-	v.timelineDrag = nil
-	oldWidth := v.timelineRenderedDayWidth
-	if oldWidth <= 0 {
-		oldWidth = timelineScaleWidth(v.timelineZoom)
-	}
-	// Keep the leftmost visible date anchored while changing scale.
-	v.timelineScrollX *= timelineScaleWidth(zoom) / oldWidth
-	v.timelineZoom, v.timelineFit = zoom, false
-	v.timelineScrollReset = true
-}
-
 func (v *imguiView) timelineRangeEditor() {
 	from, to := v.timelineRange()
 	start, end := string(from), string(to)
 	lunar := false
+	applied := false
+	dirty := func() bool {
+		return strings.TrimSpace(start) != string(from) || strings.TrimSpace(end) != string(to)
+	}
 	v.cancelClick()
 	v.timelineDrag = nil
 	v.openLocalized("timeline.rangeTitle", ui.Vec{X: 520, Y: 350}, func() {
@@ -224,8 +195,20 @@ func (v *imguiView) timelineRangeEditor() {
 				v.warn(tr(issue))
 				return
 			}
+			// Apply first: setTimelineRange updates the range and closes the
+			// dialog through the guard, which sees the draft no longer dirty.
 			v.setTimelineRange(a, b, timelineCustom)
+			applied = true
 			v.requestClose()
 		}
+	})
+	// Typed dates are a draft; Esc, the close button and Cancel must not discard
+	// them silently. Applying the range sets applied first so its own close passes.
+	v.setBeforeClose(func() bool {
+		if applied || !dirty() {
+			return true
+		}
+		v.confirmDiscard(func() { v.close() })
+		return false
 	})
 }

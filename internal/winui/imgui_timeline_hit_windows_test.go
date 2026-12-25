@@ -26,7 +26,7 @@ func TestTimelineCompressedNonRepeatingHitPadding(t *testing.T) {
 				item.Task, item.Status = task, tasks.Pending
 				s := tasks.DefaultState()
 				s.Tasks = append(s.Tasks, task)
-				v := &imguiView{a: &app{today: "2026-12-23", state: s}, mode: imguiTimeline, timelineZoom: timelineYear}
+				v := &imguiView{a: &app{today: "2026-12-23", state: s}, mode: imguiTimeline}
 				defer v.cancelClick()
 				row := imguiBoardRect{40, 40, 1095, 38}
 				bar, ok := timelineBarRect(row, item, from, to, dayWidth)
@@ -34,8 +34,8 @@ func TestTimelineCompressedNonRepeatingHitPadding(t *testing.T) {
 					t.Fatal("compressed interval has no visible bar")
 				}
 				hit := timelineHitRect(bar)
-				if bar.w < 4.79 || bar.w > 4.81 || hit.w != 12 {
-					t.Fatalf("fixture must have a 4.8px bar and 12px hit target: bar=%+v hit=%+v", bar, hit)
+				if bar.w != 6 || hit.w != 12 {
+					t.Fatalf("fixture must have a 6px bar and 12px hit target: bar=%+v hit=%+v", bar, hit)
 				}
 				press := ui.Vec{X: hit.x + 1, Y: row.y + row.h/2}
 				if side == "right" {
@@ -78,7 +78,7 @@ func TestTimelineCompressedNonRepeatingHitPadding(t *testing.T) {
 				}
 
 				motion := press
-				motion.X += 12 // Four days at the year-scale fixture's 3px/day.
+				motion.X += 12 // Four days at this fixture's 3px/day.
 				h.Frame(motion, true, draw)
 				drag = v.timelineDrag
 				if drag == nil {

@@ -21,32 +21,33 @@ const (
 var pValidate = user.NewProc("ValidateRect")
 
 type imguiView struct {
-	a                                *app
-	main                             imguiWindow
-	alert                            *imguiWindow
-	alertAt                          time.Time
-	trayReleaseAt                    time.Time
-	frameErr                         error
-	board                            imguiBoard
-	mode                             imguiBoardMode
-	scheduleStart                    tasks.Day
-	scheduleReveal                   tasks.Day     // Keep an explicitly chosen date visible in a wide grid.
-	calendarView                     calendarView  // All three views share the reference day in a.day.
-	calendarAnim                     calendarSlide // In-flight page/view slide; dir 0 when idle.
-	calendarShown                    bool          // The calendar card has been drawn since it opened.
-	wheelAccum                       float32       // Fractional wheel deltas accumulate to one page.
-	timelineStart, timelineEnd       tasks.Day
-	timelinePeriod                   timelineZoom // Range preset; independent of display granularity.
-	timelineZoom                     timelineZoom
-	timelineFit                      bool
-	timelineRenderedDayWidth         float32
-	timelineScrollX, timelineScrollY float32
-	timelineScrollReset              bool
-	timelineDrag                     *imguiTimelineDrag
-	filter                           tasks.Filter
-	selected                         tasks.Ref
-	revision                         uint64
-	footer                           string
+	a                          *app
+	main                       imguiWindow
+	alert                      *imguiWindow
+	alertAt                    time.Time
+	trayReleaseAt              time.Time
+	frameErr                   error
+	board                      imguiBoard
+	mode                       imguiBoardMode
+	scheduleStart              tasks.Day
+	scheduleReveal             tasks.Day     // Keep an explicitly chosen date visible in a wide grid.
+	calendarView               calendarView  // All three views share the reference day in a.day.
+	calendarAnim               calendarSlide // In-flight page/view slide; dir 0 when idle.
+	calendarShown              bool          // The calendar card has been drawn since it opened.
+	wheelAccum                 float32       // Fractional wheel deltas accumulate to one page.
+	timelineStart, timelineEnd tasks.Day
+	timelinePeriod             timelineRangePeriod
+	timelineRenderedDayWidth   float32
+	timelineScrollX            float32
+	timelineScrollY            float32
+	timelineScrollReset        bool
+	timelineDrag               *imguiTimelineDrag
+	timelineDisplayWidths      map[tasks.Ref]float32 // Session-only title widths; never schedule data.
+	timelineChildGesture       *imguiTimelineChildGesture
+	filter                     tasks.Filter
+	selected                   tasks.Ref
+	revision                   uint64
+	footer                     string
 
 	modals      []imguiModal
 	modalID     uint64
@@ -723,6 +724,7 @@ func (v *imguiView) clickMovedPastSlop() {
 }
 
 func (v *imguiView) cancelClick() {
+	v.timelineChildGesture = nil
 	if v.clickID != 0 {
 		pKillTimer.Call(uintptr(v.a.h), v.clickID)
 		v.clickID = 0

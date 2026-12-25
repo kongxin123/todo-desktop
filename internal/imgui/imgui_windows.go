@@ -329,6 +329,13 @@ func TextWidth(s string) float32 {
 	return float32(C.tc_text_width(p))
 }
 
+// TextSize measures unwrapped text at the same logical font size used by TextAt.
+func TextSize(s string, fontSize float32) Vec {
+	p := C.CString(s)
+	defer releaseString(p)
+	return logical(C.tc_text_size(p, C.float(fontSize)))
+}
+
 func Tip(s string) {
 	p := C.CString(s)
 	defer releaseString(p)
@@ -588,6 +595,21 @@ func Box(from, to Vec, fill, border uint32, rounding float32) {
 
 func Rule(from, to Vec, color uint32) {
 	C.tc_rule(from.native(), to.native(), C.uint32_t(color))
+}
+
+// WrappedTextHeight measures word-wrapped text at a logical width and font size.
+func WrappedTextHeight(text string, width, fontSize float32) float32 {
+	p := C.CString(text)
+	defer releaseString(p)
+	return float32(C.tc_wrapped_text_height(p, C.float(width), C.float(fontSize)))
+}
+
+// WrappedTextAt draws word-wrapped text from the top-left of the logical bounds,
+// preserving explicit line breaks and clipping without ellipsis.
+func WrappedTextAt(from, to Vec, text string, color uint32, fontSize float32) {
+	p := C.CString(text)
+	defer releaseString(p)
+	C.tc_wrapped_text_at(from.native(), to.native(), p, C.uint32_t(color), C.float(fontSize))
 }
 
 func TextAt(from, to Vec, text string, color uint32, fontSize, align float32) {

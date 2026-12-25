@@ -333,7 +333,7 @@ func (v *imguiView) setBoardMode(mode imguiBoardMode) {
 	v.calendarView, v.wheelAccum, v.calendarAnim, v.calendarShown = calendarDayView, 0, calendarSlide{}, false
 	v.mode = mode
 	if mode == imguiTimeline && v.timelineStart == "" {
-		v.timelineStart, v.timelineZoom = v.a.today, timelineMonth
+		v.timelineStart, v.timelinePeriod = v.a.today, timelineMonth
 		v.timelineRange()
 	}
 	if mode == imguiSchedule {
@@ -2022,7 +2022,7 @@ func (v *imguiView) drawBoardHelp(r imguiBoardRect, count int) {
 		help = tr("board.help.emptySeries")
 	}
 	if v.mode == imguiTimeline {
-		help = tr("timeline.help")
+		help = tr("timeline.interactionHelp")
 	}
 	if count != 0 {
 		name := func(action tasks.Action) string {

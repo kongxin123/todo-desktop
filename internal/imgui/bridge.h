@@ -77,6 +77,7 @@ void tc_push_id(const char* id);
 void tc_pop_id(void);
 void tc_text(const char* text, int kind, int wrap);
 float tc_text_width(const char* text);
+tc_vec tc_text_size(const char* text, float font_size);
 void tc_tip(const char* text);
 int tc_button(const char* label, float width, int kind);
 enum tc_icon { TC_ICON_ADD, TC_ICON_SETTINGS, TC_ICON_INFO, TC_ICON_BELL };
@@ -113,6 +114,8 @@ void tc_drag_scroll_x(float margin, float speed);
 void tc_box(tc_vec min, tc_vec max, uint32_t fill, uint32_t border, float rounding);
 void tc_rule(tc_vec min, tc_vec max, uint32_t color);
 void tc_text_at(tc_vec min, tc_vec max, const char* text, uint32_t color, float font_size, float align, int strike);
+float tc_wrapped_text_height(const char* text, float width, float font_size);
+void tc_wrapped_text_at(tc_vec min, tc_vec max, const char* text, uint32_t color, float font_size);
 
 #ifdef __cplusplus
 } // extern "C"

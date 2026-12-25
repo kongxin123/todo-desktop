@@ -90,6 +90,10 @@ try {
     try {
         go test -mod=readonly ./...
         if ($LASTEXITCODE -ne 0) { throw "go test failed ($LASTEXITCODE)." }
+        # Headless ImGui tests (timeline layout, hit testing and other UI
+        # geometry) only compile with the imguitest build tag.
+        go test -mod=readonly -tags imguitest ./internal/winui/ ./internal/imgui/
+        if ($LASTEXITCODE -ne 0) { throw "go test -tags imguitest failed ($LASTEXITCODE)." }
         go vet -mod=readonly ./...
         if ($LASTEXITCODE -ne 0) { throw "go vet failed ($LASTEXITCODE)." }
         go build -mod=readonly -trimpath -ldflags '-H=windowsgui' -o $exe .

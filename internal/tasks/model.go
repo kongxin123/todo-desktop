@@ -651,8 +651,22 @@ func (s *State) PutTaskAt(t Task, now time.Time) error {
 		return err
 	}
 	t.Subtasks = items
-	t.normalizeSubtaskSchedule()
+	i := -1
+	var priorTask *Task
+	if t.ID != "" {
+		i = s.taskIndex(t.ID)
+		if i < 0 {
+			return i18n.Error("validation.task.notFound")
+		}
+		priorTask = &s.Tasks[i]
+	}
+	t.normalizeSubtaskSchedule(priorTask)
 	if err := s.validateTask(t); err != nil {
+		return err
+	}
+	// Validate before carrying or pruning any history and receipt maps. Existing
+	// legacy starts remain editable when their related schedule is unchanged.
+	if err := t.validateSubtaskStartSchedulesAfter(priorTask); err != nil {
 		return err
 	}
 	if t.ID == "" {
@@ -672,10 +686,6 @@ func (s *State) PutTaskAt(t Task, now time.Time) error {
 		}
 		s.Tasks = append(s.Tasks, t)
 		return nil
-	}
-	i := s.taskIndex(t.ID)
-	if i < 0 {
-		return i18n.Error("validation.task.notFound")
 	}
 	old := s.Tasks[i]
 	switch {

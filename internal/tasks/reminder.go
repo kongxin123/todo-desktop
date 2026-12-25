@@ -280,6 +280,24 @@ type ReminderReceipt struct {
 	LeadMinutes  int   `json:"leadMinutes"`
 	Acknowledged bool  `json:"acknowledged,omitempty"`
 	Pushed       bool  `json:"pushed,omitempty"`
+	// UTCOffsetMinutes is the zone offset east of UTC used to compute DueUnix
+	// when a subtask receipt was recorded, so pruning recomputes the same
+	// trigger instant. Legacy receipts without it fall back to time.Local.
+	UTCOffsetMinutes *int `json:"utcOffsetMinutes,omitempty"`
+}
+
+// location returns the zone in which this receipt's DueUnix was computed.
+func (r ReminderReceipt) location() *time.Location {
+	if r.UTCOffsetMinutes != nil {
+		return time.FixedZone("", *r.UTCOffsetMinutes*60)
+	}
+	return time.Local
+}
+
+// zoneOffsetMinutes returns loc's offset east of UTC in minutes at an instant.
+func zoneOffsetMinutes(loc *time.Location, unix int64) int {
+	_, offset := time.Unix(unix, 0).In(loc).Zone()
+	return offset / 60
 }
 
 // AdvanceReceipt records delivery of one preparation reminder for one
@@ -895,6 +913,9 @@ func (s *State) RecordReminder(key ReminderKey, acknowledged, pushed bool, loc *
 // recordSubtaskReminder stores acknowledgement and push state for one
 // subtask reminder on its occurrence, matching the schedule currently saved.
 func (s *State) recordSubtaskReminder(t *Task, key ReminderKey, acknowledged, pushed bool, loc *time.Location) error {
+	if loc == nil {
+		loc = time.Local
+	}
 	j := slices.IndexFunc(t.Subtasks, func(item Subtask) bool { return item.ID == key.SubtaskID })
 	if j < 0 || !t.occursOn(key.Day) || t.cleanedOn(key.Day) {
 		return ErrStaleReminder
@@ -914,6 +935,10 @@ func (s *State) recordSubtaskReminder(t *Task, key ReminderKey, acknowledged, pu
 	r := item.Receipts[day]
 	if !r.matches(key) {
 		r = ReminderReceipt{DueUnix: key.DueUnix, LeadMinutes: key.LeadMinutes}
+	}
+	offset := zoneOffsetMinutes(loc, expected.Key.DueUnix)
+	if r.UTCOffsetMinutes == nil || *r.UTCOffsetMinutes != offset {
+		r.UTCOffsetMinutes = &offset
 	}
 	r.Acknowledged = r.Acknowledged || acknowledged
 	r.Pushed = r.Pushed || pushed
