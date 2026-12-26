@@ -85,6 +85,14 @@ func TestTimelineAdaptiveMeasuresFontWrappingAndExplicitNewlines(t *testing.T) {
 		if height := timelineAdaptiveTextHeight(multiline, 400); height < 4*epFontSize {
 			t.Fatalf("explicit newlines collapsed: %g", height)
 		}
+		childTitle := strings.Repeat("Long child label needs several readable wrapped lines ", 5)
+		mixedWidths := []float32{timelineChildMinLabelWidth - 2, 72}
+		if height := timelineAdaptiveChildBandHeight(childTitle, mixedWidths); height < timelineAdaptiveTextHeight(childTitle, 72)+18 {
+			t.Fatalf("narrow occurrence suppressed the readable occurrence's measured height: %g", height)
+		}
+		if height := timelineAdaptiveChildBandHeight(childTitle, []float32{timelineChildMinLabelWidth - 2}); height != timelineChildCompactHeight {
+			t.Fatalf("only-unreadable occurrences reserved title height: %g", height)
+		}
 		if height := timelineAdaptiveTextHeight(strings.Repeat("line\n", 200), 400); height != timelineAdaptiveMaxLines*epFontSize {
 			t.Fatalf("pathological title height is unbounded: %g", height)
 		}

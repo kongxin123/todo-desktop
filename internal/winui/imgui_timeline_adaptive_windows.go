@@ -117,6 +117,21 @@ func timelineAdaptiveTextHeight(title string, width float32) float32 {
 	return min(timelineAdaptiveMaxLines*epFontSize, ui.WrappedTextHeight(title, width, epFontSize))
 }
 
+func timelineAdaptiveChildBandHeight(title string, widths []float32) float32 {
+	// A too-narrow occurrence is compact and draws no title, but must not suppress
+	// the height needed by another occurrence that can display this same title.
+	narrowestReadable := float32(0)
+	for _, width := range widths {
+		if width >= timelineChildMinLabelWidth && (narrowestReadable == 0 || width < narrowestReadable) {
+			narrowestReadable = width
+		}
+	}
+	if narrowestReadable == 0 {
+		return timelineChildCompactHeight
+	}
+	return max(float32(32), timelineAdaptiveTextHeight(title, narrowestReadable)+18)
+}
+
 func timelineAdaptiveNameHeight(title string, nameWidth float32) float32 {
 	return max(timelineRowHeight, timelineAdaptiveTextHeight(title, max(float32(1), nameWidth-40))+24)
 }
@@ -148,17 +163,11 @@ func (v *imguiView) layoutTimelineAdaptiveCells(board *imguiBoardTimeline, cache
 			cell.headerHeight = max(cell.headerHeight, timelineAdaptiveTextHeight(row.task.Title, parentWidth)+8)
 			cell.height = cell.headerHeight
 			for _, child := range row.task.Subtasks {
-				labelWidth := float32(0)
+				widths := make([]float32, 0, len(row.children[child.ID]))
 				for _, item := range row.children[child.ID] {
-					width := timelineChildLabelWidth(item, from, to, dayWidth, cache.textWidth)
-					if labelWidth == 0 || width < labelWidth {
-						labelWidth = width
-					}
+					widths = append(widths, timelineChildLabelWidth(item, from, to, dayWidth, cache.textWidth))
 				}
-				height := timelineChildCompactHeight
-				if labelWidth >= timelineChildMinLabelWidth {
-					height = max(float32(32), timelineAdaptiveTextHeight(child.Title, labelWidth)+18)
-				}
+				height := timelineAdaptiveChildBandHeight(child.Title, widths)
 				cell.children = append(cell.children, timelineChildBand{child, cell.height, height})
 				cell.height += height
 			}
