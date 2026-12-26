@@ -213,6 +213,6 @@ func (v *imguiView) drawTimelineItem(rowRect imguiBoardRect, item tasks.Timeline
 		if item.Task.Repeats() {
 			help = tr("timeline.repeatHint")
 		}
-		ui.Tip(tr("timeline.itemTip", item.Task.Title, item.Start, item.End, statusText(item.Status)) + "\n" + help)
+		ui.Tip(tr("timeline.itemTip", item.Task.Title, item.Start, item.End, statusText(item.Status)) + "\n" + help + "\n" + tr("timeline.wheelHint"))
 	}
 }

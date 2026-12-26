@@ -85,6 +85,7 @@
     "timeline.preset.quarter": "本季",
     "timeline.preset.year": "本年",
     "timeline.rangeSummary": "共 {1} 個任務 · {2} 天",
+    "timeline.wheelHint": "Ctrl＋滾輪調整日期格寬；Shift＋滾輪橫向瀏覽；滾輪縱向捲動",
     "timeline.repeatHint": "重複任務按單次發生顯示；請編輯任務系列以調整重複規則",
     "timeline.saved": "任務排程已更新",
     "timeline.undo": "復原",

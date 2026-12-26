@@ -10,6 +10,7 @@ void tc_headless_configure(void* context, tc_vec size, float scale);
 void tc_headless_begin(void* context, float x, float y, int down);
 void tc_headless_wheel(void* context, float x, float y);
 void tc_headless_shift(void* context, int down);
+void tc_headless_ctrl(void* context, int down);
 void tc_headless_end(void);
 int tc_headless_vertex_count(void* context);
 int tc_headless_solid_paints_at(void* context, tc_vec point, uint32_t* colors, int capacity);
@@ -123,6 +124,12 @@ func (h *Headless) Wheel(x, y float32) {
 // Shift sets the Shift modifier state for the next Frame.
 func (h *Headless) Shift(down bool) {
 	C.tc_headless_shift(h.context, cbool(down))
+}
+
+// Ctrl sets the Ctrl modifier state for the next Frame without sending input to
+// the desktop or requiring an application window.
+func (h *Headless) Ctrl(down bool) {
+	C.tc_headless_ctrl(h.context, cbool(down))
 }
 
 // Frame takes a logical mouse position, matching MousePos and widget geometry.

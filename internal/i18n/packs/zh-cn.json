@@ -85,6 +85,7 @@
     "timeline.preset.quarter": "本季度",
     "timeline.preset.year": "本年",
     "timeline.rangeSummary": "共 {1} 个任务 · {2} 天",
+    "timeline.wheelHint": "Ctrl＋滚轮调整日期格宽；Shift＋滚轮横向浏览；滚轮纵向滚动",
     "timeline.repeatHint": "重复任务按单次发生显示；请编辑任务系列以调整重复规则",
     "timeline.saved": "任务排期已更新",
     "timeline.undo": "撤销",

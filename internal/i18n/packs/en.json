@@ -85,6 +85,7 @@
     "timeline.preset.quarter": "This quarter",
     "timeline.preset.year": "This year",
     "timeline.rangeSummary": "{1} tasks · {2} days",
+    "timeline.wheelHint": "Ctrl+wheel: date width · Shift+wheel: horizontal · Wheel: vertical",
     "timeline.repeatHint": "Recurring tasks are shown per occurrence; edit the series to change its repeat rule",
     "timeline.saved": "Task schedule updated",
     "timeline.undo": "Undo",

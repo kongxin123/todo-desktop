@@ -103,6 +103,8 @@ int tc_input_active(void);
 unsigned tc_hit(const char* id, tc_vec size);
 int tc_left_press_count(void);
 float tc_page_wheel(void);
+typedef struct { tc_vec delta, step; int ctrl, shift; } tc_wheel_input;
+tc_wheel_input tc_timeline_wheel_input(tc_vec min, tc_vec max, tc_vec viewport);
 float tc_picker_input(int* key_step);
 int tc_click_area(const char* id, tc_vec min, tc_vec max);
 enum tc_drag_kind { TC_DRAG_TASK, TC_DRAG_CATEGORY };
