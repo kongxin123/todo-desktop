@@ -3,6 +3,7 @@
 package winui
 
 import (
+	"encoding/json"
 	"fmt"
 	"math"
 	"runtime"
@@ -83,6 +84,158 @@ func TestTimelineLongRangeAllowsHorizontalBrowsing(t *testing.T) {
 	l := layoutTimeline(viewport)
 	if width := float32(365) * v.timelineRenderedDayWidth; width <= l.body.w {
 		t.Fatalf("year range still compressed into one viewport: %g", width)
+	}
+}
+
+func TestTimelineTodayButtonRevealsToday(t *testing.T) {
+	for _, tc := range []struct {
+		name              string
+		period            timelineRangePeriod
+		from, to, today   tasks.Day
+		wantFrom, wantTo  tasks.Day
+		todayOffset, rows int
+		dayWidth, width   float32
+	}{
+		{name: "same year after zoom and pan", period: timelineYear,
+			from: "2026-01-01", to: "2026-12-31", today: "2026-12-23", wantFrom: "2026-01-01", wantTo: "2026-12-31", todayOffset: 356, rows: 36},
+		{name: "same month after zoom and pan", period: timelineMonth,
+			from: "2026-12-01", to: "2026-12-31", today: "2026-12-23", wantFrom: "2026-12-01", wantTo: "2026-12-31", todayOffset: 22, dayWidth: 128},
+		{name: "return to current month", period: timelineMonth,
+			from: "2024-02-01", to: "2024-02-29", today: "2026-12-23", wantFrom: "2026-12-01", wantTo: "2026-12-31", todayOffset: 22},
+		{name: "return to current quarter", period: timelineQuarter,
+			from: "2025-04-01", to: "2025-06-30", today: "2026-12-23", wantFrom: "2026-10-01", wantTo: "2026-12-31", todayOffset: 83},
+		{name: "zoomed week", period: timelineWeek,
+			from: "2026-12-21", to: "2026-12-27", today: "2026-12-23", wantFrom: "2026-12-21", wantTo: "2026-12-27", todayOffset: 2, dayWidth: 512},
+		{name: "fitted week", period: timelineWeek,
+			from: "2024-02-26", to: "2024-03-03", today: "2026-12-23", wantFrom: "2026-12-21", wantTo: "2026-12-27", todayOffset: 2},
+		{name: "year start clamps to left edge", period: timelineYear,
+			from: "2025-01-01", to: "2025-12-31", today: "2026-01-01", wantFrom: "2026-01-01", wantTo: "2026-12-31"},
+		{name: "year end clamps to right edge", period: timelineYear,
+			from: "2025-01-01", to: "2025-12-31", today: "2026-12-31", wantFrom: "2026-01-01", wantTo: "2026-12-31", todayOffset: 364},
+		{name: "custom retains range length", period: timelineCustom,
+			from: "2024-02-27", to: "2024-03-01", today: "2026-12-23", wantFrom: "2026-12-23", wantTo: "2026-12-26"},
+		{name: "custom at supported upper boundary", period: timelineCustom,
+			from: "2026-12-10", to: "2026-12-20", today: "9999-12-31", wantFrom: "9999-12-21", wantTo: "9999-12-31", todayOffset: 10, dayWidth: 128},
+		{name: "compact Today button", period: timelineYear,
+			from: "2026-01-01", to: "2026-12-31", today: "2026-12-23", wantFrom: "2026-01-01", wantTo: "2026-12-31", todayOffset: 356, width: 364},
+	} {
+		for _, scale := range []float32{1, 1.25} {
+			t.Run(fmt.Sprintf("%s/scale=%g", tc.name, scale), func(t *testing.T) {
+				runtime.LockOSThread()
+				defer runtime.UnlockOSThread()
+				h := ui.NewHeadlessWithConfig(ui.HeadlessConfig{LogicalSize: ui.Vec{X: 1180, Y: 760}, Scale: scale})
+				defer h.Close()
+				state := tasks.DefaultState()
+				for i := 0; i < tc.rows; i++ {
+					state.Tasks = append(state.Tasks, tasks.Task{ID: fmt.Sprintf("today-task-%02d", i), Title: "Task", Start: "2026-01-01", Status: tasks.Pending})
+				}
+				before, err := json.Marshal(state)
+				if err != nil {
+					t.Fatal(err)
+				}
+				dayWidth, width := tc.dayWidth, tc.width
+				if dayWidth == 0 {
+					dayWidth = 64
+				}
+				if width == 0 {
+					width = 1084
+				}
+				v := &imguiView{a: &app{today: tc.today, state: state}, mode: imguiTimeline,
+					timelineStart: tc.from, timelineEnd: tc.to, timelinePeriod: tc.period,
+					timelineDayWidth: dayWidth, selected: tasks.Ref{TaskID: "selected", Day: tc.today}}
+				r := imguiBoardRect{48, 100, width, 608}
+				l := layoutTimeline(r)
+				viewportWidth, guideY := l.body.w, l.body.y+10
+				if tc.rows > 0 {
+					viewportWidth -= ui.ScrollbarSize()
+					guideY += timelineRowHeight // Sample a task row, below the category header.
+				}
+				draw := func() { v.drawBoardTimeline(r) }
+				idle := ui.Vec{X: -100, Y: -100}
+				for frame := 0; frame < 4; frame++ {
+					h.Frame(idle, false, draw)
+				}
+				v.timelineScrollX, v.timelineScrollReset = 3840, true
+				for frame := 0; frame < 3; frame++ {
+					h.Frame(idle, false, draw)
+				}
+				todayWidth := float32(70)
+				if width < 440 {
+					todayWidth = 32
+				}
+				mouse := ui.Vec{X: l.rangeRow.x + l.rangeRow.w - 32 - 6 - todayWidth/2, Y: l.rangeRow.y + 12}
+				clickToday := func() {
+					for frame := 0; frame < 2; frame++ {
+						h.Frame(mouse, false, draw)
+					}
+					h.Frame(mouse, true, draw)
+					h.Frame(mouse, false, draw)
+				}
+				assertTodayVisible := func() {
+					t.Helper()
+					if v.timelineStart != tc.wantFrom || v.timelineEnd != tc.wantTo || v.timelinePeriod != tc.period || v.timelineDayWidth != dayWidth {
+						t.Fatalf("Today selected %s..%s period=%d zoom=%g, want %s..%s period=%d zoom=%g", v.timelineStart, v.timelineEnd, v.timelinePeriod, v.timelineDayWidth, tc.wantFrom, tc.wantTo, tc.period, dayWidth)
+					}
+					for frame := 0; frame < 3; frame++ {
+						h.Frame(idle, false, draw)
+						// Day offsets are worked calendar examples, independent of the
+						// production date-to-offset calculation used for navigation.
+						x := (float32(tc.todayOffset)+.5)*v.timelineRenderedDayWidth - v.timelineScrollX
+						if x < 0 || x+2 > viewportWidth {
+							t.Fatalf("Today button left today outside the viewport: x=%g width=%g scroll=%g", x, viewportWidth, v.timelineScrollX)
+						}
+						paints := h.SolidPaintsAt(ui.Vec{X: l.body.x + x + 1, Y: guideY})
+						found := false
+						for _, paint := range paints {
+							found = found || paint == ui.ResolvePaint(ui.Accent)
+						}
+						if !found {
+							t.Fatalf("today guide was not painted in the visible date pane: x=%g paints=%#v", x, paints)
+						}
+					}
+					if v.selected != (tasks.Ref{}) || v.timelineReveal != "" {
+						t.Fatalf("Today retained selection or a pending navigation request: selected=%+v reveal=%s", v.selected, v.timelineReveal)
+					}
+				}
+				clickToday()
+				if v.revision != 1 {
+					t.Fatalf("Today button was not activated: revision=%d", v.revision)
+				}
+				assertTodayVisible()
+				if float32(timelineDayCount(v.timelineStart, v.timelineEnd))*v.timelineRenderedDayWidth > viewportWidth+1 {
+					// Focus is one-shot: a later pan must not snap back, and pressing
+					// Today again in the same period must re-apply the focus.
+					body := ui.Vec{X: l.body.x + viewportWidth/2, Y: l.body.y + 20}
+					for frame := 0; frame < 2; frame++ {
+						h.Frame(body, false, draw)
+					}
+					previous, wheel := v.timelineScrollX, float32(-1)
+					if previous > 0 {
+						wheel = 1
+					}
+					h.Shift(true)
+					h.Wheel(0, wheel)
+					h.Frame(body, false, draw)
+					h.Shift(false)
+					panned := v.timelineScrollX
+					if panned == previous {
+						t.Fatal("could not pan away after focusing Today")
+					}
+					for frame := 0; frame < 3; frame++ {
+						h.Frame(idle, false, draw)
+						if v.timelineScrollX != panned {
+							t.Fatalf("consumed Today request overrode later scrolling: got %g want %g", v.timelineScrollX, panned)
+						}
+					}
+					clickToday()
+					assertTodayVisible()
+				}
+				after, err := json.Marshal(v.a.state)
+				if err != nil || string(after) != string(before) {
+					t.Fatalf("Today navigation changed saved task data: %v", err)
+				}
+			})
+		}
 	}
 }
 

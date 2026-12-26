@@ -127,6 +127,7 @@ func (v *imguiView) setTimelineRange(from, to tasks.Day, period timelineRangePer
 	v.selected = tasks.Ref{}
 	v.timelineScrollX, v.timelineScrollY = 0, 0
 	v.timelineScrollReset = true
+	v.timelineReveal = ""
 	v.boardChanged()
 	return true
 }

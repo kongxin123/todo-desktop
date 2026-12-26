@@ -286,10 +286,14 @@ func TestTimelineSetRangeRejectsInvalidBoundsWithoutChangingState(t *testing.T) 
 		timelineScrollX:     18,
 		timelineScrollY:     42,
 		timelineScrollReset: true,
+		timelineReveal:      "2026-12-15",
 		selected:            selected,
 	}
 	if v.setTimelineRange("2026-12-21", "2026-12-20", timelineMonth) {
 		t.Fatal("reversed range was accepted")
+	}
+	if v.timelineReveal != "2026-12-15" {
+		t.Fatalf("rejected range discarded the pending date focus: %s", v.timelineReveal)
 	}
 	if v.timelineStart != "2026-12-10" || v.timelineEnd != "2026-12-20" || v.timelinePeriod != timelineCustom || v.timelineDrag != drag || v.timelineScrollX != 18 || v.timelineScrollY != 42 || !v.timelineScrollReset || v.selected != selected || v.revision != 0 {
 		t.Fatalf("rejected range changed state: range %s..%s period %d drag %p scroll %v reset %t selected %+v revision %d", v.timelineStart, v.timelineEnd, v.timelinePeriod, v.timelineDrag, v.timelineScrollY, v.timelineScrollReset, v.selected, v.revision)
@@ -305,10 +309,14 @@ func TestTimelineSetRangeClearsSelectionAndResetsScroll(t *testing.T) {
 		timelineDrag:    &imguiTimelineDrag{},
 		timelineScrollX: 18,
 		timelineScrollY: 42,
+		timelineReveal:  "2026-12-15",
 		selected:        selected,
 	}
 	if !v.setTimelineRange("2027-01-01", "2027-01-31", timelineMonth) {
 		t.Fatal("valid range was rejected")
+	}
+	if v.timelineReveal != "" {
+		t.Fatalf("accepted range retained a stale date focus: %s", v.timelineReveal)
 	}
 	if v.timelineStart != "2027-01-01" || v.timelineEnd != "2027-01-31" || v.timelinePeriod != timelineMonth || v.timelineDrag != nil || v.timelineScrollX != 0 || v.timelineScrollY != 0 || !v.timelineScrollReset || v.selected != (tasks.Ref{}) || v.revision != 1 {
 		t.Fatalf("accepted range did not reset state: range %s..%s period %d drag %p scroll %v reset %t selected %+v revision %d", v.timelineStart, v.timelineEnd, v.timelinePeriod, v.timelineDrag, v.timelineScrollY, v.timelineScrollReset, v.selected, v.revision)
