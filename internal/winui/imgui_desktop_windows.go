@@ -38,6 +38,7 @@ type imguiView struct {
 	timelineStart, timelineEnd tasks.Day
 	timelinePeriod             timelineRangePeriod
 	timelineRenderedDayWidth   float32
+	timelineDayWidth           float32 // Zero fits automatically; wheel zoom is session-only geometry.
 	timelineScrollX            float32
 	timelineScrollY            float32
 	timelineScrollReset        bool

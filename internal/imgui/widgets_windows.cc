@@ -91,6 +91,9 @@ int tc_mouse_down() { return ImGui::IsMouseDown(ImGuiMouseButton_Left) ? 1 : 0; 
 // dialog draws. The same Escape must not also discard that dialog's draft.
 static thread_local bool modal_child_was_open;
 void tc_widgets_before_frame() {
+    // Font size belongs to appearance settings. In particular, Ctrl+wheel in
+    // the timeline changes date geometry, never ImGui's legacy window scale.
+    ImGui::GetIO().FontAllowUserScaling = false;
     const auto& stack = ImGui::GetCurrentContext()->OpenPopupStack;
     modal_child_was_open = stack.Size > 1;
 }
@@ -138,6 +141,7 @@ int tc_child(const char* id, tc_vec size, int flags) {
     if (flags & 2) window |= ImGuiWindowFlags_HorizontalScrollbar;
     if (flags & 4) window |= ImGuiWindowFlags_NoScrollbar | ImGuiWindowFlags_NoScrollWithMouse;
     if (flags & 8) child |= ImGuiChildFlags_AlwaysUseWindowPadding;
+    if (flags & 16) window |= ImGuiWindowFlags_NoScrollWithMouse;
     if (!(flags & 8)) ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2(0, 0));
     const bool shown = ImGui::BeginChild(id, vec(size), child, window);
     if (!(flags & 8)) ImGui::PopStyleVar();
@@ -692,6 +696,30 @@ float tc_page_wheel() {
         !ImGui::TestKeyOwner(ImGuiKey_MouseWheelY, ImGuiKeyOwner_NoOwner) ||
         !ImGui::IsWindowHovered(ImGuiHoveredFlags_ChildWindows)) return 0;
     return io.MouseWheel;
+}
+tc_wheel_input tc_timeline_wheel_input(tc_vec min, tc_vec max, tc_vec viewport) {
+    auto& g = *ImGui::GetCurrentContext();
+    const auto& io = g.IO;
+    tc_wheel_input input{};
+    const ImRect rect(vec(min), vec(max));
+    if (rect.GetWidth() <= 0 || rect.GetHeight() <= 0 || !rect.Contains(io.MousePos) ||
+        io.AppFocusLost || io.KeyAlt || io.KeySuper || g.OpenPopupStack.Size != 0 || tc_input_active() ||
+        !ImGui::IsWindowHovered(ImGuiHoveredFlags_ChildWindows | ImGuiHoveredFlags_AllowWhenBlockedByActiveItem)) return input;
+    // The timeline body's NoScrollWithMouse flag prevents NewFrame's default
+    // wheel handling. Its parents are also non-scrolling. Read the original X/Y
+    // here: MouseWheelRequestAxisSwap otherwise discards physical X with Shift.
+    const ImGuiID owner = ImGui::GetID("##timeline-wheel");
+    if (ImGui::TestKeyOwner(ImGuiKey_MouseWheelX, owner)) input.delta.x = io.MouseWheelH;
+    if (ImGui::TestKeyOwner(ImGuiKey_MouseWheelY, owner)) input.delta.y = io.MouseWheel;
+    if (input.delta.x != 0) ImGui::SetKeyOwner(ImGuiKey_MouseWheelX, owner, ImGuiInputFlags_LockThisFrame);
+    if (input.delta.y != 0) ImGui::SetKeyOwner(ImGuiKey_MouseWheelY, owner, ImGuiInputFlags_LockThisFrame);
+    // Match Dear ImGui's physical-wheel sensitivity, including DPI rounding.
+    const auto size = vec(viewport);
+    input.step = logical({ImTrunc(std::min(2 * g.FontSize, size.x * .67f)),
+                          ImTrunc(std::min(5 * g.FontSize, size.y * .67f))});
+    input.ctrl = io.KeyCtrl;
+    input.shift = io.KeyShift;
+    return input;
 }
 static bool tc_window_scrolled() {
     const auto& g = *ImGui::GetCurrentContext();

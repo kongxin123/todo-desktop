@@ -315,6 +315,66 @@ func TestTimelineCompressedTicksLabelTheNewYear(t *testing.T) {
 	}
 }
 
+func TestTimelineNameMarkerIsVerticallyCenteredOnTaskTitle(t *testing.T) {
+	runtime.LockOSThread()
+	defer runtime.UnlockOSThread()
+	h := ui.NewHeadless()
+	defer h.Close()
+	for _, scale := range []float32{1, 1.25, 1.5, 2} {
+		h.Configure(ui.HeadlessConfig{LogicalSize: ui.Vec{X: 1000, Y: 400}, Scale: scale})
+		for _, status := range []tasks.Status{tasks.Pending, tasks.Active, tasks.Overdue, tasks.Done, tasks.Canceled, "mixed"} {
+			for _, layout := range []struct {
+				name                       string
+				height, visibleTop, labelY float32
+			}{
+				{"normal", timelineRowHeight, 40, 40},
+				{"sticky", 152, 90, 90},
+				{"group-end", 152, 180, 154},
+			} {
+				t.Run(fmt.Sprintf("scale=%g/%s/%s", scale, status, layout.name), func(t *testing.T) {
+					state := tasks.DefaultState()
+					task := tasks.Task{ID: "parent", Title: "Task title", ColorID: "red"}
+					occurrence := tasks.Occurrence{Task: task, Status: status}
+					items := []tasks.TimelineItem{{Occurrence: occurrence}}
+					if status == "mixed" {
+						items[0].Status = tasks.Pending
+						items = append(items, tasks.TimelineItem{Occurrence: tasks.Occurrence{Status: tasks.Done}})
+					}
+					board := &imguiBoardTimeline{
+						rows:    []imguiTimelineTaskRow{{task: task, anchor: occurrence, items: items}},
+						rowByID: map[string]int{task.ID: 0},
+					}
+					v := &imguiView{a: &app{state: state}}
+					row := imguiBoardRect{40, 40, 240, layout.height}
+					for frame := 0; frame < 2; frame++ {
+						h.Frame(ui.Vec{X: -100, Y: -100}, false, func() {
+							v.drawTimelineName(row, board, imguiTimelineLine{taskID: task.ID}, layout.visibleTop)
+						})
+					}
+					// The circle adds an opaque background layer compared with the
+					// adjacent empty marker lane, even when both use the same paint.
+					// Inspect its vertical centerline; the title occupies y+2..22.
+					minY, maxY := float32(math.Inf(1)), float32(math.Inf(-1))
+					for y := layout.labelY + .125; y < layout.labelY+30; y += .25 {
+						marker := h.SolidPaintsAt(ui.Vec{X: row.x + 17.125, Y: y})
+						background := h.SolidPaintsAt(ui.Vec{X: row.x + 24.125, Y: y})
+						if len(marker) > len(background) {
+							minY, maxY = min(minY, y), max(maxY, y)
+						}
+					}
+					if math.IsInf(float64(minY), 1) {
+						t.Fatal("task marker was not drawn")
+					}
+					centerY, wantY := (minY+maxY)/2, layout.labelY+2+20/2
+					if math.Abs(float64(centerY-wantY)) > .6 {
+						t.Fatalf("marker center y=%g, want task title center y=%g (fill %g..%g)", centerY, wantY, minY, maxY)
+					}
+				})
+			}
+		}
+	}
+}
+
 // Mixed-status rows draw a distinct half-filled marker instead of the pending
 // ring that contradicts the "mixed" status label.
 func TestTimelineMixedRowMarkerDiffersFromPending(t *testing.T) {

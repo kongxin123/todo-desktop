@@ -56,6 +56,24 @@ func TestTimelineNestedChildrenOverlayTheFullRealParentBlock(t *testing.T) {
 				if len(paints) == 0 || paints[len(paints)-1] != childFill || slices.Index(paints, parentFill) < 0 || slices.Index(paints, parentFill) >= slices.Index(paints, childFill) {
 					t.Fatalf("scale %g theme %s expanded %t: child must overlay the full parent fill, got %#v", scale, preset.ID, expanded, paints)
 				}
+				band := cell.children[0]
+				childRow := imguiBoardRect{row.x, row.y + band.offset, row.w, band.height}
+				block, ok := timelineNestedChildRect(childRow, taskRow, taskRow.children[child.ID][0], from, to, 100)
+				if !ok {
+					t.Fatal("child block is not visible")
+				}
+				// The child fill must reach all four corners, unlike a rounded chip.
+				for _, point := range []ui.Vec{
+					{X: block.x + .75, Y: block.y + .75},
+					{X: block.x + block.w - .75, Y: block.y + .75},
+					{X: block.x + .75, Y: block.y + block.h - .75},
+					{X: block.x + block.w - .75, Y: block.y + block.h - .75},
+				} {
+					paints = h.SolidPaintsAt(point)
+					if len(paints) == 0 || paints[len(paints)-1] != childFill {
+						t.Fatalf("scale %g theme %s expanded %t: child corner at %+v is not square: paints=%#v want %#x", scale, preset.ID, expanded, point, paints, childFill)
+					}
+				}
 				for _, point := range []ui.Vec{{X: 120, Y: 94}, {X: 560, Y: 94}, {X: 320, Y: 120}} {
 					paints = h.SolidPaintsAt(point)
 					if slices.Contains(paints, parentFill) || slices.Contains(paints, childFill) {

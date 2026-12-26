@@ -69,6 +69,13 @@ extern "C" void tc_headless_shift(void* context, int down) {
     ImGui::SetCurrentContext(previous);
 }
 
+extern "C" void tc_headless_ctrl(void* context, int down) {
+    auto* previous = ImGui::GetCurrentContext();
+    ImGui::SetCurrentContext(static_cast<headless_context*>(context)->context);
+    ImGui::GetIO().AddKeyEvent(ImGuiMod_Ctrl, down != 0);
+    ImGui::SetCurrentContext(previous);
+}
+
 extern "C" void tc_headless_begin(void* context, float x, float y, int down) {
     ImGui::SetCurrentContext(static_cast<headless_context*>(context)->context);
     auto& io = ImGui::GetIO();

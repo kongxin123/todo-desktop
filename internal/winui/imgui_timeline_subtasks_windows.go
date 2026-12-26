@@ -66,10 +66,10 @@ func (v *imguiView) handleTimelineSubtask(id string, row imguiBoardRect, item ta
 }
 
 // Keep measurement and drawing in agreement after indenting the child labels.
+// Use the available viewport width, not a fixed label cap: widening date cells
+// should reveal more text at the same font size before it wraps.
 func timelineChildTextWidth(width float32) float32 {
-	// A line should remain a readable label, not expand across most of a month.
-	// Keep the wrap width capped so taller rows reflect actual child text.
-	return min(float32(420), max(float32(1), width-38))
+	return max(float32(1), width-38)
 }
 
 // Separate the child's real date rectangle from its visible intersection with
@@ -150,7 +150,7 @@ func timelineChildOccurrencePaint(item tasks.SubtaskTimelineItem, parent, panel 
 	return timelineChildSchedulePaint(parent, panel)
 }
 
-// Keep the exact date extent in a small rounded chip inside the child's band.
+// Keep the exact date extent in a square-cornered block inside the child's band.
 // It is not a bottom rule and has no separate track or endpoint decoration.
 func timelineChildScheduleMarkRect(bar imguiBoardRect) imguiBoardRect {
 	return imguiBoardRect{bar.x, bar.y + 4, bar.w, max(float32(0), bar.h-8)}
@@ -245,7 +245,7 @@ func (v *imguiView) drawTimelineChildContent(row imguiBoardRect, parent imguiTim
 		}
 		block := occurrence.block
 		ui.PushClipRect(block.start(), block.end())
-		block.box(fill, edge, 4)
+		block.box(fill, edge, 0)
 		content := timelineChildLabelRect(block, textX-30, textWidth+60)
 		if content.w >= 18 && content.h >= 14 {
 			imguiBoardTaskMarker(content.x+4, content.y+4, status, color, fill)

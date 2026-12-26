@@ -174,6 +174,8 @@ const (
 	ChildHorizontal
 	ChildNoScroll
 	ChildPadding
+	// ChildManualWheel keeps scrollbars, but leaves wheel routing to the caller.
+	ChildManualWheel
 )
 
 type TextKind uint8
@@ -531,6 +533,21 @@ func LeftPressCount() int { return int(C.tc_left_press_count()) }
 // PageWheel is this frame's unused vertical wheel delta over this window and
 // its children, positive when scrolling up.
 func PageWheel() float32 { return float32(C.tc_page_wheel()) }
+
+// WheelInput contains raw, unswapped wheel deltas and ImGui-equivalent logical
+// scroll steps. Ctrl/Shift routing is owned by the timeline, not by ImGui.
+type WheelInput struct {
+	Delta, Step Vec
+	Ctrl, Shift bool
+}
+
+// TimelineWheel reserves raw wheel input over the visible date rectangle when
+// the enclosing window is hovered and no popup or text editor blocks it. Use a
+// ChildManualWheel body so NewFrame cannot also scroll or swap its axes.
+func TimelineWheel(min, max, viewport Vec) WheelInput {
+	input := C.tc_timeline_wheel_input(min.native(), max.native(), viewport.native())
+	return WheelInput{Delta: logical(input.delta), Step: logical(input.step), Ctrl: input.ctrl != 0, Shift: input.shift != 0}
+}
 
 // PickerInput reserves the vertical wheel while the last item is hovered and
 // the up/down keys while it is focused. Positive deltas select later options.

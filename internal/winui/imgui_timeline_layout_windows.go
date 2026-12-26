@@ -101,7 +101,7 @@ func (v *imguiView) drawTimelineToolbar(l timelineLayout, count int, from, to ta
 	if ui.Button(rangeLabel+"###timeline-range", rangeWidth, ui.Plain) {
 		v.timelineRangeEditor()
 	}
-	ui.Tip(tr("timeline.rangeLabel") + " · " + tr("timeline.custom") + "\n" + string(from) + " – " + string(to))
+	ui.Tip(tr("timeline.rangeLabel") + " · " + tr("timeline.custom") + "\n" + string(from) + " – " + string(to) + "\n" + tr("timeline.wheelHint"))
 	if l.wide {
 		x := r.x + rangeWidth + 12
 		width := min(float32(96), (r.w-rangeWidth-navWidth-36)/4)
@@ -116,7 +116,7 @@ func (v *imguiView) drawTimelineToolbar(l timelineLayout, count int, from, to ta
 			}
 			x += width + 4
 		}
-		imguiBoardRect{x, r.y, max(float32(0), r.x+r.w-navWidth-12-x), r.h}.text(tr("timeline.scheduleDragHint"), ui.MutedInk, epSmallFontSize, 0)
+		imguiBoardRect{x, r.y, max(float32(0), r.x+r.w-navWidth-12-x), r.h}.text(tr("timeline.wheelHint"), ui.MutedInk, epSmallFontSize, 0)
 	}
 	x := r.x + r.w - navWidth
 	for i, label := range []string{"‹", tr("common.today"), "›"} {
@@ -255,39 +255,76 @@ func (v *imguiView) drawTimelinePanes(l timelineLayout, board *imguiBoardTimelin
 	// cannot cause a width/height feedback loop. Horizontal panning never changes
 	// wrapping; child text stays within the visible part of its owning task cell.
 	textWidth := max(float32(1), l.body.w-ui.ScrollbarSize()-60)
-	// Short ranges fill the pane; long ranges retain a usable day width and
-	// overflow horizontally. A horizontal scrollbar can itself require a
-	// vertical scrollbar, so account for both before fitting the short range.
-	// Child row heights depend on the day width, so re-measure when it changes.
-	const minDayWidth = float32(32)
-	available := l.body.w
-	if timelineHasVerticalOverflow(board.contentHeight, l.body.h) {
-		available -= ui.ScrollbarSize()
+	var dayWidth, fitWidth, chartWidth, contentWidth, contentHeight float32
+	var wheelViewport ui.Vec
+	measure := func() {
+		// A horizontal scrollbar can itself require a vertical scrollbar. Child
+		// heights also depend on day width, so settle both before using the fit.
+		verticalOverflow := timelineHasVerticalOverflow(board.contentHeight, l.body.h)
+		for attempt := 0; attempt < 3; attempt++ {
+			available := l.body.w
+			if verticalOverflow {
+				available -= ui.ScrollbarSize()
+			}
+			fitWidth = max(float32(0), available-.5) / float32(days)
+			dayWidth = timelineDayWidthForView(v.timelineDayWidth, fitWidth)
+			chartWidth = dayWidth * float32(days)
+			board.layoutCells(textWidth, from, to, dayWidth)
+			contentHeight = board.contentHeight
+			contentWidth = v.timelineContentWidth(board, from, to, chartWidth, dayWidth)
+			horizontalOverflow := ui.QuantizedPixels(contentWidth) > ui.QuantizedPixels(available)
+			needsVertical := timelineHasVerticalOverflow(contentHeight, l.body.h)
+			if horizontalOverflow && timelineHasVerticalOverflow(contentHeight, l.body.h-ui.ScrollbarSize()) {
+				needsVertical = true
+			}
+			wheelViewport = ui.Vec{X: max(float32(0), available), Y: l.body.h}
+			if horizontalOverflow {
+				wheelViewport.Y = max(float32(0), wheelViewport.Y-ui.ScrollbarSize())
+			}
+			if needsVertical == verticalOverflow {
+				break
+			}
+			verticalOverflow = needsVertical
+		}
 	}
-	dayWidth := max(minDayWidth, max(float32(0), available-.5)/float32(days))
-	board.layoutCells(textWidth, from, to, dayWidth)
-	contentHeight := board.contentHeight
-	verticalOverflow := timelineHasVerticalOverflow(contentHeight, l.body.h)
-	var chartWidth, contentWidth float32
-	for attempt := 0; attempt < 3; attempt++ {
-		available = l.body.w
-		if verticalOverflow {
-			available -= ui.ScrollbarSize()
+	measure()
+	if len(v.modals) == 0 && v.alert == nil {
+		mouse := ui.MousePos()
+		region := timelineWheelRegionAt(mouse.X, mouse.Y, l.axis.x, l.axis.y, l.body.y, wheelViewport.X, wheelViewport.Y)
+		if region != timelineWheelOutside {
+			input := ui.TimelineWheel(l.axis.start(), ui.Vec{X: l.body.x + wheelViewport.X, Y: l.body.y + wheelViewport.Y}, wheelViewport)
+			motion := routeTimelineWheel(input.Delta.X, input.Delta.Y, input.Ctrl, input.Shift, region)
+			oldDayWidth := dayWidth
+			cancelGesture := func() {
+				if v.timelineDrag != nil || v.timelineChildGesture != nil {
+					ui.ClearActive() // A navigation gesture must not release as a task click.
+				}
+				v.timelineDrag = nil
+				if v.timelineChildGesture != nil {
+					v.timelineChildGesture.canceled = true
+				}
+				v.cancelClick()
+			}
+			if motion.zoom != 0 {
+				if width := timelineZoomWidth(dayWidth, fitWidth, motion.zoom); width != dayWidth {
+					v.timelineDayWidth = width
+					measure()
+					v.timelineScrollX = timelineZoomScrollX(v.timelineScrollX, mouse.X-l.body.x, oldDayWidth, dayWidth, contentWidth, wheelViewport.X)
+					// Any pixel-to-date gesture belongs to the old geometry.
+					cancelGesture()
+					v.timelineScrollReset = true
+				}
+			}
+			if motion.horizontal != 0 || motion.vertical != 0 {
+				x := timelineClampScroll(v.timelineScrollX-motion.horizontal*input.Step.X, contentWidth, wheelViewport.X)
+				y := timelineClampScroll(v.timelineScrollY-motion.vertical*input.Step.Y, contentHeight, wheelViewport.Y)
+				if x != v.timelineScrollX || y != v.timelineScrollY {
+					cancelGesture()
+				}
+				v.timelineScrollX, v.timelineScrollY = x, y
+				v.timelineScrollReset = true
+			}
 		}
-		dayWidth = max(minDayWidth, max(float32(0), available-.5)/float32(days))
-		chartWidth = dayWidth * float32(days)
-		board.layoutCells(textWidth, from, to, dayWidth)
-		contentHeight = board.contentHeight
-		verticalOverflow = timelineHasVerticalOverflow(contentHeight, l.body.h)
-		// Caption overflow, as well as a long date range, can introduce a
-		// horizontal scrollbar. Fit dates to the resulting actual viewport.
-		contentWidth = v.timelineContentWidth(board, from, to, chartWidth, dayWidth)
-		horizontalOverflow := ui.QuantizedPixels(contentWidth) > ui.QuantizedPixels(available)
-		if !verticalOverflow && horizontalOverflow && timelineHasVerticalOverflow(contentHeight, l.body.h-ui.ScrollbarSize()) {
-			verticalOverflow = true
-			continue
-		}
-		break
 	}
 	// A body shorter than one task row cannot show a scrolled list normally;
 	// collapse the leading category header so the first task remains clickable.
@@ -315,7 +352,9 @@ func (v *imguiView) drawTimelinePanes(l timelineLayout, board *imguiBoardTimelin
 	ui.SetNextContentSize(ui.Vec{X: contentWidth, Y: contentHeight})
 	ui.Place(l.body.start())
 	viewport := l.body.size()
-	if ui.Child("timeline-bars", l.body.size(), ui.ChildHorizontal) {
+	// Route all wheel axes ourselves. NoScrollWithMouse also keeps ImGui's
+	// Shift axis swap from running before this frame's draw; scrollbars remain native.
+	if ui.Child("timeline-bars", l.body.size(), ui.ChildHorizontal|ui.ChildManualWheel) {
 		viewport = ui.Viewport()
 		scroll := ui.Scroll()
 		// Observe scrolling even when it culls the pressed child's whole cell.
@@ -472,10 +511,11 @@ func (v *imguiView) drawTimelineName(row imguiBoardRect, board *imguiBoardTimeli
 	// Keep the parent's name readable while scrolling through a tall group,
 	// without moving any of its bars or its name-cell hit region.
 	labelY := min(max(row.y, visibleTop), row.y+row.h-timelineRowHeight)
-	timelineBoardTaskMarker(row.x+12, labelY+14, status, mixed, rgb, bg)
 	// The title gets almost all the column; status is a quiet second line, not
 	// a permanently reserved 72px column that truncates long task names.
 	label := imguiBoardRect{row.x + 30, labelY + 2, max(float32(0), row.w-40), 20}
+	// Center the 10px status marker on the title, not the two-line label block.
+	timelineBoardTaskMarker(row.x+12, label.y+(label.h-10)/2, status, mixed, rgb, bg)
 	if !mixed && status == tasks.Done {
 		ui.StruckTextAt(label.start(), label.end(), taskRow.task.Title, ui.MutedInk, epFontSize)
 	} else {
