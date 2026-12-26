@@ -256,6 +256,10 @@ func (v *imguiView) drawTimelinePanes(l timelineLayout, board *imguiBoardTimelin
 	// cannot cause a width/height feedback loop. Horizontal panning never changes
 	// wrapping; child text stays within the visible part of its owning task cell.
 	textWidth := max(float32(1), l.body.w-ui.ScrollbarSize()-60)
+	var adaptive *timelineAdaptiveLayoutCache
+	if v.a.state.Settings.TimelineAdaptive {
+		adaptive = v.measureTimelineAdaptive(board, textWidth)
+	}
 	var dayWidth, fitWidth, chartWidth, contentWidth, contentHeight float32
 	var wheelViewport ui.Vec
 	measure := func() {
@@ -269,8 +273,15 @@ func (v *imguiView) drawTimelinePanes(l timelineLayout, board *imguiBoardTimelin
 			}
 			fitWidth = max(float32(0), available-.5) / float32(days)
 			dayWidth = timelineDayWidthForView(v.timelineDayWidth, fitWidth)
+			if adaptive != nil && v.timelineDayWidth <= 0 {
+				dayWidth = max(dayWidth, adaptive.preferredDayWidth)
+			}
 			chartWidth = dayWidth * float32(days)
-			board.layoutCells(textWidth, from, to, dayWidth)
+			if adaptive != nil {
+				v.layoutTimelineAdaptiveCells(board, adaptive, l.names.w, from, to, dayWidth)
+			} else {
+				board.layoutCells(textWidth, from, to, dayWidth)
+			}
 			contentHeight = board.contentHeight
 			contentWidth = v.timelineContentWidth(board, from, to, chartWidth, dayWidth)
 			horizontalOverflow := ui.QuantizedPixels(contentWidth) > ui.QuantizedPixels(available)
@@ -407,7 +418,7 @@ func (v *imguiView) drawTimelinePanes(l timelineLayout, board *imguiBoardTimelin
 			}
 			if v.timelineDrag != nil && v.timelineDrag.ref.TaskID == line.taskID {
 				dragVisible = true
-				if v.timelineDrag.barY != rowRect.y || v.timelineDrag.barH != timelineRowHeight {
+				if v.timelineDrag.barY != rowRect.y || v.timelineDrag.barH != cell.parentHeight() {
 					v.timelineDrag = nil
 					v.cancelClick()
 				}
@@ -516,6 +527,18 @@ func (v *imguiView) drawTimelineName(row imguiBoardRect, board *imguiBoardTimeli
 	status, mixed := timelineRowStatus(taskRow.items)
 	if len(taskRow.items) == 0 {
 		status = item.Status
+	}
+	if v.a.state.Settings.TimelineAdaptive {
+		statusLabel := statusText(status)
+		if mixed {
+			statusLabel = tr("timeline.mixedStatus")
+		}
+		drawTimelineAdaptiveName(row, visibleTop, taskRow.task, status, mixed, rgb, bg, statusLabel)
+		if hit.Hovered {
+			ui.Tip(taskRow.task.Title + "\n" + statusLabel)
+		}
+		row.bottomRule(ui.LightBorder)
+		return
 	}
 	// Keep the parent's name readable while scrolling through a tall group,
 	// without moving any of its bars or its name-cell hit region.

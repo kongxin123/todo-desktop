@@ -353,6 +353,7 @@ type Settings struct {
 	CalendarHolidayYears HolidayYears    `json:"calendarHolidayYears,omitzero"`
 	ChecklistMinColumns  int             `json:"checklistMinColumns,omitempty"`
 	ColumnWidths         map[string]int  `json:"columnWidths,omitempty"` // category ID to logical px
+	TimelineAdaptive     bool            `json:"timelineAdaptive"`       // Fit timeline cells to task titles; false keeps the original layout.
 	// Reminder defaults. Nil means "not configured", so every call site falls
 	// back to the constants in reminder.go.
 	OverdueReminder *OverdueOptions `json:"overdueReminder,omitempty"`

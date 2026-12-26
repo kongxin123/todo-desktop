@@ -35,6 +35,31 @@ func TestBuiltinPacksProvideEveryLanguage(t *testing.T) {
 	}
 }
 
+func TestTimelineAdaptiveSettingsInEveryBuiltinPack(t *testing.T) {
+	set, problems := i18n.Load(t.TempDir())
+	if len(problems) != 0 {
+		t.Fatalf("problems = %v", problems)
+	}
+	for _, tc := range []struct {
+		locale string
+		label  string
+	}{
+		{"zh-cn", "自适应展示"},
+		{"zh-tw", "自適應展示"},
+		{"en", "Adaptive display"},
+	} {
+		catalog := set.Resolve(tc.locale)
+		if got := catalog.Text("settings.timeline.adaptive"); got != tc.label {
+			t.Errorf("%s adaptive label = %q, want %q", tc.locale, got, tc.label)
+		}
+		for _, key := range []string{"settings.timeline.title", "settings.timeline.adaptive_hint", "storage.migrate.timelineAdaptive"} {
+			if text := catalog.Text(key); text == key || strings.TrimSpace(text) == "" {
+				t.Errorf("%s is missing %s", tc.locale, key)
+			}
+		}
+	}
+}
+
 func TestExternalPackOverridesBuiltInOfSameLocale(t *testing.T) {
 	dir := t.TempDir()
 	pack := `{"version":1,"locale":"zh-cn","name":"简体中文（自定义）","messages":{"settings.title":"自定义设置"}}`

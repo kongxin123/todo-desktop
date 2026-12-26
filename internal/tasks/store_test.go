@@ -247,6 +247,125 @@ func TestSQLiteRejectsWritesFromStaleSnapshot(t *testing.T) {
 	}
 }
 
+func TestTimelineAdaptiveDefaultsOffAndJSONRoundTrips(t *testing.T) {
+	if (tasks.Settings{}).TimelineAdaptive || tasks.DefaultState().Settings.TimelineAdaptive {
+		t.Fatal("adaptive timeline display must be off by default")
+	}
+	for _, tc := range []struct {
+		name string
+		json string
+		want bool
+	}{
+		{"legacy settings", `{}`, false},
+		{"disabled", `{"timelineAdaptive":false}`, false},
+		{"enabled", `{"timelineAdaptive":true}`, true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			var settings tasks.Settings
+			if err := json.Unmarshal([]byte(tc.json), &settings); err != nil {
+				t.Fatal(err)
+			}
+			if settings.TimelineAdaptive != tc.want {
+				t.Fatalf("decoded timelineAdaptive = %t, want %t", settings.TimelineAdaptive, tc.want)
+			}
+			encoded, err := json.Marshal(settings)
+			if err != nil {
+				t.Fatal(err)
+			}
+			var fields map[string]json.RawMessage
+			if err := json.Unmarshal(encoded, &fields); err != nil {
+				t.Fatal(err)
+			}
+			var field bool
+			if raw, ok := fields["timelineAdaptive"]; !ok {
+				t.Fatal("JSON export omitted timelineAdaptive")
+			} else if err := json.Unmarshal(raw, &field); err != nil || field != tc.want {
+				t.Fatalf("exported timelineAdaptive = %s, want %t (error %v)", raw, tc.want, err)
+			}
+			var decoded tasks.Settings
+			if err := json.Unmarshal(encoded, &decoded); err != nil || !reflect.DeepEqual(decoded, settings) {
+				t.Fatalf("settings JSON round trip changed data (error %v)", err)
+			}
+		})
+	}
+}
+
+func TestSQLiteTimelineAdaptiveNewDatabaseAndRestart(t *testing.T) {
+	path := filepath.Join(t.TempDir(), tasks.DatabaseName)
+	store := openDB(t, path, "")
+	if store.Snapshot().Settings.TimelineAdaptive {
+		t.Fatal("new database enabled adaptive timeline display")
+	}
+	if err := store.Update(func(s *tasks.State) error {
+		return s.PutTask(tasks.Task{Title: "主任务", Start: "2026-12-10", Deadline: "2026-12-15", ColorID: tasks.DefaultColorID,
+			Subtasks: []tasks.Subtask{{ID: "child", Title: "子任务", Start: "2026-12-11", Deadline: "2026-12-14"}}})
+	}); err != nil {
+		t.Fatal(err)
+	}
+	want := store.Snapshot()
+	for _, enabled := range []bool{true, false, true} {
+		if err := store.Update(func(s *tasks.State) error {
+			s.Settings.TimelineAdaptive = enabled
+			return nil
+		}); err != nil {
+			t.Fatal(err)
+		}
+		want.Settings.TimelineAdaptive = enabled
+		if got := store.Snapshot(); !reflect.DeepEqual(got, want) {
+			t.Fatalf("enabling adaptive display = %t changed other settings or task schedules", enabled)
+		}
+		if err := store.Close(); err != nil {
+			t.Fatal(err)
+		}
+		store = openDB(t, path, "")
+		if got := store.Snapshot(); !reflect.DeepEqual(got, want) {
+			t.Fatalf("restart lost adaptive display = %t or changed stored task data", enabled)
+		}
+	}
+}
+
+func TestSQLiteTimelineAdaptiveLegacyJSONImport(t *testing.T) {
+	for _, tc := range []struct {
+		name    string
+		present bool
+		enabled bool
+	}{
+		{"legacy", false, false},
+		{"disabled", true, false},
+		{"enabled", true, true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			var fixture map[string]any
+			if err := json.Unmarshal([]byte(legacyFixture), &fixture); err != nil {
+				t.Fatal(err)
+			}
+			if tc.present {
+				fixture["settings"].(map[string]any)["timelineAdaptive"] = tc.enabled
+			}
+			data, err := json.Marshal(fixture)
+			if err != nil {
+				t.Fatal(err)
+			}
+			dir := t.TempDir()
+			legacy := filepath.Join(dir, tasks.LegacyName)
+			writeFixture(t, legacy, string(data))
+			path := filepath.Join(dir, tasks.DatabaseName)
+			store := openDB(t, path, "")
+			want := store.Snapshot()
+			if want.Settings.TimelineAdaptive != tc.enabled || len(want.Tasks) != 2 {
+				t.Fatalf("legacy JSON import lost adaptive display or task data: %+v", want)
+			}
+			if err := store.Close(); err != nil {
+				t.Fatal(err)
+			}
+			if got := openDB(t, path, "").Snapshot(); !reflect.DeepEqual(got, want) {
+				t.Fatal("restart changed the imported settings or tasks")
+			}
+			assertBytes(t, legacy, string(data))
+		})
+	}
+}
+
 func openDB(t *testing.T, path, legacy string) *tasks.Store {
 	t.Helper()
 	s, err := tasks.Open(path, legacy)

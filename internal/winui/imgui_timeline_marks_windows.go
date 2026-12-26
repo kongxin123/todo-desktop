@@ -98,12 +98,19 @@ func timelineFullTitleWidth(title string) float32 {
 
 // Date geometry is immutable. A user-expanded title has its own display bounds.
 func (v *imguiView) timelineDisplayRect(bar imguiBoardRect, item tasks.TimelineItem) imguiBoardRect {
+	if v.a.state.Settings.TimelineAdaptive && item.Task.Repeats() {
+		return bar // A retained width must not cover the next occurrence's label.
+	}
 	width := v.timelineDisplayWidths[item.Ref()]
 	if drag := v.timelineDrag; drag != nil && drag.ref == item.Ref() && drag.kind == timelineResizeDisplay {
 		width = drag.previewWidth
 	}
 	if width > bar.w {
-		bar.w = max(width, timelineFullTitleWidth(item.Task.Title))
+		if v.a.state.Settings.TimelineAdaptive {
+			bar.w = width // Adaptive captions wrap instead of forcing a full unbroken line.
+		} else {
+			bar.w = max(width, timelineFullTitleWidth(item.Task.Title))
+		}
 	}
 	return bar
 }
@@ -123,7 +130,11 @@ func timelineItemPreview(item tasks.TimelineItem, drag *imguiTimelineDrag) tasks
 }
 
 func (v *imguiView) drawTimelineItem(rowRect imguiBoardRect, item tasks.TimelineItem, from, to tasks.Day, dayWidth float32) {
-	headerHeight := min(rowRect.h, timelineRowHeight)
+	v.drawTimelineItemHeader(rowRect, item, from, to, dayWidth, timelineRowHeight, rowRect.x, rowRect.w)
+}
+
+func (v *imguiView) drawTimelineItemHeader(rowRect imguiBoardRect, item tasks.TimelineItem, from, to tasks.Day, dayWidth, headerHeight, viewportLeft, viewportWidth float32) {
+	headerHeight = min(rowRect.h, headerHeight)
 	bar, ok := timelineBarRect(rowRect, item, from, to, dayWidth)
 	if !ok {
 		return
@@ -151,13 +162,17 @@ func (v *imguiView) drawTimelineItem(rowRect imguiBoardRect, item tasks.Timeline
 		ui.ClearPointerCanceled()
 		v.cancelClick()
 		v.selected = ref
+		fullTitleWidth := timelineFullTitleWidth(item.Task.Title)
+		if v.a.state.Settings.TimelineAdaptive {
+			fullTitleWidth = bar.w // The measured multiline caption needs no single-line jump.
+		}
 		v.timelineDrag = &imguiTimelineDrag{
 			ref: ref, row: item.Occurrence, kind: kind, pressX: mouse.X, pressY: mouse.Y,
 			barX: hitRect.x, barY: rowRect.y, barW: hitRect.w, barH: headerHeight, dayWidth: dayWidth,
 			originalStart: item.Task.Start, originalDeadline: item.Task.Deadline,
 			previewStart: item.Task.Start, previewDeadline: item.Task.Deadline, double: double,
 			originalWidth: display.w, previewWidth: display.w, minimumWidth: bar.w,
-			fullTitleWidth: timelineFullTitleWidth(item.Task.Title),
+			fullTitleWidth: fullTitleWidth,
 		}
 	}
 	if v.timelineDrag == nil || v.timelineDrag.ref != ref {
@@ -185,13 +200,16 @@ func (v *imguiView) drawTimelineItem(rowRect imguiBoardRect, item tasks.Timeline
 	bar.box(fill, imguiColorEdge(fill, ui.Panel), 4)
 	display = v.timelineDisplayRect(bar, item)
 	display.h = headerHeight
+	titleFill := fill
 	if display.w > bar.w {
 		panel := ui.ResolvePaint(ui.Panel)
-		titleFill := blendTimeline(fill, panel, .9)
+		titleFill = blendTimeline(fill, panel, .9)
 		display.box(titleFill, ui.Border, 4)
-		drawTimelineTitle(display, item.Task.Title, titleFill, item.Status == tasks.Done)
+	}
+	if v.a.state.Settings.TimelineAdaptive {
+		drawTimelineAdaptiveTitle(display, item.Task.Title, titleFill, item.Status == tasks.Done, viewportLeft, viewportWidth)
 	} else {
-		drawTimelineTitle(display, item.Task.Title, fill, item.Status == tasks.Done)
+		drawTimelineTitle(display, item.Task.Title, titleFill, item.Status == tasks.Done)
 	}
 	startEndpoint, _ := timelineEndpointVisibility(item, from, to)
 	if bar.w >= 10 && (hit.Hovered || v.selected == ref || v.timelineDrag != nil && v.timelineDrag.ref == ref) {

@@ -405,6 +405,12 @@ func (v *imguiView) drawCleanupSettings(d *cleanupDraft) {
 	ui.Wrap(tr("settings.tasks.cleanup.hint"), ui.TextSmall)
 }
 
+func drawTimelineSettings(next *tasks.Settings) {
+	ui.Text(tr("settings.timeline.title"), ui.TextTitle)
+	imguiSettingsCheck("settings.timeline.adaptive", &next.TimelineAdaptive, ui.Available().X)
+	ui.Wrap(tr("settings.timeline.adaptive_hint"), ui.TextSmall)
+}
+
 func (v *imguiView) drawTaskSettings(next *tasks.Settings, cleanup *cleanupDraft) {
 	ui.Text(tr("settings.tasks.title"), ui.TextTitle)
 	if ui.Button(tr("settings.tasks.categories")+"###settings-categories", 0, ui.Plain) {
@@ -427,6 +433,8 @@ func (v *imguiView) drawTaskSettings(next *tasks.Settings, cleanup *cleanupDraft
 	}
 	ui.Wrap(tr("settings.tasks.columns_hint"), ui.TextSmall)
 	ui.Wrap(tr("settings.tasks.layout_hint"), ui.TextSmall)
+	ui.Line()
+	drawTimelineSettings(next)
 	ui.Line()
 	ui.Text(tr("settings.gestures.title"), ui.TextTitle)
 	drawSettingsActions("gesture/", []settingsActionField{
