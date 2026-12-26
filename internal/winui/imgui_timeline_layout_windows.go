@@ -131,6 +131,7 @@ func (v *imguiView) drawTimelineToolbar(l timelineLayout, count int, from, to ta
 		if ui.Button(label+"###timeline-nav/"+strconv.Itoa(i), width, ui.Plain) {
 			if i == 1 {
 				v.setTimelinePage(v.a.today)
+				v.timelineReveal = v.a.today
 			} else {
 				v.shiftTimelinePage(i - 1)
 			}
@@ -346,6 +347,13 @@ func (v *imguiView) drawTimelinePanes(l timelineLayout, board *imguiBoardTimelin
 		}
 	}
 	v.timelineRenderedDayWidth = dayWidth
+	if day := v.timelineReveal; day != "" && day >= from && day <= to {
+		// Navigation must reveal the chosen date, not just its containing period.
+		// Wait for the new range, zoom and scrollbar geometry before centering it.
+		center := (float32(timelineDayCount(from, day)-1) + .5) * dayWidth
+		v.timelineScrollX = timelineClampScroll(center-wheelViewport.X/2, contentWidth, wheelViewport.X)
+		v.timelineScrollReset = true
+	}
 	if v.timelineScrollReset {
 		ui.SetNextScroll(ui.Vec{X: v.timelineScrollX, Y: v.timelineScrollY})
 	}
@@ -369,6 +377,7 @@ func (v *imguiView) drawTimelinePanes(l timelineLayout, board *imguiBoardTimelin
 			v.cancelClick()
 		}
 		v.timelineScrollX, v.timelineScrollY, v.timelineScrollReset = scroll.X, scroll.Y, false
+		v.timelineReveal = ""
 		// Collapsing the header only makes sense at the top of the list.
 		shift := headerShift
 		if scroll.Y != 0 {

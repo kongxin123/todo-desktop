@@ -42,6 +42,7 @@ type imguiView struct {
 	timelineScrollX            float32
 	timelineScrollY            float32
 	timelineScrollReset        bool
+	timelineReveal             tasks.Day // One-shot date focus, resolved against the measured viewport.
 	timelineDrag               *imguiTimelineDrag
 	timelineDisplayWidths      map[tasks.Ref]float32 // Session-only title widths; never schedule data.
 	timelineChildGesture       *imguiTimelineChildGesture
