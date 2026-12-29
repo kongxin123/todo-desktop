@@ -39,6 +39,11 @@ intptr_t tc_message(tc_surface*, uint32_t message, uintptr_t w, uintptr_t l);
 // 1 for a new frame, 0 for a hidden/empty window, negative HRESULT on failure.
 int32_t tc_begin_frame(tc_surface*, int dark, int font, float scale, const tc_palette* colors);
 int32_t tc_end_frame(tc_surface*);
+// Offscreen export frame: renders into an internal texture instead of the
+// swapchain. width/height are physical pixels. tc_export_end returns a
+// malloc'd, tightly packed top-down RGBA buffer (free with free()).
+int32_t tc_export_begin(tc_surface*, int dark, int font, float scale, const tc_palette* colors, int width, int height);
+int32_t tc_export_end(tc_surface*, int width, int height, unsigned char** pixels);
 
 void tc_root(void);
 void tc_end_root(void);

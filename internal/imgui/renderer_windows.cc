@@ -2,6 +2,8 @@
 #include <windows.h>
 #include <d3d11.h>
 #include <climits>
+#include <cmath>
+#include <cstdlib>
 #include <cstring>
 #include <string>
 #include "imgui.h"
@@ -39,6 +41,10 @@ struct tc_surface {
     tc_palette palette{};
     bool styled = false, dark = false;
     bool platform = false, renderer = false;
+    // Offscreen export frame (see tc_export_begin/tc_export_end).
+    bool exporting = false;
+    ImVec2 saved_display{};
+    float saved_delta = 0;
 };
 
 struct context_guard {
@@ -318,4 +324,143 @@ int32_t tc_end_frame(tc_surface* s) {
     if (device_lost(hr)) { close_device(s); hr = S_OK; } // Recreate on the next visible frame.
     ImGui::SetCurrentContext(nullptr);
     return FAILED(hr) ? hr : S_OK;
+}
+
+static constexpr int tc_export_max_dimension = D3D11_REQ_TEXTURE2D_U_OR_V_DIMENSION; // 16384
+
+int32_t tc_export_begin(tc_surface* s, int dark, int font, float scale, const tc_palette* colors,
+                        int width, int height) {
+    if (!s || !s->context || !colors) return E_INVALIDARG;
+    if (!(scale > 0.0f) || !std::isfinite(scale)) return E_INVALIDARG;
+    if (width <= 0 || height <= 0 || width > tc_export_max_dimension || height > tc_export_max_dimension)
+        return E_INVALIDARG;
+    context_guard guard(s->context);
+    if (s->exporting) return E_FAIL;
+    HRESULT hr = s->renderer ? S_OK : open_device(s);
+    if (FAILED(hr)) return hr;
+    auto& io = ImGui::GetIO();
+    s->saved_display = io.DisplaySize;
+    s->saved_delta = io.DeltaTime;
+    s->exporting = true;
+    apply_appearance(s, dark != 0, font, scale, *colors);
+    // Nothing in an export frame may be hovered, active or focused: drop any
+    // queued input and the live input state, then give the frame a neutral clock.
+    // NewFrame's hover pass skips the root window (NoMouseInputs) and focuses no
+    // window, so clear the live UI's hover/active/focus state explicitly.
+    io.ClearEventsQueue();
+    io.ClearInputKeys();
+    io.ClearInputMouse();
+    io.DisplaySize = ImVec2(float(width), float(height));
+    io.DeltaTime = 1.0f / 60.0f;
+    ImGui_ImplDX11_NewFrame();
+    // No ImGui_ImplWin32_NewFrame: this is an offscreen frame, so it does not
+    // read the HWND, which may be hidden or minimized.
+    ImGui::NewFrame();
+    ImGui::ClearActiveID();
+    ImGui::SetHoveredID(0);
+    ImGui::GetCurrentContext()->NavWindow = nullptr;
+    ImGui::SetNextWindowPos(ImVec2(0, 0));
+    ImGui::SetNextWindowSize(io.DisplaySize);
+    ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2(0, 0));
+    ImGui::PushStyleVar(ImGuiStyleVar_WindowRounding, 0.0f);
+    ImGui::Begin("##timeline-export", nullptr,
+                 ImGuiWindowFlags_NoDecoration | ImGuiWindowFlags_NoMove | ImGuiWindowFlags_NoSavedSettings |
+                     ImGuiWindowFlags_NoScrollbar | ImGuiWindowFlags_NoScrollWithMouse | ImGuiWindowFlags_NoInputs |
+                     ImGuiWindowFlags_NoBackground);
+    ImGui::PopStyleVar(2);
+    // The Go drawing between begin and end targets this context.
+    guard.previous = s->context;
+    return S_OK;
+}
+
+int32_t tc_export_end(tc_surface* s, int width, int height, unsigned char** pixels) {
+    if (pixels) *pixels = nullptr;
+    if (!s || !s->context || !pixels) return E_INVALIDARG;
+    context_guard guard(s->context);
+    if (!s->exporting || !s->renderer || !s->device || !s->gpu) return E_FAIL;
+    auto& io = ImGui::GetIO();
+    const auto& g = *ImGui::GetCurrentContext();
+
+    // Restore the surface to its pre-export state on every exit path.
+    const auto restore = [&]() {
+        io.DisplaySize = s->saved_display;
+        io.DeltaTime = s->saved_delta;
+        s->exporting = false;
+        ImGui::SetCurrentContext(nullptr);
+    };
+
+    if (width <= 0 || height <= 0 || width > tc_export_max_dimension || height > tc_export_max_dimension ||
+        float(width) > io.DisplaySize.x || float(height) > io.DisplaySize.y) {
+        // Close the frame opened by tc_export_begin so ImGui stays usable.
+        ImGui::End();
+        ImGui::Render();
+        restore();
+        return E_INVALIDARG;
+    }
+
+    ImGui::End();
+    ImGui::Render();
+    ImDrawData* dd = ImGui::GetDrawData();
+    if (!dd) {
+        restore();
+        return E_FAIL;
+    }
+
+    D3D11_TEXTURE2D_DESC desc{};
+    desc.Width = UINT(width);
+    desc.Height = UINT(height);
+    desc.MipLevels = 1;
+    desc.ArraySize = 1;
+    desc.Format = DXGI_FORMAT_R8G8B8A8_UNORM;
+    desc.SampleDesc.Count = 1;
+    desc.Usage = D3D11_USAGE_DEFAULT;
+    desc.BindFlags = D3D11_BIND_RENDER_TARGET;
+
+    ID3D11Texture2D* offscreen = nullptr;
+    ID3D11RenderTargetView* rtv = nullptr;
+    ID3D11Texture2D* staging = nullptr;
+    HRESULT hr = s->device->CreateTexture2D(&desc, nullptr, &offscreen);
+    if (SUCCEEDED(hr)) hr = s->device->CreateRenderTargetView(offscreen, nullptr, &rtv);
+    if (SUCCEEDED(hr)) {
+        D3D11_TEXTURE2D_DESC stage = desc;
+        stage.Usage = D3D11_USAGE_STAGING;
+        stage.BindFlags = 0;
+        stage.CPUAccessFlags = D3D11_CPU_ACCESS_READ;
+        hr = s->device->CreateTexture2D(&stage, nullptr, &staging);
+    }
+    if (SUCCEEDED(hr)) {
+        const auto bg = tc_canvas_color();
+        const float clear[4] = {bg.x, bg.y, bg.z, bg.w};
+        s->gpu->OMSetRenderTargets(1, &rtv, nullptr);
+        s->gpu->ClearRenderTargetView(rtv, clear);
+        // ImGui_ImplDX11_RenderDrawData sets the viewport to draw_data->DisplaySize
+        // (the canvas, >= the output size) and maps the orthographic projection
+        // over that same size, so one display pixel is one viewport pixel. The
+        // output texture therefore receives the top-left width x height region 1:1
+        // and D3D clips scissor rects and the viewport to the render target bounds.
+        ImGui_ImplDX11_RenderDrawData(dd);
+        s->gpu->OMSetRenderTargets(0, nullptr, nullptr);
+        s->gpu->CopyResource(staging, offscreen);
+
+        D3D11_MAPPED_SUBRESOURCE mapped{};
+        hr = s->gpu->Map(staging, 0, D3D11_MAP_READ, 0, &mapped);
+        if (SUCCEEDED(hr)) {
+            const size_t row = size_t(width) * 4;
+            unsigned char* copy = static_cast<unsigned char*>(std::malloc(row * size_t(height)));
+            if (!copy) {
+                hr = E_OUTOFMEMORY;
+            } else {
+                const auto* src = static_cast<const unsigned char*>(mapped.pData);
+                for (int y = 0; y < height; ++y)
+                    std::memcpy(copy + row * size_t(y), src + size_t(mapped.RowPitch) * size_t(y), row);
+                *pixels = copy;
+            }
+            s->gpu->Unmap(staging, 0);
+        }
+    }
+    release(rtv);
+    release(staging);
+    release(offscreen);
+    restore();
+    return SUCCEEDED(hr) ? S_OK : hr;
 }

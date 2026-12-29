@@ -1,6 +1,32 @@
 {
-  "version": "v0.15.30",
+  "version": "v0.15.31",
   "entries": [
+    {
+      "version": "v0.15.31",
+      "date": "2026-12-29",
+      "sections": [
+        {
+          "kind": "added",
+          "title": "新增",
+          "items": [
+            "时间线新增导出功能：标题行右侧新增「导出」按钮，可选择 PNG 图片或 PDF 文档，并通过系统保存对话框选择保存位置。PNG 导出一张包含完整日期范围、日期轴、任务列和全部任务／子任务的图片；PDF 导出为 A4 横向文档，范围较长或任务较多时自动按日期列和任务行分页，每页重复任务列和日期轴。"
+          ]
+        },
+        {
+          "kind": "improved",
+          "title": "改进",
+          "items": [
+            "导出遵循当前主题、字体、字号与筛选条件，使用完整日期范围而不是当前滚动视窗，不会修改任务或排期；超长范围的 PNG 自动收窄日期格并限制在 8192 像素宽度内，像素总量过大时自动降低导出倍率；导出界面与提示文案支持简体中文、繁體中文和 English。"
+          ]
+        },
+        {
+          "kind": "fixed",
+          "title": "修复",
+          "items": []
+        }
+      ],
+      "download": "https://github.com/kongxin123/todo-desktop/releases/download/v0.15.31/TaskCalendar-ImGui-v0.15.31-windows-x64.zip"
+    },
     {
       "version": "v0.15.30",
       "date": "2026-12-26",
@@ -60,37 +86,6 @@
         }
       ],
       "download": "https://github.com/kongxin123/todo-desktop/releases/download/v0.15.29/TaskCalendar-ImGui-v0.15.29-windows-x64.zip"
-    },
-    {
-      "version": "v0.15.28",
-      "date": "2026-12-26",
-      "sections": [
-        {
-          "kind": "added",
-          "title": "新增",
-          "items": [
-            "时间线日期区新增 Ctrl＋滚轮缩放日期格宽：向上放大、向下缩小，只调整横向空间，不改变字号、任务日期或排期；放大时尽量保持鼠标指向的日期位置，方便连续查看同一段内容。"
-          ]
-        },
-        {
-          "kind": "improved",
-          "title": "改进",
-          "items": [
-            "时间线滚轮按快捷键分工：普通滚轮纵向浏览任务，Shift＋滚轮横向浏览日期，保留触控板与鼠标的水平滚轮以及底部滚动条；日期轴和任务条同步移动，并提供简体中文、繁体中文和英文操作提示。",
-            "日期格放大后，任务与子任务文字按增加的实际可见宽度重新排版；宽度足够时完整显示在一行，较窄时保留换行或悬停查看完整标题，不改写已有任务内容。",
-            "时间线子任务颜色方块改为直角，移除圆角，保留原有颜色、日期范围与点击交互。"
-          ]
-        },
-        {
-          "kind": "fixed",
-          "title": "修复",
-          "items": [
-            "修复时间线普通滚轮被用于横向浏览、与纵向滚动冲突的问题，并避免框架默认滚轮处理与时间线交互重复执行；修饰键操作仅作用于可交互的日期区域，不影响工具栏与弹窗。",
-            "修复时间线左侧状态圆点位置偏下的问题，使标志与任务标题文字垂直居中对齐。"
-          ]
-        }
-      ],
-      "download": "https://github.com/kongxin123/todo-desktop/releases/download/v0.15.28/TaskCalendar-ImGui-v0.15.28-windows-x64.zip"
     }
   ]
 }

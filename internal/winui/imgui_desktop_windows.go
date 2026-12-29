@@ -46,6 +46,9 @@ type imguiView struct {
 	timelineDrag               *imguiTimelineDrag
 	timelineDisplayWidths      map[tasks.Ref]float32 // Session-only title widths; never schedule data.
 	timelineChildGesture       *imguiTimelineChildGesture
+	timelineExportPending      *timelineExportRequest
+	timelineExportBusy         bool
+	timelineExportPainting     bool
 	filter                     tasks.Filter
 	selected                   tasks.Ref
 	revision                   uint64

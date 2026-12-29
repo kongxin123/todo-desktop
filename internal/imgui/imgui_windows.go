@@ -42,6 +42,9 @@ type Surface struct {
 	scheme theme.Scheme
 	colors C.tc_palette
 	styled bool
+	// Offscreen export state (see BeginExport/EndExport).
+	exporting   bool
+	exportScale float32
 }
 
 func New(window uintptr, eagerRenderer bool) (*Surface, error) {

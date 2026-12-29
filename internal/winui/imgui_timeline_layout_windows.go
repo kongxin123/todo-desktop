@@ -65,8 +65,20 @@ func layoutTimeline(r imguiBoardRect) timelineLayout {
 
 func (v *imguiView) drawTimelineToolbar(l timelineLayout, count int, from, to tasks.Day) {
 	if l.title.h > 0 {
-		imguiBoardRect{l.title.x, l.title.y, l.title.w * .4, l.title.h}.text(tr("timeline.title"), ui.Ink, epFontSize, 0)
-		imguiBoardRect{l.title.x + l.title.w*.4, l.title.y, l.title.w * .6, l.title.h}.text(tr("timeline.rangeSummary", count, timelineDayCount(from, to)), ui.MutedInk, epSmallFontSize, 1)
+		export := timelineExportButtonRect(l)
+		titleW := l.title.w
+		if export.w > 0 {
+			titleW = max(float32(0), export.x-l.title.x-8)
+		}
+		imguiBoardRect{l.title.x, l.title.y, titleW * .4, l.title.h}.text(tr("timeline.title"), ui.Ink, epFontSize, 0)
+		imguiBoardRect{l.title.x + titleW*.4, l.title.y, titleW * .6, l.title.h}.text(tr("timeline.rangeSummary", count, timelineDayCount(from, to)), ui.MutedInk, epSmallFontSize, 1)
+		if export.w > 0 {
+			ui.Place(export.start())
+			if ui.Button(tr("timeline.export")+"###timeline-export", export.w, ui.Link) {
+				v.timelineExportDialog()
+			}
+			ui.Tip(tr("timeline.export.tip"))
+		}
 	}
 	if l.rangeRow.h <= 0 || l.rangeRow.w < 112 {
 		return
@@ -697,7 +709,7 @@ func (v *imguiView) drawTimelineAxis(r imguiBoardRect, from tasks.Day, days int,
 }
 
 func (v *imguiView) drawTimelineGrid(r imguiBoardRect, from tasks.Day, days int, dayWidth float32, cells []timelineCell, major, minor []timelineTick) {
-	if dayWidth >= 18 {
+	if dayWidth >= 18 || v.timelineExportPainting {
 		first := 0
 		last := days
 		for offset := first; offset < last; offset++ {
