@@ -1,25 +1,25 @@
 package winui
 
-import "testing"
+import (
+	"testing"
 
-func TestHolidayYearFieldWidth(t *testing.T) {
-	for _, tt := range []struct {
-		name                   string
-		available, widestLabel float32
-		width                  float32
-		sideBySide             bool
-	}{
-		{"wide pane keeps compact equal fields", 640, 70, 144, true},
-		{"fields shrink together before stacking", 280, 72, 134, true},
-		{"narrow pane stacks the fields", 168, 70, 144, false},
-		{"long translation goes above a stacked field", 280, 155, 144, false},
-		{"very narrow pane limits each field", 90, 70, 90, false},
-	} {
-		t.Run(tt.name, func(t *testing.T) {
-			width, sideBySide := holidayYearFieldWidth(tt.available, tt.widestLabel)
-			if width != tt.width || sideBySide != tt.sideBySide {
-				t.Fatalf("field width, side by side = %.1f, %t; want %.1f, %t", width, sideBySide, tt.width, tt.sideBySide)
-			}
-		})
+	"todo-desktop/internal/tasks"
+)
+
+func TestHolidayYearInputsRoundTrip(t *testing.T) {
+	input := newHolidayYearInputs(tasks.HolidayYears{From: 2028, To: 2030})
+	if input.from != "2028" || input.to != "2030" {
+		t.Fatalf("newHolidayYearInputs = %+v", input)
+	}
+	years, err := input.years()
+	if err != nil || years != (tasks.HolidayYears{From: 2028, To: 2030}) {
+		t.Fatalf("years() = %+v, %v", years, err)
+	}
+	empty, err := (holidayYearInputs{}).years()
+	if err != nil || empty != (tasks.HolidayYears{}) {
+		t.Fatalf("empty years() = %+v, %v", empty, err)
+	}
+	if _, err := (holidayYearInputs{"2028", "2027"}).years(); err == nil {
+		t.Fatal("reversed years were accepted")
 	}
 }

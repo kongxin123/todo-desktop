@@ -17,8 +17,9 @@ type timelineChildBand struct {
 }
 
 type timelineCell struct {
-	top, height float32
-	children    []timelineChildBand
+	top, height  float32
+	headerHeight float32
+	children     []timelineChildBand
 }
 
 // layoutCells measures each child band against the label width its own visible
@@ -26,10 +27,11 @@ type timelineCell struct {
 // compact row; an inherited or long block still wraps its full title.
 func (b *imguiBoardTimeline) layoutCells(textWidth float32, from, to tasks.Day, dayWidth float32) {
 	scale := ui.QuantizedPixels(100)
-	if b.cells != nil && b.cellTextWidth == textWidth && b.cellScale == scale &&
+	if b.cells != nil && !b.cellAdaptive && b.cellTextWidth == textWidth && b.cellScale == scale &&
 		b.cellFrom == from && b.cellTo == to && b.cellDayWidth == dayWidth {
 		return
 	}
+	b.cellAdaptive = false
 	b.cellTextWidth, b.cellScale = textWidth, scale
 	b.cellFrom, b.cellTo, b.cellDayWidth = from, to, dayWidth
 	b.cells = make([]timelineCell, len(b.lines))
@@ -123,7 +125,7 @@ func (v *imguiView) drawTimelineTaskCell(row imguiBoardRect, cell timelineCell, 
 	// Today's guide stays behind the opaque schedule, visible in empty dates.
 	v.drawTimelineToday(row, from, timelineDayCount(from, to), dayWidth)
 	for _, item := range taskRow.items {
-		v.drawTimelineItem(row, item, from, to, dayWidth)
+		v.drawTimelineItemHeader(row, item, from, to, dayWidth, cell.parentHeight(), textX-30, textWidth+60)
 	}
 	taskRow = timelineChildPreview(taskRow, v.timelineDrag, from, to)
 	if len(cell.children) > 0 {

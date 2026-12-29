@@ -429,9 +429,9 @@ func boardFilterPreview[T any](selected []T, all string, label func(T) string) s
 
 func clearBoardFilter[T any](selected *[]T, label string) bool {
 	all := len(*selected) == 0
-	ui.Disabled(all)
+	// Keep All actionable even when already selected; choosing it refreshes
+	// cached projections after the underlying task snapshot changes.
 	changed := boardFilterCheck("all", label, all)
-	ui.EndDisabled()
 	if changed {
 		*selected = nil
 	}

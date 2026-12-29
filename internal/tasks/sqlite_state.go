@@ -103,7 +103,7 @@ func readSnapshot(tx *sql.Tx) (State, int64, error) {
 		robot_enabled, webhook, secret, keyword, schedule_days, dark_mode, font_size, font_style,
 		calendar_lunar, calendar_festival, calendar_workday, calendar_holiday_sync, calendar_holiday_from, calendar_holiday_to,
 		checklist_min_columns, language, auto_check_updates, calendar_wheel, COALESCE(theme_id, ''), theme_preset,
-		theme_mode, system_light, system_dark, overdue_reminder, advance_reminder, completed_cleanup_minutes, task_sort
+		theme_mode, system_light, system_dark, overdue_reminder, advance_reminder, completed_cleanup_minutes, task_sort, timeline_adaptive
 		FROM settings WHERE id = 1`).Scan(
 		&revision, &cfg.SingleClick, &cfg.RightClick, &cfg.DoubleClick, &cfg.WheelClick, &cfg.WheelDoubleClick,
 		&cfg.BlankClick, &cfg.BlankDoubleClick,
@@ -113,7 +113,7 @@ func readSnapshot(tx *sql.Tx) (State, int64, error) {
 		&cfg.AutoCheckUpdates, &cfg.CalendarWheel, &cfg.ThemeID, &cfg.ThemePreset, &cfg.ThemeMode,
 		&themeChoiceJSON{&cfg.SystemLight}, &themeChoiceJSON{&cfg.SystemDark},
 		&reminderOptionsJSON[OverdueOptions]{&cfg.OverdueReminder}, &reminderOptionsJSON[AdvanceOptions]{&cfg.AdvanceReminder},
-		&cfg.CompletedCleanupMinutes, &taskSort)
+		&cfg.CompletedCleanupMinutes, &taskSort, &cfg.TimelineAdaptive)
 	if err != nil {
 		return State{}, 0, err
 	}
@@ -499,8 +499,8 @@ func writeSnapshot(tx *sql.Tx, before, after State, revision int64) error {
 		robot_enabled, webhook, secret, keyword, schedule_days, dark_mode, font_size, font_style,
 		calendar_lunar, calendar_festival, calendar_workday, calendar_holiday_sync, calendar_holiday_from, calendar_holiday_to,
 		checklist_min_columns, language, auto_check_updates, calendar_wheel, theme_id, theme_preset,
-		theme_mode, system_light, system_dark, overdue_reminder, advance_reminder, completed_cleanup_minutes, task_sort)
-		VALUES (1, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, NULLIF(?, ''), ?, ?, ?, ?, ?, ?, ?, ?)
+		theme_mode, system_light, system_dark, overdue_reminder, advance_reminder, completed_cleanup_minutes, task_sort, timeline_adaptive)
+		VALUES (1, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, NULLIF(?, ''), ?, ?, ?, ?, ?, ?, ?, ?, ?)
 		ON CONFLICT(id) DO UPDATE SET revision = excluded.revision, single_click = excluded.single_click,
 		right_click = excluded.right_click, double_click = excluded.double_click,
 		wheel_click = excluded.wheel_click, wheel_double_click = excluded.wheel_double_click,
@@ -516,7 +516,8 @@ func writeSnapshot(tx *sql.Tx, before, after State, revision int64) error {
 		theme_id = excluded.theme_id, theme_preset = excluded.theme_preset,
 		theme_mode = excluded.theme_mode, system_light = excluded.system_light, system_dark = excluded.system_dark,
 		overdue_reminder = excluded.overdue_reminder, advance_reminder = excluded.advance_reminder,
-		completed_cleanup_minutes = excluded.completed_cleanup_minutes, task_sort = excluded.task_sort`,
+		completed_cleanup_minutes = excluded.completed_cleanup_minutes, task_sort = excluded.task_sort,
+		timeline_adaptive = excluded.timeline_adaptive`,
 		revision, cfg.SingleClick, cfg.RightClick, cfg.DoubleClick, cfg.WheelClick, cfg.WheelDoubleClick,
 		cfg.BlankClick, cfg.BlankDoubleClick, cfg.Robot.Enabled,
 		cfg.Robot.Webhook, cfg.Robot.Secret, cfg.Robot.Keyword, cfg.ScheduleDays, cfg.DarkMode, cfg.FontSize, cfg.FontStyle,
@@ -525,7 +526,7 @@ func writeSnapshot(tx *sql.Tx, before, after State, revision int64) error {
 		cfg.AutoCheckUpdates, cfg.CalendarWheel, cfg.ThemeID, cfg.ThemePreset,
 		string(cfg.ThemeMode), themeChoiceJSON{&cfg.SystemLight}, themeChoiceJSON{&cfg.SystemDark},
 		reminderOptionsJSON[OverdueOptions]{&cfg.OverdueReminder},
-		reminderOptionsJSON[AdvanceOptions]{&cfg.AdvanceReminder}, cfg.CompletedCleanupMinutes, cfg.TaskSort.code())
+		reminderOptionsJSON[AdvanceOptions]{&cfg.AdvanceReminder}, cfg.CompletedCleanupMinutes, cfg.TaskSort.code(), cfg.TimelineAdaptive)
 }
 
 // Persist only changed records, while retaining user-defined order on disk.

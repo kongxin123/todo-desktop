@@ -19,8 +19,11 @@ const (
 	DatabaseName  = "tasks.sqlite3"
 	LegacyName    = "data.json"
 	applicationID = 0x54434c44
-	schemaVersion = 32
+	schemaVersion = 33
 )
+
+//go:embed schema_timeline_adaptive.sql
+var schemaTimelineAdaptive string
 
 //go:embed schema_task_sort.sql
 var schemaTaskSort string
@@ -352,6 +355,11 @@ func openSnapshot(db *sql.DB, seed *State, initial func() (State, error)) (*Stor
 				return nil, i18n.Wrap("storage.migrate.subtaskTiming", err)
 			}
 		}
+		if version < 33 {
+			if _, err = tx.Exec(schemaTimelineAdaptive); err != nil {
+				return nil, i18n.Wrap("storage.migrate.timelineAdaptive", err)
+			}
+		}
 		s.state, s.revision, err = readSnapshot(tx)
 		if err != nil {
 			return nil, err
@@ -394,6 +402,9 @@ func openSnapshot(db *sql.DB, seed *State, initial func() (State, error)) (*Stor
 			return nil, err
 		}
 		if _, err = tx.Exec(schemaSubtaskTiming); err != nil {
+			return nil, err
+		}
+		if _, err = tx.Exec(schemaTimelineAdaptive); err != nil {
 			return nil, err
 		}
 		if err = writeSnapshot(tx, State{}, s.state, 0); err != nil {

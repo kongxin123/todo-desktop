@@ -35,6 +35,49 @@ type datePickerState struct {
 	solarMonth time.Month
 }
 
+// datePickerRange keeps one anchor while the user browses months to pick the
+// other endpoint. A third click starts a new range; the second click may be
+// before the first and is normalized to chronological order.
+type datePickerRange struct {
+	from, to   tasks.Day
+	pickingEnd bool
+}
+
+func (r *datePickerRange) pick(day tasks.Day) {
+	if _, ok := tasks.ParseDay(string(day)); !ok {
+		return
+	}
+	if !r.pickingEnd {
+		r.from, r.to, r.pickingEnd = day, "", true
+		return
+	}
+	r.to, r.pickingEnd = day, false
+	if r.to < r.from {
+		r.from, r.to = r.to, r.from
+	}
+}
+
+func (r *datePickerRange) bounds(hover tasks.Day) (tasks.Day, tasks.Day) {
+	from, to := r.from, r.to
+	if r.pickingEnd {
+		if _, ok := tasks.ParseDay(string(hover)); ok {
+			to = hover
+		} else {
+			to = ""
+		}
+	}
+	if from == "" {
+		return "", ""
+	}
+	if to == "" {
+		to = from
+	}
+	if to < from {
+		from, to = to, from
+	}
+	return from, to
+}
+
 // showDay selects day and brings the Gregorian calendar to its month.
 func (st *datePickerState) showDay(day tasks.Day) {
 	st.selected = day
@@ -88,6 +131,12 @@ func datePickerSolarCells(year int, month time.Month) [datePickerRows * 7]datePi
 // drawDatePickerCalendar draws the month card, navigation header, weekday
 // row and day grid. onPick is called with the solar date the user chose.
 func (v *imguiView) drawDatePickerCalendar(card imguiBoardRect, st *datePickerState, onPick func(tasks.Day)) {
+	v.drawDatePickerMonth(card, st, nil, onPick)
+}
+
+// A non-nil span turns the same single month into a linked range picker.
+// Weekday headings are labels here, not shortcuts that could move the anchor.
+func (v *imguiView) drawDatePickerMonth(card imguiBoardRect, st *datePickerState, span *datePickerRange, onPick func(tasks.Day)) {
 	card.box(ui.Panel, ui.Divider, epRadius)
 	innerX, innerW := card.x+datePickerCardPad, card.w-2*datePickerCardPad
 	navY := card.y + 4
@@ -139,6 +188,10 @@ func (v *imguiView) drawDatePickerCalendar(card imguiBoardRect, st *datePickerSt
 		}
 		label := tr("series.weekdays", shortWeekday(i))
 		head := imguiBoardRect{innerX + float32(i)*cellW, weekY, cellW, datePickerWeekdayRow}
+		if span != nil {
+			head.text(label, ink, epSmallFontSize, .5)
+			continue
+		}
 		ui.Place(head.start())
 		hit := ui.Hit("picker-weekday/"+strconv.Itoa(i), head.size())
 		if hit.Pressed {
@@ -161,21 +214,61 @@ func (v *imguiView) drawDatePickerCalendar(card imguiBoardRect, st *datePickerSt
 
 	grid := imguiBoardRect{innerX, weekY + datePickerWeekdayRow, innerW, datePickerRows * datePickerCellHeight}
 	cells := datePickerSolarCells(st.solarYear, st.solarMonth)
+	var hits [datePickerRows * 7]ui.HitState
+	var hovered, picked tasks.Day
+	cellRect := func(i int) imguiBoardRect {
+		return imguiBoardRect{grid.x + float32(i%7)*cellW, grid.y + float32(i/7)*datePickerCellHeight, cellW, datePickerCellHeight}
+	}
+	// Resolve all hits before drawing so the entire hover preview changes in
+	// the same frame, including dates drawn before the hovered cell.
 	for i, cell := range cells {
 		if cell.day == "" {
 			continue
 		}
-		rect := imguiBoardRect{grid.x + float32(i%7)*cellW, grid.y + float32(i/7)*datePickerCellHeight, cellW, datePickerCellHeight}
+		rect := cellRect(i)
 		ui.Place(rect.start())
-		hit := ui.Hit("picker-day/"+string(cell.day), rect.size())
-		if hit.Pressed {
-			onPick(cell.day)
+		hits[i] = ui.Hit("picker-day/"+string(cell.day), rect.size())
+		if hits[i].Hovered {
+			hovered = cell.day
 		}
+		if hits[i].Pressed {
+			picked = cell.day
+		}
+	}
+	if picked != "" {
+		onPick(picked)
+	}
+	var rangeFrom, rangeTo tasks.Day
+	if span != nil {
+		rangeFrom, rangeTo = span.bounds(hovered)
+	}
+	for i, cell := range cells {
+		if cell.day == "" {
+			continue
+		}
+		rect, hit := cellRect(i), hits[i]
 		selected, today := cell.day == st.selected, cell.day == v.a.today
+		inRange := span != nil && rangeFrom != "" && cell.day >= rangeFrom && cell.day <= rangeTo
+		if span != nil {
+			selected = cell.day == rangeFrom || cell.day == rangeTo
+		}
+		// Connect the range beneath its endpoint markers. The outer half of
+		// each endpoint stays clear so the range retains rounded outer ends,
+		// while its inner half reaches the adjacent date with no white seam.
+		if inRange && rangeFrom != rangeTo {
+			band := rect.inset(0, 2)
+			if cell.day == rangeFrom {
+				band.x += band.w / 2
+				band.w /= 2
+			} else if cell.day == rangeTo {
+				band.w /= 2
+			}
+			band.box(ui.AccentSoft, ui.NoColor, 0)
+		}
 		switch {
 		case selected:
 			rect.inset(2, 2).box(ui.AccentSoft, ui.AccentEdge, epRadius)
-		case hit.Hovered:
+		case hit.Hovered && !inRange:
 			rect.inset(2, 2).box(ui.HoverFill, ui.NoColor, epRadius)
 		}
 		ink := ui.Ink

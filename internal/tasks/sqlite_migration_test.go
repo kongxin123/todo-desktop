@@ -64,8 +64,8 @@ func TestSQLiteUpgradesV1AndRetainsExistingTaskData(t *testing.T) {
 	}
 	defer db.Close()
 	var version int
-	if err = db.QueryRow("PRAGMA user_version").Scan(&version); err != nil || version != 32 {
-		t.Fatalf("upgraded database schema version = %d, want 32 (error: %v)", version, err)
+	if err = db.QueryRow("PRAGMA user_version").Scan(&version); err != nil || version != 33 {
+		t.Fatalf("upgraded database schema version = %d, want 33 (error: %v)", version, err)
 	}
 }
 
@@ -336,8 +336,8 @@ func TestSQLiteUpgradesV8AndPersistsDeadlines(t *testing.T) {
 	if err := db.QueryRow(`SELECT count(*) FROM pragma_table_info('tasks') WHERE name IN ('deadline', 'deadline_clock', 'reminder_anchor')`).Scan(&taskColumns); err != nil {
 		t.Fatal(err)
 	}
-	if version != 32 || receiptTables != 1 || taskColumns != 3 {
-		t.Fatalf("v8 upgrade schema version = %d (want 32), receipt tables = %d, deadline columns = %d", version, receiptTables, taskColumns)
+	if version != 33 || receiptTables != 1 || taskColumns != 3 {
+		t.Fatalf("v8 upgrade schema version = %d (want 33), receipt tables = %d, deadline columns = %d", version, receiptTables, taskColumns)
 	}
 }
 
@@ -698,7 +698,140 @@ func TestSQLiteUpgradesV28AndMigratesSubtaskCompletionToStatuses(t *testing.T) {
 	}
 }
 
-func TestSQLiteMigratesV31DatabaseToV32WithSubtaskTimingColumns(t *testing.T) {
+//go:embed schema_subtask_timing.sql
+var sqliteV32Migration string
+
+func seedSQLiteV32(t *testing.T, path string) tasks.State {
+	t.Helper()
+	want := seedSQLiteV1(t, path)
+	execSQL(t, path, sqliteV2Migration+sqliteV3Migration+sqliteV4Migration+sqliteV5Migration+
+		sqliteV6Migration+sqliteV7Migration+sqliteV8Migration+sqliteV9Migration+sqliteV10Migration+
+		sqliteV11Migration+sqliteV12Migration+sqliteV13Migration+sqliteV14Migration+sqliteV15Migration+
+		sqliteV16Migration+sqliteV17Migration+sqliteV18Migration+sqliteV19Migration+sqliteV20Migration+
+		sqliteV21Migration+sqliteV22Migration+sqliteV23Migration+sqliteV24Migration+sqliteV25Migration+
+		sqliteV26Migration+sqliteV27Migration+sqliteV28Migration+sqliteV29Migration+sqliteV30Migration+
+		sqliteV31Migration+sqliteV32Migration+`
+		UPDATE settings SET language = 'en', task_sort = 2;
+		UPDATE tasks SET start_day = '2026-12-10', deadline = '2026-12-15' WHERE id = 'single';
+		INSERT INTO subtasks (task_id, id, position, title, start_day, clock, deadline, deadline_clock)
+			VALUES ('single', 'timed', 0, '已有子任务', '2026-12-11', '10:00', '2026-12-14', '18:00');
+		INSERT INTO subtask_status (task_id, subtask_id, day, status) VALUES ('single', 'timed', '', 'active');
+	`)
+	want.Settings.Language, want.Settings.TaskSort = "en", tasks.TaskSortTitle
+	want.Tasks[1].Start, want.Tasks[1].Deadline = "2026-12-10", "2026-12-15"
+	want.Tasks[1].Subtasks = []tasks.Subtask{{ID: "timed", Title: "已有子任务", Start: "2026-12-11", Clock: "10:00",
+		Deadline: "2026-12-14", DeadlineClock: "18:00", Statuses: map[tasks.Day]tasks.Status{"": tasks.Active}}}
+	return want
+}
+
+func TestSQLiteOpensV33Database(t *testing.T) {
+	path := filepath.Join(t.TempDir(), tasks.DatabaseName)
+	seedSQLiteV1(t, path)
+	execSQL(t, path, sqliteV2Migration+sqliteV3Migration+sqliteV4Migration+sqliteV5Migration+
+		sqliteV6Migration+sqliteV7Migration+sqliteV8Migration+sqliteV9Migration+sqliteV10Migration+
+		sqliteV11Migration+sqliteV12Migration+sqliteV13Migration+sqliteV14Migration+sqliteV15Migration+
+		sqliteV16Migration+sqliteV17Migration+sqliteV18Migration+sqliteV19Migration+sqliteV20Migration+
+		sqliteV21Migration+sqliteV22Migration+sqliteV23Migration+sqliteV24Migration+sqliteV25Migration+
+		sqliteV26Migration+sqliteV27Migration+sqliteV28Migration+sqliteV29Migration+sqliteV30Migration+
+		sqliteV31Migration+sqliteV32Migration+`
+		ALTER TABLE settings ADD COLUMN timeline_adaptive INTEGER NOT NULL DEFAULT 0 CHECK (timeline_adaptive IN (0, 1));
+		PRAGMA user_version = 33;
+		UPDATE settings SET timeline_adaptive = 1 WHERE id = 1;
+	`)
+
+	store, err := tasks.Open(path, "")
+	if err != nil {
+		t.Fatalf("could not open database upgraded to schema version 33: %v", err)
+	}
+	if !store.Snapshot().Settings.TimelineAdaptive {
+		t.Fatal("opening the database lost its adaptive timeline setting")
+	}
+	if err := store.Update(func(s *tasks.State) error { s.Settings.ScheduleDays = 14; return nil }); err != nil {
+		t.Fatal(err)
+	}
+	if err := store.Close(); err != nil {
+		t.Fatal(err)
+	}
+
+	store, err = tasks.Open(path, "")
+	if err != nil {
+		t.Fatalf("could not reopen database upgraded to schema version 33: %v", err)
+	}
+	defer store.Close()
+	if got := store.Snapshot(); !got.Settings.TimelineAdaptive || got.Settings.ScheduleDays != 14 {
+		t.Fatal("saving an unrelated setting did not preserve the database contents")
+	}
+}
+
+func TestSQLiteMigratesV32TimelineAdaptiveDefaultsOffAndPersists(t *testing.T) {
+	path := filepath.Join(t.TempDir(), tasks.DatabaseName)
+	want := seedSQLiteV32(t, path)
+	store := openDB(t, path, "")
+	if got := store.Snapshot(); !reflect.DeepEqual(got, want) {
+		t.Fatal("v32 upgrade enabled adaptive display or changed existing tasks, subtask schedules, statuses or settings")
+	}
+	if err := store.Update(func(s *tasks.State) error {
+		s.Settings.TimelineAdaptive = true
+		return nil
+	}); err != nil {
+		t.Fatal(err)
+	}
+	want.Settings.TimelineAdaptive = true
+	if err := store.Close(); err != nil {
+		t.Fatal(err)
+	}
+	if got := openDB(t, path, "").Snapshot(); !reflect.DeepEqual(got, want) {
+		t.Fatal("restart after v32 upgrade lost adaptive display or changed existing data")
+	}
+	db, err := sql.Open("sqlite", path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+	var version, defaultOff int
+	if err := db.QueryRow("PRAGMA user_version").Scan(&version); err != nil {
+		t.Fatal(err)
+	}
+	if err := db.QueryRow(`SELECT count(*) FROM pragma_table_info('settings')
+		WHERE name = 'timeline_adaptive' AND type = 'INTEGER' AND "notnull" = 1 AND dflt_value = '0'`).Scan(&defaultOff); err != nil {
+		t.Fatal(err)
+	}
+	if version != 33 || defaultOff != 1 {
+		t.Fatalf("adaptive display schema version = %d, default-off column count = %d; want 33 and 1", version, defaultOff)
+	}
+	for _, value := range []any{-1, 2, nil} {
+		if _, err := db.Exec("UPDATE settings SET timeline_adaptive = ? WHERE id = 1", value); err == nil {
+			t.Fatalf("SQLite accepted invalid adaptive-display value %v", value)
+		}
+	}
+}
+
+func TestSQLiteRollsBackTimelineAdaptiveMigrationOnInvalidV32Data(t *testing.T) {
+	path := filepath.Join(t.TempDir(), tasks.DatabaseName)
+	seedSQLiteV32(t, path)
+	execSQL(t, path, `UPDATE tasks SET status = 'invalid' WHERE id = 'single'`)
+	if store, err := tasks.Open(path, ""); err == nil {
+		store.Close()
+		t.Fatal("adaptive timeline migration accepted invalid existing task data")
+	}
+	db, err := sql.Open("sqlite", path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+	var version, added int
+	if err := db.QueryRow("PRAGMA user_version").Scan(&version); err != nil {
+		t.Fatal(err)
+	}
+	if err := db.QueryRow(`SELECT count(*) FROM pragma_table_info('settings') WHERE name = 'timeline_adaptive'`).Scan(&added); err != nil {
+		t.Fatal(err)
+	}
+	if version != 32 || added != 0 {
+		t.Fatalf("failed migration left schema version %d and %d adaptive-display columns; want 32 and 0", version, added)
+	}
+}
+
+func TestSQLiteMigratesV31DatabaseToV33WithSubtaskTimingColumns(t *testing.T) {
 	path := filepath.Join(t.TempDir(), tasks.DatabaseName)
 	seedSQLiteV1(t, path)
 	execSQL(t, path, sqliteV2Migration+sqliteV3Migration+sqliteV4Migration+sqliteV5Migration+
@@ -740,18 +873,18 @@ func TestSQLiteMigratesV31DatabaseToV32WithSubtaskTimingColumns(t *testing.T) {
 	got := store.Snapshot()
 	task := got.Tasks[1]
 	if task.ID != "single" || len(task.Subtasks) != 1 {
-		t.Fatalf("v32 upgrade lost subtasks: %+v", task.Subtasks)
+		t.Fatalf("v33 upgrade lost subtasks: %+v", task.Subtasks)
 	}
 	item := task.Subtasks[0]
 	if item.ID != "old" || item.Title != "旧子任务" || item.Deadline != "2026-12-12" || item.DeadlineClock != "18:00" ||
 		item.Reminder.Clock != "09:00" || !item.Reminder.Enabled || item.Start != "" || item.Clock != "" {
-		t.Fatalf("v32 upgrade changed existing subtask data: %+v", item)
+		t.Fatalf("v33 upgrade changed existing subtask data: %+v", item)
 	}
 	if item.Statuses[""] != tasks.Active {
-		t.Fatalf("v32 upgrade lost subtask status: %+v", item.Statuses)
+		t.Fatalf("v33 upgrade lost subtask status: %+v", item.Statuses)
 	}
 	if receipt, ok := item.Receipts[""]; !ok || receipt.DueUnix != 1797046800 || !receipt.Acknowledged || !receipt.Pushed {
-		t.Fatalf("v32 upgrade lost subtask receipt: %+v", item.Receipts)
+		t.Fatalf("v33 upgrade lost subtask receipt: %+v", item.Receipts)
 	}
 	if err := store.Close(); err != nil {
 		t.Fatal(err)
@@ -773,7 +906,7 @@ func TestSQLiteMigratesV31DatabaseToV32WithSubtaskTimingColumns(t *testing.T) {
 		WHERE (name = 'start_day' OR name = 'clock') AND "notnull" = 1 AND dflt_value = ''''''`).Scan(&defaultsOK); err != nil {
 		t.Fatal(err)
 	}
-	if version != 32 || timingColumns != 2 || defaultsOK != 2 {
-		t.Fatalf("v32 upgrade schema version = %d (want 32), timing columns = %d (want 2), default-empty columns = %d (want 2)", version, timingColumns, defaultsOK)
+	if version != 33 || timingColumns != 2 || defaultsOK != 2 {
+		t.Fatalf("v31-to-v33 upgrade schema version = %d (want 33), timing columns = %d (want 2), default-empty columns = %d (want 2)", version, timingColumns, defaultsOK)
 	}
 }
