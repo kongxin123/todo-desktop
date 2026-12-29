@@ -43,6 +43,8 @@ func timelinePresetRange(anchor tasks.Day, period timelineRangePeriod) (tasks.Da
 	start := d
 	var end time.Time
 	switch period {
+	case timelineDay:
+		end = start
 	case timelineWeek:
 		start = d.AddDate(0, 0, -tasks.WeekdayIndex(d))
 		end = start.AddDate(0, 0, 6)
@@ -82,6 +84,8 @@ func timelineShiftRange(from, to tasks.Day, period timelineRangePeriod, directio
 	}
 	d := from.CalendarTime()
 	switch period {
+	case timelineDay:
+		d = d.AddDate(0, 0, direction)
 	case timelineWeek:
 		d = d.AddDate(0, 0, 7*direction)
 	case timelineQuarter:
@@ -132,6 +136,16 @@ func (v *imguiView) setTimelineRange(from, to tasks.Day, period timelineRangePer
 	return true
 }
 
+// Unit changes use the browsed date; calendar shortcuts explicitly use today.
+func (v *imguiView) setTimelineUnit(period timelineRangePeriod) {
+	if period > timelineYear {
+		return
+	}
+	anchor, _ := v.timelineRange()
+	from, to := timelinePresetRange(anchor, period)
+	v.setTimelineRange(from, to, period)
+}
+
 func (v *imguiView) setTimelinePreset(period timelineRangePeriod) {
 	if period > timelineYear {
 		return
@@ -169,28 +183,90 @@ func (v *imguiView) shiftTimelinePage(direction int) {
 func (v *imguiView) timelineRangeEditor() {
 	from, to := v.timelineRange()
 	start, end := string(from), string(to)
-	lunar := false
+	calendar := &datePickerState{}
+	calendar.showDay(from)
+	span := &datePickerRange{from: from, to: to}
 	applied := false
+	preset := timelineCustom
+	var presetStart, presetEnd string
 	dirty := func() bool {
 		return strings.TrimSpace(start) != string(from) || strings.TrimSpace(end) != string(to)
 	}
 	v.cancelClick()
 	v.timelineDrag = nil
-	v.openLocalized("timeline.rangeTitle", ui.Vec{X: 520, Y: 350}, func() {
+	v.openLocalized("timeline.rangeTitle", ui.Vec{X: 560, Y: 700}, func() {
 		if ui.Child("timeline-range-form", imguiTaskDialogBodySize(), 0) {
-			ui.Text(tr("timeline.start"), ui.TextMuted)
-			v.imguiDateField("timeline-from", &start, max(60, ui.Available().X-110), "timeline-from-picker", tr("timeline.start"), from, &lunar, true)
+			ui.Text(tr("timeline.shortcuts"), ui.TextMuted)
+			width := max(float32(40), (ui.Available().X-16)/3)
+			for i, key := range timelinePresetKeys {
+				if i%3 != 0 {
+					ui.SameLine()
+				}
+				if ui.Button(tr(key)+"###timeline-range-shortcut/"+key, width, ui.Plain) {
+					a, b := timelinePresetRange(v.a.today, timelineRangePeriod(i))
+					start, end = string(a), string(b)
+					*span = datePickerRange{from: a, to: b}
+					calendar.showDay(a)
+					preset, presetStart, presetEnd = timelineRangePeriod(i), start, end
+				}
+			}
 			ui.Space(10)
+			fields, fieldWidth := ui.Cursor(), max(float32(60), (ui.Available().X-12)/2)
+			beforeStart, beforeEnd := start, end
+			ui.Text(tr("timeline.start"), ui.TextMuted)
+			inputY := ui.Cursor().Y
+			rightX := fields.X + fieldWidth + 12
+			ui.Place(ui.Vec{X: rightX, Y: fields.Y})
 			ui.Text(tr("timeline.end"), ui.TextMuted)
-			v.imguiDateField("timeline-to", &end, max(60, ui.Available().X-110), "timeline-to-picker", tr("timeline.end"), to, &lunar, true)
+			inputY = max(inputY, ui.Cursor().Y)
+			// Text advances to the window's next line, not the current column.
+			// Position both inputs explicitly so the second cannot cover the first.
+			ui.Place(ui.Vec{X: fields.X, Y: inputY})
+			ui.Input("timeline-from", &start, ui.Vec{X: fieldWidth}, 0)
+			ui.Place(ui.Vec{X: rightX, Y: inputY})
+			ui.Input("timeline-to", &end, ui.Vec{X: fieldWidth}, 0)
+			if start != beforeStart || end != beforeEnd {
+				span.from, _ = tasks.ParseDay(strings.TrimSpace(start))
+				span.to, _ = tasks.ParseDay(strings.TrimSpace(end))
+				span.pickingEnd = false
+				day := span.from
+				if end != beforeEnd {
+					day = span.to
+				}
+				if day != "" {
+					calendar.showDay(day)
+				}
+			}
 			ui.Space(8)
+			p := ui.Cursor()
+			p.X = fields.X
+			card := imguiBoardRect{p.X, p.Y, ui.Available().X, datePickerCardHeight}
+			v.drawDatePickerMonth(card, calendar, span, func(day tasks.Day) {
+				if _, ok := tasks.ParseDay(string(day)); !ok {
+					return
+				}
+				span.pick(day)
+				calendar.showDay(day)
+				start, end = string(span.from), string(span.to)
+			})
+			ui.Place(ui.Vec{X: p.X, Y: card.y + card.h + 8})
+			ui.Space(0)
+			help := "timeline.rangeHelp"
+			if span.pickingEnd {
+				help = "timeline.rangePickEnd"
+			}
+			ui.Wrap(tr(help), ui.TextSmall)
 			a, b := tasks.Day(strings.TrimSpace(start)), tasks.Day(strings.TrimSpace(end))
-			if issue := timelineRangeIssue(a, b); issue != "" {
-				ui.Wrap(tr(issue), ui.TextMuted)
+			if issue := timelineRangeIssue(a, b); issue != "" && !span.pickingEnd {
+				ui.Wrap(tr(issue), ui.TextDanger)
 			}
 		}
 		ui.EndChild()
-		if v.taskDialogFooter(tr("common.cancel"), tr("timeline.apply")) {
+		if v.taskDialogFooterEnabled(tr("common.cancel"), tr("timeline.apply"), !span.pickingEnd) {
+			if span.pickingEnd {
+				v.warn(tr("timeline.rangePickEnd"))
+				return
+			}
 			a, b := tasks.Day(strings.TrimSpace(start)), tasks.Day(strings.TrimSpace(end))
 			if issue := timelineRangeIssue(a, b); issue != "" {
 				v.warn(tr(issue))
@@ -198,7 +274,11 @@ func (v *imguiView) timelineRangeEditor() {
 			}
 			// Apply first: setTimelineRange updates the range and closes the
 			// dialog through the guard, which sees the draft no longer dirty.
-			v.setTimelineRange(a, b, timelineCustom)
+			period := timelineCustom
+			if start == presetStart && end == presetEnd {
+				period = preset
+			}
+			v.setTimelineRange(a, b, period)
 			applied = true
 			v.requestClose()
 		}

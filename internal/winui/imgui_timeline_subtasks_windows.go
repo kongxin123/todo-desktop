@@ -247,14 +247,21 @@ func (v *imguiView) drawTimelineChildContent(row imguiBoardRect, parent imguiTim
 		ui.PushClipRect(block.start(), block.end())
 		block.box(fill, edge, 0)
 		content := timelineChildLabelRect(block, textX-30, textWidth+60)
-		if content.w >= 18 && content.h >= 14 {
-			imguiBoardTaskMarker(content.x+4, content.y+4, status, color, fill)
-		}
 		// Measure and draw with the same visible label width: a short block
 		// stays compact and shows only its colored chip and status marker.
 		labelWidth := timelineChildLabelWidth(occurrence.item, from, to, dayWidth, textWidth)
 		label := imguiBoardRect{content.x + 22, content.y + 3, min(max(float32(0), content.w-28), labelWidth), max(float32(0), content.h-6)}
-		if labelWidth >= timelineChildMinLabelWidth && label.w >= timelineChildMinLabelWidth && label.h > 0 {
+		showLabel := labelWidth >= timelineChildMinLabelWidth && label.w >= timelineChildMinLabelWidth && label.h > 0
+		if content.w >= 18 && content.h >= 14 {
+			markerY := content.y + 4
+			if showLabel {
+				// WrappedTextAt is top-aligned. Center on its first line, not
+				// the full paragraph, and retain the compact icon-only geometry.
+				markerY = label.y + (ui.TextSize("M", epFontSize).Y-10)/2
+			}
+			imguiBoardTaskMarker(content.x+4, markerY, status, color, fill)
+		}
+		if showLabel {
 			ink := timelineChildTextInk(status, fill, ui.ResolvePaint(ui.Ink), ui.ResolvePaint(ui.MutedInk))
 			ui.WrappedTextAt(label.start(), label.end(), child.Title, ink, epFontSize)
 		}

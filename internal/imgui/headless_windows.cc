@@ -128,6 +128,46 @@ extern "C" int tc_headless_solid_paints_at(void* context, tc_vec point, uint32_t
     return count;
 }
 
+// Observe submitted glyph quads without depending on a graphics device or font
+// rasterization. Fills and baked antialiased lines have zero-area UV triangles.
+extern "C" int tc_headless_glyph_bounds(void* context, tc_vec min, tc_vec max, tc_vec* out_min, tc_vec* out_max) {
+    auto* previous = ImGui::GetCurrentContext();
+    ImGui::SetCurrentContext(static_cast<headless_context*>(context)->context);
+    const auto* data = ImGui::GetDrawData();
+    const float scale = ImGui::GetStyle().FontScaleDpi;
+    const ImVec2 lo(min.x * scale, min.y * scale), hi(max.x * scale, max.y * scale);
+    ImVec2 bounds_min = hi, bounds_max = lo;
+    bool found = false;
+    if (data) for (const auto* list : data->CmdLists) {
+        for (const auto& cmd : list->CmdBuffer) {
+            if (cmd.UserCallback) continue;
+            for (unsigned i = 0; i + 2 < cmd.ElemCount; i += 3) {
+                const auto& a = list->VtxBuffer[cmd.VtxOffset + list->IdxBuffer[cmd.IdxOffset + i]];
+                const auto& b = list->VtxBuffer[cmd.VtxOffset + list->IdxBuffer[cmd.IdxOffset + i + 1]];
+                const auto& c = list->VtxBuffer[cmd.VtxOffset + list->IdxBuffer[cmd.IdxOffset + i + 2]];
+                const float uv_area = (b.uv.x-a.uv.x)*(c.uv.y-a.uv.y) - (b.uv.y-a.uv.y)*(c.uv.x-a.uv.x);
+                if ((a.col >> IM_COL32_A_SHIFT) == 0 || uv_area == 0) continue;
+                const ImVec2 clipped_min(
+                    ImMax(ImMax(lo.x, cmd.ClipRect.x), ImMin(a.pos.x, ImMin(b.pos.x, c.pos.x))),
+                    ImMax(ImMax(lo.y, cmd.ClipRect.y), ImMin(a.pos.y, ImMin(b.pos.y, c.pos.y))));
+                const ImVec2 clipped_max(
+                    ImMin(ImMin(hi.x, cmd.ClipRect.z), ImMax(a.pos.x, ImMax(b.pos.x, c.pos.x))),
+                    ImMin(ImMin(hi.y, cmd.ClipRect.w), ImMax(a.pos.y, ImMax(b.pos.y, c.pos.y))));
+                if (clipped_min.x >= clipped_max.x || clipped_min.y >= clipped_max.y) continue;
+                bounds_min = ImMin(bounds_min, clipped_min);
+                bounds_max = ImMax(bounds_max, clipped_max);
+                found = true;
+            }
+        }
+    }
+    if (found) {
+        *out_min = {bounds_min.x / scale, bounds_min.y / scale};
+        *out_max = {bounds_max.x / scale, bounds_max.y / scale};
+    }
+    ImGui::SetCurrentContext(previous);
+    return found;
+}
+
 extern "C" void tc_headless_theme(void* context, int dark, const tc_palette* palette) {
     auto* h = static_cast<headless_context*>(context);
     auto* previous = ImGui::GetCurrentContext();

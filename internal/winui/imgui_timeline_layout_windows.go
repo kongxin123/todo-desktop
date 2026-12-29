@@ -10,7 +10,8 @@ import (
 	"todo-desktop/internal/tasks"
 )
 
-var timelinePresetKeys = [...]string{"timeline.preset.week", "timeline.preset.month", "timeline.preset.quarter", "timeline.preset.year", "timeline.custom"}
+var timelineUnitKeys = [...]string{"timeline.unit.day", "timeline.unit.week", "timeline.unit.month", "timeline.unit.quarter", "timeline.unit.year", "timeline.custom"}
+var timelinePresetKeys = [...]string{"timeline.preset.day", "timeline.preset.week", "timeline.preset.month", "timeline.preset.quarter", "timeline.preset.year"}
 
 type timelineLayout struct {
 	title, rangeRow, presetRow, names, axis, body, actions imguiBoardRect
@@ -104,15 +105,15 @@ func (v *imguiView) drawTimelineToolbar(l timelineLayout, count int, from, to ta
 	ui.Tip(tr("timeline.rangeLabel") + " · " + tr("timeline.custom") + "\n" + string(from) + " – " + string(to) + "\n" + tr("timeline.wheelHint"))
 	if l.wide {
 		x := r.x + rangeWidth + 12
-		width := min(float32(96), (r.w-rangeWidth-navWidth-36)/4)
-		for i := 0; i < 4; i++ {
+		width := min(float32(80), (r.w-rangeWidth-navWidth-40)/5)
+		for i := 0; i < int(timelineCustom); i++ {
 			kind := ui.Plain
 			if timelineRangePeriod(i) == v.timelinePeriod {
 				kind = ui.SelectedTab
 			}
 			ui.Place(imguiBoardPoint(x, r.y))
-			if ui.Button(tr(timelinePresetKeys[i])+"###timeline-preset/"+strconv.Itoa(i), width, kind) {
-				v.setTimelinePreset(timelineRangePeriod(i))
+			if ui.Button(tr(timelineUnitKeys[i])+"###timeline-preset/"+strconv.Itoa(i), width, kind) {
+				v.setTimelineUnit(timelineRangePeriod(i))
 			}
 			x += width + 4
 		}
@@ -141,18 +142,18 @@ func (v *imguiView) drawTimelineToolbar(l timelineLayout, count int, from, to ta
 	}
 	if !l.wide && l.presetRow.h > 0 {
 		r = l.presetRow
-		// Keep range presets available in compact windows; display density is automatic.
+		// Keep all five view units available in compact windows.
 		presetWidth := min(float32(165), r.w)
 		ui.Place(r.start())
-		period := min(int(v.timelinePeriod), len(timelinePresetKeys)-1)
+		period := min(int(v.timelinePeriod), len(timelineUnitKeys)-1)
 		openCustom := false
-		if ui.Combo("timeline-preset", tr(timelinePresetKeys[period]), presetWidth) {
-			for i, key := range timelinePresetKeys {
+		if ui.Combo("timeline-preset", tr(timelineUnitKeys[period]), presetWidth) {
+			for i, key := range timelineUnitKeys {
 				if ui.Option(tr(key), i == period) {
 					if i == int(timelineCustom) {
 						openCustom = true
 					} else {
-						v.setTimelinePreset(timelineRangePeriod(i))
+						v.setTimelineUnit(timelineRangePeriod(i))
 					}
 				}
 			}
@@ -654,13 +655,12 @@ func (v *imguiView) drawTimelineAxis(r imguiBoardRect, from tasks.Day, days int,
 	r.box(ui.Field, ui.NoColor, 0)
 	for _, tick := range major {
 		x, w := r.x+float32(tick.offset)*dayWidth, float32(tick.span)*dayWidth
-		left := x
-		imguiBoardRect{left + 7, r.y + 1, max(float32(0), x+w-left-10), 23}.text(tick.label, ui.Ink, epSmallFontSize, 0)
+		imguiBoardRect{x + 5, r.y + 1, max(float32(0), w-10), 23}.text(tick.label, ui.Ink, epSmallFontSize, .5)
 		imguiBoardRect{x, r.y, 1, r.h}.box(ui.Divider, ui.NoColor, 0)
 	}
 	for _, tick := range minor {
 		x, w := r.x+float32(tick.offset)*dayWidth, float32(tick.span)*dayWidth
-		imguiBoardRect{x + 5, r.y + 25, max(float32(0), w-8), 23}.text(tick.label, ui.MutedInk, epSmallFontSize, 0)
+		imguiBoardRect{x + 4, r.y + 25, max(float32(0), w-8), 23}.text(tick.label, ui.MutedInk, epSmallFontSize, .5)
 	}
 	if v.a.today >= from && timelineDayCount(from, v.a.today) <= days {
 		x := r.x + float32(timelineDayCount(from, v.a.today)-1)*dayWidth + dayWidth/2

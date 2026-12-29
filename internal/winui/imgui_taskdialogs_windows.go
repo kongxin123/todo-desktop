@@ -26,6 +26,10 @@ func imguiTaskDialogBodySize() ui.Vec {
 }
 
 func (v *imguiView) taskDialogFooter(closeLabel, saveLabel string) bool {
+	return v.taskDialogFooterEnabled(closeLabel, saveLabel, true)
+}
+
+func (v *imguiView) taskDialogFooterEnabled(closeLabel, saveLabel string, saveEnabled bool) bool {
 	ui.Line()
 	ui.Space(4)
 	width := float32(96)
@@ -39,7 +43,9 @@ func (v *imguiView) taskDialogFooter(closeLabel, saveLabel string) bool {
 	save := false
 	if saveLabel != "" {
 		ui.SameLine()
+		ui.Disabled(!saveEnabled)
 		save = ui.Button(saveLabel+"###task-dialog-save", 108, ui.Primary)
+		ui.EndDisabled()
 	}
 	if cancel {
 		v.requestClose()

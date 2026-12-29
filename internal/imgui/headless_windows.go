@@ -14,6 +14,7 @@ void tc_headless_ctrl(void* context, int down);
 void tc_headless_end(void);
 int tc_headless_vertex_count(void* context);
 int tc_headless_solid_paints_at(void* context, tc_vec point, uint32_t* colors, int capacity);
+int tc_headless_glyph_bounds(void* context, tc_vec min, tc_vec max, tc_vec* out_min, tc_vec* out_max);
 void tc_headless_theme(void* context, int dark, const tc_palette* palette);
 */
 import "C"
@@ -113,6 +114,17 @@ func (h *Headless) SolidPaintsAt(point Vec) []uint32 {
 		result[i] = uint32(color)
 	}
 	return result
+}
+
+// GlyphBounds reports the logical bounds of visible font-atlas geometry inside
+// a region in the last completed Frame. It excludes solid fills and applies both
+// draw-command clipping and the supplied region; it does not rasterize glyph ink.
+func (h *Headless) GlyphBounds(from, to Vec) (min, max Vec, ok bool) {
+	var lo, hi C.tc_vec
+	if C.tc_headless_glyph_bounds(h.context, from.native(), to.native(), &lo, &hi) == 0 {
+		return Vec{}, Vec{}, false
+	}
+	return Vec{X: float32(lo.x), Y: float32(lo.y)}, Vec{X: float32(hi.x), Y: float32(hi.y)}, true
 }
 
 // Wheel queues a mouse-wheel delta for the next Frame. Positive X scrolls left;

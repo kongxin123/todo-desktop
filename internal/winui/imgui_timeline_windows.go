@@ -12,7 +12,8 @@ import (
 type timelineRangePeriod uint8
 
 const (
-	timelineWeek timelineRangePeriod = iota
+	timelineDay timelineRangePeriod = iota
+	timelineWeek
 	timelineMonth
 	timelineQuarter
 	timelineYear
