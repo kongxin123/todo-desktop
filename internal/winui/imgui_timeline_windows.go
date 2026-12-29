@@ -87,6 +87,8 @@ type imguiBoardTimeline struct {
 	cellFrom, cellTo     tasks.Day
 	cellDayWidth         float32
 	contentHeight        float32
+	cellAdaptive         bool
+	adaptiveLayout       *timelineAdaptiveLayoutCache
 }
 
 func (v *imguiView) boardTimeline(from, to tasks.Day) *imguiBoardTimeline {

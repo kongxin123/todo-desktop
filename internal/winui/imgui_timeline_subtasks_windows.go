@@ -251,6 +251,12 @@ func (v *imguiView) drawTimelineChildContent(row imguiBoardRect, parent imguiTim
 		// stays compact and shows only its colored chip and status marker.
 		labelWidth := timelineChildLabelWidth(occurrence.item, from, to, dayWidth, textWidth)
 		label := imguiBoardRect{content.x + 22, content.y + 3, min(max(float32(0), content.w-28), labelWidth), max(float32(0), content.h-6)}
+		if v.a.state.Settings.TimelineAdaptive {
+			// Panning clips a measured label instead of rewrapping it into a
+			// narrower slice and overflowing its already-measured band height.
+			label.w = labelWidth
+			ui.PushClipRect(content.start(), content.end())
+		}
 		showLabel := labelWidth >= timelineChildMinLabelWidth && label.w >= timelineChildMinLabelWidth && label.h > 0
 		if content.w >= 18 && content.h >= 14 {
 			markerY := content.y + 4
@@ -264,6 +270,9 @@ func (v *imguiView) drawTimelineChildContent(row imguiBoardRect, parent imguiTim
 		if showLabel {
 			ink := timelineChildTextInk(status, fill, ui.ResolvePaint(ui.Ink), ui.ResolvePaint(ui.MutedInk))
 			ui.WrappedTextAt(label.start(), label.end(), child.Title, ink, epFontSize)
+		}
+		if v.a.state.Settings.TimelineAdaptive {
+			ui.PopClipRect()
 		}
 		ui.PopClipRect()
 	}

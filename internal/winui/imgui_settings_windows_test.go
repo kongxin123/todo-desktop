@@ -29,13 +29,13 @@ func TestPrepareSettingsReportsWhichTabToFix(t *testing.T) {
 }
 
 func TestPrepareSettingsPreservesDraftFields(t *testing.T) {
-	draft := tasks.Settings{DarkMode: true, CalendarWheel: true, ChecklistMinColumns: 4}
+	draft := tasks.Settings{DarkMode: true, CalendarWheel: true, ChecklistMinColumns: 4, TimelineAdaptive: true}
 	draft.Robot.Keyword = "  test keyword  "
 	got, _, err := prepareSettings(draft, holidayYearInputs{"2027", "2029"})
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !got.DarkMode || !got.CalendarWheel || got.ChecklistMinColumns != 4 {
+	if !got.DarkMode || !got.CalendarWheel || got.ChecklistMinColumns != 4 || !got.TimelineAdaptive {
 		t.Fatalf("save lost edits from other pages: %+v", got)
 	}
 	if got.CalendarHolidayYears != (tasks.HolidayYears{From: 2027, To: 2029}) || got.Robot.Keyword != "test keyword" {
