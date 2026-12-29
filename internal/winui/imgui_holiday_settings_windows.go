@@ -34,52 +34,43 @@ func (input holidayYearInputs) years() (tasks.HolidayYears, error) {
 	return years, years.Validate()
 }
 
-const holidayYearFieldGap = 12
-
-// Keep room for a readable number field without clipping either translated label.
-func holidayYearFieldWidth(available, widestLabel float32) (width float32, sideBySide bool) {
-	const minWidth, maxWidth = 100, 144
-	width = min(maxWidth, (available-holidayYearFieldGap)/2)
-	if width >= max(minWidth, widestLabel) {
-		return width, true
-	}
-	return min(maxWidth, max(1, available)), false
-}
-
-func (input *holidayYearInputs) draw() {
-	ui.Wrap(tr("holiday.settings.cache_years"), ui.TextTitle)
-	from, to := tr("holiday.settings.from_year"), tr("holiday.settings.to_year")
-	width, sideBySide := holidayYearFieldWidth(ui.Available().X, max(ui.TextWidth(from), ui.TextWidth(to)))
-	size := ui.Vec{X: width}
-	if !sideBySide {
-		ui.Wrap(from, ui.TextRegular)
-		ui.Input("##holiday-year-from", &input.from, size, 0)
-		ui.Wrap(to, ui.TextRegular)
-		ui.Input("##holiday-year-to", &input.to, size, 0)
+func (input *holidayYearInputs) set(years tasks.HolidayYears) {
+	if years == (tasks.HolidayYears{}) {
+		*input = holidayYearInputs{}
 		return
 	}
+	input.from, input.to = strconv.Itoa(years.From), strconv.Itoa(years.To)
+}
 
-	left := ui.Cursor()
-	right := ui.Vec{X: left.X + width + holidayYearFieldGap, Y: left.Y}
-	ui.Text(from, ui.TextRegular)
-	left.Y = ui.Cursor().Y
-	ui.Place(right)
-	ui.Text(to, ui.TextRegular)
-	// A translated label can have multiple lines. Start both fields below it.
-	left.Y = max(left.Y, ui.Cursor().Y)
-	right.Y = left.Y
-	ui.Place(left)
-	ui.Input("##holiday-year-from", &input.from, size, 0)
-	ui.Place(right)
-	ui.Input("##holiday-year-to", &input.to, size, 0)
+func (input holidayYearInputs) label(today tasks.Day) string {
+	years, err := input.years()
+	if err != nil {
+		return tr("holiday.settings.rangeInvalid")
+	}
+	if years == (tasks.HolidayYears{}) {
+		years = years.Resolve(holidayCurrentYear(today))
+	}
+	from, to := holidayYearDays(years)
+	if from == "" || to == "" {
+		return tr("holiday.settings.rangeDefault")
+	}
+	return string(from) + " – " + string(to)
 }
 
 func (v *imguiView) drawHolidaySettings(next *tasks.Settings, input *holidayYearInputs) {
 	a := v.a
 	sync := &a.holidaySync
 	imguiSettingsCheck("holiday.settings.auto_update", &next.CalendarHolidaySync, ui.Available().X)
-	input.draw()
-	ui.Wrap(tr("holiday.settings.years_hint", tasks.MaxHolidayYears), ui.TextSmall)
+	ui.Wrap(tr("holiday.settings.cache_years"), ui.TextTitle)
+	rangeWidth := min(float32(360), max(float32(180), ui.Available().X))
+	if ui.Button(input.label(v.a.today)+"###holiday-range", rangeWidth, ui.Plain) {
+		years, _ := input.years()
+		v.editHolidayYearRange(years, func(chosen tasks.HolidayYears) {
+			input.set(chosen)
+		})
+	}
+	ui.Tip(tr("holiday.settings.rangeTip"))
+	ui.Wrap(tr("holiday.settings.rangeHint", tasks.MaxHolidayYears), ui.TextSmall)
 	if sync.cacheLabel == "" {
 		sync.cacheLabel = holidayCacheLabel(a.holidays.CachedYears())
 	}
