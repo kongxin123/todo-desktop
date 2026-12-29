@@ -12,16 +12,18 @@ import (
 
 // The date picker shows a month grid with a weekday header and a summary of
 // the selected date, so the weekday of the chosen date is always visible.
-// The Gregorian grid retains lunar annotations without a separate calendar mode.
+// The Gregorian grid retains lunar annotations without a separate calendar
+// mode. Its header switches between day, month and year views.
 const (
-	datePickerCardHeader = 34
-	datePickerWeekdayRow = 24
-	datePickerCellHeight = 40
-	datePickerRows       = 6
-	datePickerCardPad    = 8
-	datePickerCardHeight = datePickerCardHeader + 4 + datePickerWeekdayRow + datePickerRows*datePickerCellHeight + 8
-	datePickerNavButtonW = 28
-	datePickerNavGap     = 2
+	datePickerCardHeader     = 34
+	datePickerWeekdayRow     = 24
+	datePickerCellHeight     = 40
+	datePickerRows           = 6
+	datePickerCardPad        = 8
+	datePickerNavButtonW     = 28
+	datePickerNavGap         = 2
+	datePickerViewTabsHeight = 34
+	datePickerCardHeight     = datePickerCardHeader + 4 + datePickerViewTabsHeight + datePickerWeekdayRow + datePickerRows*datePickerCellHeight + 8
 )
 
 type datePickerCell struct {
@@ -29,10 +31,24 @@ type datePickerCell struct {
 	inMonth bool
 }
 
+type datePickerView uint8
+
+const (
+	datePickerDayView datePickerView = iota
+	datePickerMonthView
+	datePickerYearView
+)
+
+const (
+	datePickerMonthColumns = 4
+	datePickerMonthRows    = 3
+)
+
 type datePickerState struct {
 	selected   tasks.Day
 	solarYear  int
 	solarMonth time.Month
+	view       datePickerView
 }
 
 // datePickerRange keeps one anchor while the user browses months to pick the
@@ -104,8 +120,54 @@ func (st *datePickerState) solarCanStep(months, years int) bool {
 	return probe.stepSolar(months, years)
 }
 
+// datePickerYearPageSize is the number of years shown on one year-view page.
+const datePickerYearPageSize = 12
+
+// yearPageStart returns the first year of the 12-year page containing year.
+func datePickerYearPageStart(year int) int {
+	if year < pickerFirstYear {
+		year = pickerFirstYear
+	}
+	if year > pickerLastSolarYear {
+		year = pickerLastSolarYear
+	}
+	return year - (year-pickerFirstYear)%datePickerYearPageSize
+}
+
+func (st *datePickerState) yearPageStart() int { return datePickerYearPageStart(st.solarYear) }
+
+// stepYearPage moves the visible 12-year page. It returns false at the
+// supported limits.
+func (st *datePickerState) stepYearPage(direction int) bool {
+	next := st.yearPageStart() + direction*datePickerYearPageSize
+	if next < pickerFirstYear || next > pickerLastSolarYear {
+		return false
+	}
+	st.solarYear = next
+	return true
+}
+
+func (st *datePickerState) yearPageCanStep(direction int) bool {
+	probe := *st
+	return probe.stepYearPage(direction)
+}
+
 func (st *datePickerState) title() string {
 	return tr("datePicker.solarMonth", st.solarYear, tr("month."+strconv.Itoa(int(st.solarMonth))))
+}
+
+func (st *datePickerState) setView(view datePickerView) {
+	if view > datePickerYearView {
+		return
+	}
+	st.view = view
+}
+
+func (st *datePickerState) showMonth(month time.Month) {
+	if month < time.January || month > time.December {
+		return
+	}
+	st.solarMonth = month
 }
 
 // datePickerSolarCells fills a 6×7 Monday-first grid for one solar month.
@@ -128,58 +190,224 @@ func datePickerSolarCells(year int, month time.Month) [datePickerRows * 7]datePi
 	return cells
 }
 
-// drawDatePickerCalendar draws the month card, navigation header, weekday
-// row and day grid. onPick is called with the solar date the user chose.
+// drawDatePickerCalendar draws the picker card with its header, view tabs,
+// weekday row and day grid. onPick is called with the solar date the user chose.
 func (v *imguiView) drawDatePickerCalendar(card imguiBoardRect, st *datePickerState, onPick func(tasks.Day)) {
 	v.drawDatePickerMonth(card, st, nil, onPick)
 }
 
-// A non-nil span turns the same single month into a linked range picker.
-// Weekday headings are labels here, not shortcuts that could move the anchor.
+// datePickerNavButton is an invisible navigation target with a drawn glyph.
+// A text button's label would show the ### suffix from the shared helper.
+func datePickerNavButton(x, y float32, glyph, id, tip string, enabled bool, action func()) {
+	ui.Place(imguiBoardPoint(x, y))
+	ui.Disabled(!enabled)
+	hit := ui.Hit(id, ui.Vec{X: datePickerNavButtonW, Y: epControlHeight})
+	ui.EndDisabled()
+	if hit.Pressed && enabled {
+		action()
+	}
+	ink := ui.TextColor
+	switch {
+	case !enabled:
+		ink = ui.FaintInk
+	case hit.Hovered:
+		ink = ui.AccentText
+	}
+	if hit.Hovered && enabled {
+		imguiBoardRect{x, y, datePickerNavButtonW, epControlHeight}.box(ui.HoverFill, ui.NoColor, epRadius)
+	}
+	imguiBoardRect{x, y, datePickerNavButtonW, epControlHeight}.text(glyph, ink, epTitleSize, .5)
+	if hit.Focused && hit.NavVisible {
+		imguiBoardRect{x, y, datePickerNavButtonW, epControlHeight}.inset(1, 1).box(ui.NoColor, ui.Focus, epRadius)
+	}
+	ui.Tip(tip)
+}
+
+// datePickerHeaderRow draws the navigation arrows, the title and the three
+// view tabs. The arrows page the active view; the title is a button that
+// advances day -> month -> year; the tabs switch directly.
+func datePickerHeaderRow(card imguiBoardRect, st *datePickerState) {
+	innerX, innerW := card.x+datePickerCardPad, card.w-2*datePickerCardPad
+	navY := card.y + 4
+	right := innerX + innerW
+	stepX := float32(datePickerNavButtonW + datePickerNavGap)
+	title := st.title()
+	switch st.view {
+	case datePickerYearView:
+		canPrev, canNext := st.yearPageCanStep(-1), st.yearPageCanStep(1)
+		datePickerNavButton(innerX, navY, "«", "picker-prev-year-page", tr("datePicker.yearPrev"), canPrev, func() { st.stepYearPage(-1) })
+		datePickerNavButton(right-datePickerNavButtonW, navY, "»", "picker-next-year-page", tr("datePicker.yearNext"), canNext, func() { st.stepYearPage(1) })
+		title = tr("calendar.decadeHeading", st.yearPageStart(), min(st.yearPageStart()+datePickerYearPageSize-1, pickerLastSolarYear))
+	case datePickerMonthView:
+		canPrev, canNext := st.solarCanStep(0, -1), st.solarCanStep(0, 1)
+		datePickerNavButton(innerX, navY, "«", "picker-prev-year", tr("datePicker.yearPrev"), canPrev, func() { st.stepSolar(0, -1) })
+		datePickerNavButton(right-datePickerNavButtonW, navY, "»", "picker-next-year", tr("datePicker.yearNext"), canNext, func() { st.stepSolar(0, 1) })
+	default:
+		canPrevYear, canNextYear := st.solarCanStep(0, -1), st.solarCanStep(0, 1)
+		canPrevMonth, canNextMonth := st.solarCanStep(-1, 0), st.solarCanStep(1, 0)
+		step := func(months, years int) { st.stepSolar(months, years) }
+		datePickerNavButton(innerX, navY, "«", "picker-prev-year", tr("datePicker.yearPrev"), canPrevYear, func() { step(0, -1) })
+		datePickerNavButton(innerX+stepX, navY, "‹", "picker-prev-month", tr("datePicker.monthPrev"), canPrevMonth, func() { step(-1, 0) })
+		datePickerNavButton(right-datePickerNavButtonW, navY, "»", "picker-next-year", tr("datePicker.yearNext"), canNextYear, func() { step(0, 1) })
+		datePickerNavButton(right-datePickerNavButtonW-stepX, navY, "›", "picker-next-month", tr("datePicker.monthNext"), canNextMonth, func() { step(1, 0) })
+	}
+
+	titleX := innerX + 2*stepX + 4
+	if st.view != datePickerDayView {
+		titleX = innerX + datePickerNavButtonW + 8
+	}
+	titleW := right - 2*datePickerNavButtonW - 8 - titleX
+	titleRect := imguiBoardRect{titleX, navY, max(1, titleW), epControlHeight}
+	ui.Place(titleRect.start())
+	titleHit := ui.Hit("picker-title-view", titleRect.size())
+	if titleHit.Pressed {
+		switch st.view {
+		case datePickerDayView:
+			st.setView(datePickerMonthView)
+		case datePickerMonthView:
+			st.setView(datePickerYearView)
+		default:
+			st.setView(datePickerDayView)
+		}
+	}
+	titleInk := ui.Ink
+	if titleHit.Hovered {
+		titleInk = ui.AccentText
+	}
+	titleRect.text(title, titleInk, 15, .5)
+	if titleHit.Focused && titleHit.NavVisible {
+		titleRect.inset(2, 2).box(ui.NoColor, ui.Focus, epRadius)
+	}
+	ui.Tip(tr("datePicker.viewTitle"))
+
+	// Three compact tabs under the header give direct access to each view.
+	tabKeys := [...]string{"datePicker.day", "datePicker.month", "datePicker.year"}
+	tabW := innerW / 3
+	tabY := navY + epControlHeight + 2
+	for i, key := range tabKeys {
+		rect := imguiBoardRect{innerX + float32(i)*tabW, tabY, tabW, epControlHeight}
+		ui.Place(rect.start())
+		hit := ui.Hit("picker-view/"+strconv.Itoa(i), rect.size())
+		if hit.Pressed {
+			st.setView(datePickerView(i))
+		}
+		if datePickerView(i) == st.view {
+			rect.bottomRule(ui.Accent)
+		}
+		ink := ui.TextColor
+		if datePickerView(i) == st.view {
+			ink = ui.AccentText
+		} else if hit.Hovered {
+			ink = ui.AccentText
+		}
+		rect.text(tr(key), ink, epFontSize, .5)
+		if hit.Focused && hit.NavVisible {
+			rect.inset(2, 2).box(ui.NoColor, ui.Focus, epRadius)
+		}
+	}
+}
+
+// drawDatePickerMonth draws the picker card. The header switches between
+// day, month and year views; the arrow buttons page the active view. A
+// non-nil span turns the card into a linked range picker; its anchor stays
+// fixed while browsing months or years.
 func (v *imguiView) drawDatePickerMonth(card imguiBoardRect, st *datePickerState, span *datePickerRange, onPick func(tasks.Day)) {
 	card.box(ui.Panel, ui.Divider, epRadius)
 	innerX, innerW := card.x+datePickerCardPad, card.w-2*datePickerCardPad
-	navY := card.y + 4
-	// Invisible navigation targets with drawn glyphs: a text button's label
-	// would show the ### suffix from the shared button helper.
-	button := func(x float32, glyph, id, tip string, enabled bool, action func()) {
-		ui.Place(imguiBoardPoint(x, navY))
-		ui.Disabled(!enabled)
-		hit := ui.Hit(id, ui.Vec{X: datePickerNavButtonW, Y: epControlHeight})
-		ui.EndDisabled()
-		if hit.Pressed && enabled {
-			action()
+	datePickerHeaderRow(card, st)
+	gridY := card.y + datePickerCardHeader + 4 + datePickerViewTabsHeight
+
+	switch st.view {
+	case datePickerYearView:
+		drawDatePickerYearGrid(innerX, gridY, innerW, st, func(year int) {
+			st.solarYear = year
+			st.setView(datePickerMonthView)
+		})
+	case datePickerMonthView:
+		drawDatePickerMonthGrid(innerX, gridY, innerW, st, func(month time.Month) {
+			st.showMonth(month)
+			st.setView(datePickerDayView)
+		})
+	default:
+		v.drawDatePickerDayGrid(innerX, gridY, innerW, st, span, onPick)
+	}
+}
+
+// drawDatePickerMonthGrid shows the 12 months of the visible year as a 4×3
+// grid. Selecting a month returns to day view for that month.
+func drawDatePickerMonthGrid(innerX, top, innerW float32, st *datePickerState, onPick func(time.Month)) {
+	cellW, cellH := innerW/float32(datePickerMonthColumns), float32(datePickerCellHeight+4)
+	for i := 0; i < datePickerMonthColumns*datePickerMonthRows; i++ {
+		month := time.Month(i + 1)
+		rect := imguiBoardRect{innerX + float32(i%datePickerMonthColumns)*cellW, top + float32(i/datePickerMonthColumns)*cellH, cellW, cellH}
+		ui.Place(rect.start())
+		hit := ui.Hit("picker-month/"+strconv.Itoa(int(month)), rect.size())
+		if hit.Pressed {
+			onPick(month)
 		}
-		ink := ui.TextColor
+		selected := false
+		if st.selected != "" {
+			date := st.selected.CalendarTime()
+			selected = st.solarYear == date.Year() && month == date.Month()
+		}
+		if selected {
+			rect.inset(2, 2).box(ui.AccentSoft, ui.AccentEdge, epRadius)
+		} else if hit.Hovered {
+			rect.inset(2, 2).box(ui.HoverFill, ui.NoColor, epRadius)
+		}
+		ink := ui.Ink
 		switch {
-		case !enabled:
-			ink = ui.FaintInk
+		case selected:
+			ink = ui.AccentText
 		case hit.Hovered:
 			ink = ui.AccentText
 		}
-		if hit.Hovered && enabled {
-			imguiBoardRect{x, navY, datePickerNavButtonW, epControlHeight}.box(ui.HoverFill, ui.NoColor, epRadius)
-		}
-		imguiBoardRect{x, navY, datePickerNavButtonW, epControlHeight}.text(glyph, ink, epTitleSize, .5)
+		rect.text(tr("month."+strconv.Itoa(int(month))), ink, epFontSize, .5)
 		if hit.Focused && hit.NavVisible {
-			imguiBoardRect{x, navY, datePickerNavButtonW, epControlHeight}.inset(1, 1).box(ui.NoColor, ui.Focus, epRadius)
+			rect.inset(2, 2).box(ui.NoColor, ui.Focus, epRadius)
 		}
-		ui.Tip(tip)
 	}
-	canPrevYear, canNextYear := st.solarCanStep(0, -1), st.solarCanStep(0, 1)
-	canPrevMonth, canNextMonth := st.solarCanStep(-1, 0), st.solarCanStep(1, 0)
-	step := func(months, years int) { st.stepSolar(months, years) }
-	stepX := float32(datePickerNavButtonW + datePickerNavGap)
-	button(innerX, "«", "picker-prev-year", tr("datePicker.yearPrev"), canPrevYear, func() { step(0, -1) })
-	button(innerX+stepX, "‹", "picker-prev-month", tr("datePicker.monthPrev"), canPrevMonth, func() { step(-1, 0) })
-	right := innerX + innerW
-	button(right-datePickerNavButtonW, "»", "picker-next-year", tr("datePicker.yearNext"), canNextYear, func() { step(0, 1) })
-	button(right-datePickerNavButtonW-stepX, "›", "picker-next-month", tr("datePicker.monthNext"), canNextMonth, func() { step(1, 0) })
-	titleX := innerX + 2*stepX + 4
-	titleW := right - 2*datePickerNavButtonW - 2*stepX - 8 - titleX
-	imguiBoardRect{titleX, navY, titleW, epControlHeight}.text(st.title(), ui.Ink, 15, .5)
+}
 
-	weekY := card.y + datePickerCardHeader + 4
+// drawDatePickerYearGrid shows a 12-year page as a 4×3 grid. Selecting a year
+// returns to month view for that year.
+func drawDatePickerYearGrid(innerX, top, innerW float32, st *datePickerState, onPick func(int)) {
+	first := st.yearPageStart()
+	cellW, cellH := innerW/float32(datePickerMonthColumns), float32(datePickerCellHeight+4)
+	for i := 0; i < datePickerYearPageSize; i++ {
+		year := first + i
+		if year > pickerLastSolarYear {
+			break
+		}
+		rect := imguiBoardRect{innerX + float32(i%datePickerMonthColumns)*cellW, top + float32(i/datePickerMonthColumns)*cellH, cellW, cellH}
+		ui.Place(rect.start())
+		hit := ui.Hit("picker-year/"+strconv.Itoa(year), rect.size())
+		if hit.Pressed {
+			onPick(year)
+		}
+		selected := year == st.solarYear
+		if selected {
+			rect.inset(2, 2).box(ui.AccentSoft, ui.AccentEdge, epRadius)
+		} else if hit.Hovered {
+			rect.inset(2, 2).box(ui.HoverFill, ui.NoColor, epRadius)
+		}
+		ink := ui.Ink
+		switch {
+		case selected:
+			ink = ui.AccentText
+		case hit.Hovered:
+			ink = ui.AccentText
+		}
+		rect.text(strconv.Itoa(year), ink, epFontSize, .5)
+		if hit.Focused && hit.NavVisible {
+			rect.inset(2, 2).box(ui.NoColor, ui.Focus, epRadius)
+		}
+	}
+}
+
+// drawDatePickerDayGrid draws the weekday header and 6×7 day cells for the
+// visible month, including linked range previews and selection endpoints.
+func (v *imguiView) drawDatePickerDayGrid(innerX, weekY, innerW float32, st *datePickerState, span *datePickerRange, onPick func(tasks.Day)) {
 	cellW := innerW / 7
 	for i := range 7 {
 		ink := ui.TextColor

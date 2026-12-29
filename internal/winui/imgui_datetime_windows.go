@@ -64,7 +64,7 @@ func (v *imguiView) chooseDate(title, draft string, fallback tasks.Day, _ *bool,
 	st := &datePickerState{}
 	st.showDay(selected)
 	selectDay := st.showDay
-	v.open(title, ui.Vec{X: 480, Y: 640}, func() {
+	v.open(title, ui.Vec{X: 480, Y: 640 + datePickerViewTabsHeight}, func() {
 		var enter bool
 		if ui.Child("date-fields", ui.Vec{Y: max(1, ui.Available().Y-52)}, 0) {
 			ui.Text(tr("datePicker.dateLabel", imguiTaskDateFormat), ui.TextRegular)

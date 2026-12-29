@@ -55,7 +55,7 @@ func (f *holidayYearPickerTest) day(month, day tasks.Day) ui.Vec {
 	for i, cell := range datePickerSolarCells(d.Year(), d.Month()) {
 		if cell.day == day {
 			return ui.Vec{X: f.card.x + datePickerCardPad + (float32(i%7)+.5)*(f.card.w-2*datePickerCardPad)/7,
-				Y: f.card.y + datePickerCardHeader + 4 + datePickerWeekdayRow + (float32(i/7)+.5)*datePickerCellHeight}
+				Y: f.card.y + datePickerCardHeader + 4 + datePickerViewTabsHeight + datePickerWeekdayRow + (float32(i/7)+.5)*datePickerCellHeight}
 		}
 	}
 	f.t.Fatalf("%s is not in the displayed month %s", day, month)

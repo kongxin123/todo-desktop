@@ -33,7 +33,8 @@ func newTimelineRangePickerTest(t *testing.T, scale float32) *timelineRangePicke
 	v.timelineRangeEditor()
 	f := &timelineRangePickerTest{t: t, h: h, v: v, draw: func() { v.drawModal() },
 		// Centered 560x700 dialog: 16 padding, 42 title, 22 shortcut
-		// heading, two 40px button rows, 18 gap, 62 fields, 16 gap.
+		// heading, two 40px button rows, 18 gap, 62 fields, 16 gap,
+		// plus the 34px picker view tab row inside the card above the day grid.
 		card: imguiBoardRect{236, 306, 528, datePickerCardHeight}}
 	for frame := 0; frame < 3; frame++ {
 		h.Frame(ui.Vec{X: -100, Y: -100}, false, f.draw)
@@ -54,7 +55,7 @@ func (f *timelineRangePickerTest) day(month, day tasks.Day) ui.Vec {
 	for i, cell := range datePickerSolarCells(d.Year(), d.Month()) {
 		if cell.day == day {
 			return ui.Vec{X: f.card.x + datePickerCardPad + (float32(i%7)+.5)*(f.card.w-2*datePickerCardPad)/7,
-				Y: f.card.y + datePickerCardHeader + 4 + datePickerWeekdayRow + (float32(i/7)+.5)*datePickerCellHeight}
+				Y: f.card.y + datePickerCardHeader + 4 + datePickerViewTabsHeight + datePickerWeekdayRow + (float32(i/7)+.5)*datePickerCellHeight}
 		}
 	}
 	f.t.Fatalf("%s is not in the displayed month %s", day, month)
@@ -256,5 +257,66 @@ func TestTimelineRangePickerHoverPaintAndDPI(t *testing.T) {
 				t.Fatalf("DPI %v range click failed: %s..%s dialogs=%d", scale, f.v.timelineStart, f.v.timelineEnd, len(f.v.modals))
 			}
 		})
+	}
+}
+
+func TestTimelineRangePickerViewSwitchingKeepsDraft(t *testing.T) {
+	f := newTimelineRangePickerTest(t, 1)
+	tabW := float32((528 - 16) / 3)
+	tabY := f.card.y + 4 + epControlHeight + 2 + epControlHeight/2
+	dayTab := ui.Vec{X: f.card.x + datePickerCardPad + tabW/2, Y: tabY}
+	monthTab := ui.Vec{X: f.card.x + datePickerCardPad + tabW + tabW/2, Y: tabY}
+	yearTab := ui.Vec{X: f.card.x + datePickerCardPad + 2*tabW + tabW/2, Y: tabY}
+	prevYear := ui.Vec{X: f.card.x + datePickerCardPad + datePickerNavButtonW/2, Y: f.card.y + 4 + epControlHeight/2}
+
+	// Pick the start day, browse the year view without changing the month,
+	// return to day view, and confirm the anchor is still active.
+	f.click(f.day("2026-12-01", "2026-12-10"))
+	f.click(yearTab)
+	f.click(dayTab)
+	if f.v.requestClose() {
+		t.Fatal("leaving the picker with an unfinished draft did not guard")
+	}
+	// Close the discard confirmation with Keep editing, then complete the range.
+	f.v.close()
+	f.click(f.day("2026-12-01", "2026-12-20"))
+	f.click(ui.Vec{X: 700, Y: 710})
+	if f.v.timelineStart != "2026-12-10" || f.v.timelineEnd != "2026-12-20" || len(f.v.modals) != 0 {
+		t.Fatalf("view switching lost the draft: %s..%s dialogs=%d", f.v.timelineStart, f.v.timelineEnd, len(f.v.modals))
+	}
+	// Month view keeps the anchor while browsing to another year.
+	f = newTimelineRangePickerTest(t, 1)
+	f.click(f.day("2026-12-01", "2026-12-10"))
+	f.click(monthTab)
+	f.click(prevYear)
+	f.click(dayTab)
+	f.click(f.day("2025-12-01", "2025-12-20"))
+	f.click(ui.Vec{X: 700, Y: 710})
+	if f.v.timelineStart != "2025-12-20" || f.v.timelineEnd != "2026-12-10" || len(f.v.modals) != 0 {
+		t.Fatalf("month view browsing lost the draft: %s..%s dialogs=%d", f.v.timelineStart, f.v.timelineEnd, len(f.v.modals))
+	}
+}
+
+func TestTimelineRangePickerYearViewSelection(t *testing.T) {
+	f := newTimelineRangePickerTest(t, 1)
+	tabW := float32((528 - 16) / 3)
+	tabY := f.card.y + 4 + epControlHeight + 2 + epControlHeight/2
+	yearTab := ui.Vec{X: f.card.x + datePickerCardPad + 2*tabW + tabW/2, Y: tabY}
+	f.click(f.day("2026-12-01", "2026-12-10"))
+	f.click(yearTab)
+	// The year grid shows 2020-2031; select 2028 to jump to its month view.
+	cellW := float32((528 - 16) / 4)
+	yearX := f.card.x + datePickerCardPad + float32(8%4)*cellW + cellW/2
+	yearY := f.card.y + datePickerCardHeader + 4 + datePickerViewTabsHeight + float32(8/4)*(datePickerCellHeight+4) + (datePickerCellHeight+4)/2
+	f.click(ui.Vec{X: yearX, Y: yearY})
+	// Month view is now 2028 with the selected month highlighted; select
+	// January there, then pick the end day in the day grid.
+	monthX := f.card.x + datePickerCardPad + cellW/2
+	monthY := f.card.y + datePickerCardHeader + 4 + datePickerViewTabsHeight + (datePickerCellHeight+4)/2
+	f.click(ui.Vec{X: monthX, Y: monthY})
+	f.click(f.day("2028-01-01", "2028-01-15"))
+	f.click(ui.Vec{X: 700, Y: 710})
+	if f.v.timelineStart != "2026-12-10" || f.v.timelineEnd != "2028-01-15" || len(f.v.modals) != 0 {
+		t.Fatalf("year view selection = %s..%s dialogs=%d", f.v.timelineStart, f.v.timelineEnd, len(f.v.modals))
 	}
 }

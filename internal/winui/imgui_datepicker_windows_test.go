@@ -79,3 +79,37 @@ func TestDatePickerTitleNamesGregorianMonth(t *testing.T) {
 		t.Fatalf("Gregorian title = %q, want 2026 年 12 月", got)
 	}
 }
+
+func TestDatePickerViewStateAndYearPaging(t *testing.T) {
+	st := &datePickerState{}
+	st.showDay("2026-12-18")
+	if st.view != datePickerDayView {
+		t.Fatalf("default view = %d, want day", st.view)
+	}
+	st.setView(datePickerMonthView)
+	if st.view != datePickerMonthView {
+		t.Fatalf("setView month = %d", st.view)
+	}
+	st.setView(datePickerYearView)
+	if st.view != datePickerYearView || st.yearPageStart() != 2020 {
+		t.Fatalf("year view = %d page %d, want page 2020", st.view, st.yearPageStart())
+	}
+	if !st.stepYearPage(1) || st.solarYear != 2032 || st.yearPageStart() != 2032 {
+		t.Fatalf("next year page = %d page %d", st.solarYear, st.yearPageStart())
+	}
+	if !st.stepYearPage(-1) || st.solarYear != 2020 {
+		t.Fatalf("previous year page = %d", st.solarYear)
+	}
+	st.solarYear = pickerFirstYear
+	if st.yearPageCanStep(-1) || st.yearPageStart() != 1900 {
+		t.Fatalf("first year page = %d canPrev=%t", st.yearPageStart(), st.yearPageCanStep(-1))
+	}
+	st.solarYear = pickerLastSolarYear
+	if st.yearPageCanStep(1) {
+		t.Fatalf("last year page can step forward from %d", st.yearPageStart())
+	}
+	st.setView(datePickerView(9))
+	if st.view != datePickerYearView {
+		t.Fatalf("invalid view changed view to %d", st.view)
+	}
+}
