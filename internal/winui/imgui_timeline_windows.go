@@ -20,6 +20,20 @@ const (
 	timelineCustom
 )
 
+// timelineViewScale is the date-axis perspective chosen from the toolbar.
+// Unlike timelineRangePeriod it never changes the browsed date range; it only
+// selects the tick and grid granularity of the date axis.
+type timelineViewScale uint8
+
+const (
+	timelineScaleAuto timelineViewScale = iota
+	timelineScaleDay
+	timelineScaleWeek
+	timelineScaleMonth
+	timelineScaleQuarter
+	timelineScaleYear
+)
+
 const (
 	timelineRowHeight    = float32(38)
 	timelineHeaderHeight = float32(52)
@@ -80,6 +94,7 @@ type imguiBoardTimeline struct {
 	occurrenceRows       []tasks.Occurrence
 	axisDayWidth         float32
 	axisLanguage         string
+	axisScale            timelineViewScale
 	axisMajor, axisMinor []timelineTick
 	cells                []timelineCell
 	cellTextWidth        float32

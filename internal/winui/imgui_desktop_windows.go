@@ -37,6 +37,7 @@ type imguiView struct {
 	wheelAccum                 float32       // Fractional wheel deltas accumulate to one page.
 	timelineStart, timelineEnd tasks.Day
 	timelinePeriod             timelineRangePeriod
+	timelineAxisScale          timelineViewScale // Session-only axis granularity; never changes the date range.
 	timelineRenderedDayWidth   float32
 	timelineDayWidth           float32 // Zero fits automatically; wheel zoom is session-only geometry.
 	timelineScrollX            float32

@@ -136,16 +136,37 @@ func (v *imguiView) setTimelineRange(from, to tasks.Day, period timelineRangePer
 	return true
 }
 
-// Unit changes use the browsed date; calendar shortcuts explicitly use today.
-func (v *imguiView) setTimelineUnit(period timelineRangePeriod) {
-	if period > timelineYear {
-		return
+// The toolbar's day/week/month/quarter/year buttons switch the date-axis
+// perspective only. They never change the browsed range, zoom, scroll or
+// selection. Zero keeps the automatic, geometry-based tick density until the
+// user picks a perspective; before that, the range's own period is displayed
+// as the default perspective.
+func (v *imguiView) effectiveTimelineAxisScale() timelineViewScale {
+	if v.timelineAxisScale >= timelineScaleDay && v.timelineAxisScale <= timelineScaleYear {
+		return v.timelineAxisScale
 	}
-	anchor, _ := v.timelineRange()
-	from, to := timelinePresetRange(anchor, period)
-	v.setTimelineRange(from, to, period)
+	switch v.timelinePeriod {
+	case timelineDay:
+		return timelineScaleDay
+	case timelineWeek:
+		return timelineScaleWeek
+	case timelineQuarter:
+		return timelineScaleQuarter
+	case timelineYear:
+		return timelineScaleYear
+	default:
+		return timelineScaleMonth
+	}
 }
 
+func (v *imguiView) setTimelineAxisScale(scale timelineViewScale) {
+	if scale < timelineScaleDay || scale > timelineScaleYear {
+		return
+	}
+	v.timelineAxisScale = scale
+}
+
+// Calendar shortcuts in the range editor explicitly use today.
 func (v *imguiView) setTimelinePreset(period timelineRangePeriod) {
 	if period > timelineYear {
 		return

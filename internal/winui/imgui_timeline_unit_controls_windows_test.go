@@ -10,12 +10,15 @@ import (
 	"todo-desktop/internal/tasks"
 )
 
-func TestTimelineToolbarOffersFiveUnitsWithoutJumpingToToday(t *testing.T) {
+func TestTimelineToolbarViewButtonsOnlySwitchAxisScale(t *testing.T) {
 	runtime.LockOSThread()
 	defer runtime.UnlockOSThread()
 	h := ui.NewHeadlessWithConfig(ui.HeadlessConfig{LogicalSize: ui.Vec{X: 1180, Y: 760}})
 	defer h.Close()
-	v := &imguiView{a: &app{today: "2026-12-26", state: tasks.DefaultState()}, timelineStart: "2024-02-29", timelineEnd: "2024-03-02", timelinePeriod: timelineCustom}
+	v := &imguiView{a: &app{today: "2026-12-26", state: tasks.DefaultState()},
+		timelineStart: "2024-02-29", timelineEnd: "2024-03-02", timelinePeriod: timelineCustom,
+		timelineDayWidth: 128, timelineScrollX: 18, timelineScrollY: 9,
+		selected: tasks.Ref{TaskID: "kept", Day: "2024-03-01"}, revision: 3}
 	l := layoutTimeline(imguiBoardRect{48, 100, 1084, 608})
 	draw := func() { from, to := v.timelineRange(); v.drawTimelineToolbar(l, 0, from, to) }
 	idle := ui.Vec{X: -100, Y: -100}
@@ -24,15 +27,22 @@ func TestTimelineToolbarOffersFiveUnitsWithoutJumpingToToday(t *testing.T) {
 	}
 	width := min(float32(80), (l.rangeRow.w-250-146-40)/5)
 	for period := timelineDay; period <= timelineYear; period++ {
-		// Reset the browsed range so every button is checked against the same anchor.
-		v.timelineStart, v.timelineEnd, v.timelinePeriod = "2024-02-29", "2024-03-02", timelineCustom
 		point := ui.Vec{X: l.rangeRow.x + 250 + 12 + float32(period)*(width+4) + width/2, Y: l.rangeRow.y + 16}
 		h.Frame(point, false, draw)
 		h.Frame(point, true, draw)
 		h.Frame(point, false, draw)
-		from, to := timelinePresetRange("2024-02-29", period)
-		if v.timelineStart != from || v.timelineEnd != to || v.timelinePeriod != period {
-			t.Fatalf("unit %d selected %s..%s/%d, want %s..%s", period, v.timelineStart, v.timelineEnd, v.timelinePeriod, from, to)
+		want := timelineAxisScaleForPeriod(period)
+		if v.effectiveTimelineAxisScale() != want || v.timelineAxisScale != want {
+			t.Fatalf("view button %d selected scale %d, want %d", period, v.effectiveTimelineAxisScale(), want)
+		}
+		if v.timelineStart != "2024-02-29" || v.timelineEnd != "2024-03-02" || v.timelinePeriod != timelineCustom {
+			t.Fatalf("view button %d changed range: %s..%s/%d", period, v.timelineStart, v.timelineEnd, v.timelinePeriod)
+		}
+		if v.timelineDayWidth != 128 || v.timelineScrollX != 18 || v.timelineScrollY != 9 || v.revision != 3 {
+			t.Fatalf("view button %d changed zoom/scroll/revision: width=%g scroll=%g,%g revision=%d", period, v.timelineDayWidth, v.timelineScrollX, v.timelineScrollY, v.revision)
+		}
+		if v.selected != (tasks.Ref{TaskID: "kept", Day: "2024-03-01"}) {
+			t.Fatalf("view button %d cleared selection: %+v", period, v.selected)
 		}
 	}
 }

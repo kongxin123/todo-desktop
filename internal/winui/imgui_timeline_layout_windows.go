@@ -13,6 +13,21 @@ import (
 var timelineUnitKeys = [...]string{"timeline.unit.day", "timeline.unit.week", "timeline.unit.month", "timeline.unit.quarter", "timeline.unit.year", "timeline.custom"}
 var timelinePresetKeys = [...]string{"timeline.preset.day", "timeline.preset.week", "timeline.preset.month", "timeline.preset.quarter", "timeline.preset.year"}
 
+func timelineAxisScaleForPeriod(period timelineRangePeriod) timelineViewScale {
+	switch period {
+	case timelineDay:
+		return timelineScaleDay
+	case timelineWeek:
+		return timelineScaleWeek
+	case timelineQuarter:
+		return timelineScaleQuarter
+	case timelineYear:
+		return timelineScaleYear
+	default:
+		return timelineScaleMonth
+	}
+}
+
 type timelineLayout struct {
 	title, rangeRow, presetRow, names, axis, body, actions imguiBoardRect
 	wide                                                   bool
@@ -118,14 +133,16 @@ func (v *imguiView) drawTimelineToolbar(l timelineLayout, count int, from, to ta
 	if l.wide {
 		x := r.x + rangeWidth + 12
 		width := min(float32(80), (r.w-rangeWidth-navWidth-40)/5)
+		scale := v.effectiveTimelineAxisScale()
 		for i := 0; i < int(timelineCustom); i++ {
 			kind := ui.Plain
-			if timelineRangePeriod(i) == v.timelinePeriod {
+			period := timelineRangePeriod(i)
+			if timelineAxisScaleForPeriod(period) == scale {
 				kind = ui.SelectedTab
 			}
 			ui.Place(imguiBoardPoint(x, r.y))
 			if ui.Button(tr(timelineUnitKeys[i])+"###timeline-preset/"+strconv.Itoa(i), width, kind) {
-				v.setTimelineUnit(timelineRangePeriod(i))
+				v.setTimelineAxisScale(timelineAxisScaleForPeriod(period))
 			}
 			x += width + 4
 		}
@@ -154,25 +171,22 @@ func (v *imguiView) drawTimelineToolbar(l timelineLayout, count int, from, to ta
 	}
 	if !l.wide && l.presetRow.h > 0 {
 		r = l.presetRow
-		// Keep all five view units available in compact windows.
+		// Keep all five view perspectives available in compact windows. The
+		// range button above remains the way to pick a custom date range.
 		presetWidth := min(float32(165), r.w)
 		ui.Place(r.start())
-		period := min(int(v.timelinePeriod), len(timelineUnitKeys)-1)
-		openCustom := false
-		if ui.Combo("timeline-preset", tr(timelineUnitKeys[period]), presetWidth) {
-			for i, key := range timelineUnitKeys {
-				if ui.Option(tr(key), i == period) {
-					if i == int(timelineCustom) {
-						openCustom = true
-					} else {
-						v.setTimelineUnit(timelineRangePeriod(i))
-					}
+		scale := v.effectiveTimelineAxisScale()
+		active := int(scale) - 1
+		if active < 0 || active >= int(timelineCustom) {
+			active = 0
+		}
+		if ui.Combo("timeline-preset", tr(timelineUnitKeys[active]), presetWidth) {
+			for i := 0; i < int(timelineCustom); i++ {
+				if ui.Option(tr(timelineUnitKeys[i]), i == active) {
+					v.setTimelineAxisScale(timelineAxisScaleForPeriod(timelineRangePeriod(i)))
 				}
 			}
 			ui.EndCombo()
-		}
-		if openCustom {
-			v.timelineRangeEditor()
 		}
 	}
 }
@@ -355,9 +369,10 @@ func (v *imguiView) drawTimelinePanes(l timelineLayout, board *imguiBoardTimelin
 	// collapse the leading category header so the first task remains clickable.
 	headerShift := board.shortBodyShift(l.body.h)
 	languageID := language().ID()
-	if len(board.axisMajor) == 0 || board.axisDayWidth != dayWidth || board.axisLanguage != languageID {
-		board.axisMajor, board.axisMinor = timelineTicks(from, days, dayWidth)
-		board.axisDayWidth, board.axisLanguage = dayWidth, languageID
+	scale := v.effectiveTimelineAxisScale()
+	if len(board.axisMajor) == 0 || board.axisDayWidth != dayWidth || board.axisLanguage != languageID || board.axisScale != scale {
+		board.axisMajor, board.axisMinor = timelineTicksForScale(from, days, dayWidth, scale)
+		board.axisDayWidth, board.axisLanguage, board.axisScale = dayWidth, languageID, scale
 	}
 	// A resize during a drag invalidates its pixel/day mapping. Cancel instead
 	// of committing an unintended schedule change on mouse release.
@@ -596,28 +611,119 @@ type timelineTick struct {
 	major        bool
 }
 
-// Tick density is based only on actual geometry. Long ranges skip weeks/days
-// instead of drawing thousands of illegible labels and grid lines.
+// Tick density for the automatic perspective is based only on actual geometry.
+// Long ranges skip weeks/days instead of drawing thousands of illegible labels
+// and grid lines.
 func timelineTicks(from tasks.Day, days int, dayWidth float32) (major, minor []timelineTick) {
-	monthWidth := dayWidth * 30
-	majorUnit := 0 // months
-	if monthWidth < 70 {
-		majorUnit = 1
-	} // quarters
-	if monthWidth*3 < 70 {
-		majorUnit = 2
-	} // years
+	return timelineTicksForScale(from, days, dayWidth, timelineScaleAuto)
+}
+
+// timelineTicksForScale builds the two-row date axis. An explicit perspective
+// (day/week/month/quarter/year) fixes the granularity regardless of day width;
+// timelineScaleAuto keeps the geometry-based density.
+func timelineTicksForScale(from tasks.Day, days int, dayWidth float32, scale timelineViewScale) (major, minor []timelineTick) {
+	unit := int(scale) - 1 // 0 day, 1 week, 2 month, 3 quarter, 4 year.
+	if scale == timelineScaleAuto || unit < 0 || unit > 4 {
+		monthWidth := dayWidth * 30
+		majorUnit := 0 // months
+		if monthWidth < 70 {
+			majorUnit = 1
+		} // quarters
+		if monthWidth*3 < 70 {
+			majorUnit = 2
+		} // years
+		groups := []timelineTick{}
+		for offset := 0; offset < days; offset++ {
+			d := from.Add(offset).CalendarTime()
+			boundary := d.Day() == 1
+			label := fmt.Sprintf("%04d · %s", d.Year(), tr("month."+strconv.Itoa(int(d.Month()))))
+			if majorUnit == 1 {
+				boundary = boundary && (int(d.Month())-1)%3 == 0
+				label = fmt.Sprintf("%04d · Q%d", d.Year(), (int(d.Month())-1)/3+1)
+			}
+			if majorUnit == 2 {
+				boundary = boundary && d.Month() == 1
+				label = strconv.Itoa(d.Year())
+			}
+			if offset == 0 || boundary {
+				groups = append(groups, timelineTick{offset: offset, label: label, major: true})
+			}
+		}
+		for i := range groups {
+			end := days
+			if i+1 < len(groups) {
+				end = groups[i+1].offset
+			}
+			groups[i].span = end - groups[i].offset
+		}
+		major = groups
+		stride := 1
+		if dayWidth < 46 {
+			stride = 7
+		}
+		if dayWidth*7 < 42 {
+			stride = 30
+		}
+		if stride == 30 && monthWidth < 30 {
+			stride = 90
+		}
+		if stride == 90 && monthWidth*3 < 35 {
+			stride = 365
+		}
+		for offset := 0; offset < days; offset++ {
+			d := from.Add(offset).CalendarTime()
+			show := offset == 0
+			label := strconv.Itoa(d.Day())
+			switch stride {
+			case 1:
+				show = true
+				label = fmt.Sprintf("%02d %s", d.Day(), shortWeekday(tasks.WeekdayIndex(d)))
+			case 7:
+				show = show || tasks.WeekdayIndex(d) == 0
+				label = fmt.Sprintf("%02d/%02d", d.Month(), d.Day())
+			case 30:
+				show = show || d.Day() == 1
+				if int(d.Month()) == 1 {
+					// A new year starts with a year label so cross-year ranges
+					// read 11, 12, 2026, 02 instead of an ambiguous 01.
+					label = strconv.Itoa(d.Year())
+				} else {
+					label = fmt.Sprintf("%02d", d.Month())
+				}
+			case 90:
+				show = show || (d.Day() == 1 && (int(d.Month())-1)%3 == 0)
+				label = fmt.Sprintf("Q%d", (int(d.Month())-1)/3+1)
+			case 365:
+				show = show || (d.Day() == 1 && d.Month() == 1)
+				label = strconv.Itoa(d.Year())
+			}
+			if show {
+				minor = append(minor, timelineTick{offset: offset, label: label})
+			}
+		}
+		for i := range minor {
+			end := days
+			if i+1 < len(minor) {
+				end = minor[i+1].offset
+			}
+			minor[i].span = end - minor[i].offset
+		}
+		return
+	}
+	// Explicit perspective: the upper row groups by a coarser unit, the lower
+	// row shows the selected unit. Labels are compact because the cell width is
+	// controlled by the user's zoom, not by tick density.
 	groups := []timelineTick{}
 	for offset := 0; offset < days; offset++ {
 		d := from.Add(offset).CalendarTime()
-		boundary := d.Day() == 1
-		label := fmt.Sprintf("%04d · %s", d.Year(), tr("month."+strconv.Itoa(int(d.Month()))))
-		if majorUnit == 1 {
-			boundary = boundary && (int(d.Month())-1)%3 == 0
-			label = fmt.Sprintf("%04d · Q%d", d.Year(), (int(d.Month())-1)/3+1)
-		}
-		if majorUnit == 2 {
-			boundary = boundary && d.Month() == 1
+		boundary := false
+		label := ""
+		switch unit {
+		case 0, 1: // day/week: months on top
+			boundary = d.Day() == 1
+			label = fmt.Sprintf("%04d · %s", d.Year(), tr("month."+strconv.Itoa(int(d.Month()))))
+		default: // month/quarter/year: years on top
+			boundary = d.Day() == 1 && d.Month() == 1
 			label = strconv.Itoa(d.Year())
 		}
 		if offset == 0 || boundary {
@@ -632,43 +738,24 @@ func timelineTicks(from tasks.Day, days int, dayWidth float32) (major, minor []t
 		groups[i].span = end - groups[i].offset
 	}
 	major = groups
-	stride := 1
-	if dayWidth < 46 {
-		stride = 7
-	}
-	if dayWidth*7 < 42 {
-		stride = 30
-	}
-	if stride == 30 && monthWidth < 30 {
-		stride = 90
-	}
-	if stride == 90 && monthWidth*3 < 35 {
-		stride = 365
-	}
 	for offset := 0; offset < days; offset++ {
 		d := from.Add(offset).CalendarTime()
 		show := offset == 0
-		label := strconv.Itoa(d.Day())
-		switch stride {
-		case 1:
+		label := ""
+		switch unit {
+		case 0:
 			show = true
 			label = fmt.Sprintf("%02d %s", d.Day(), shortWeekday(tasks.WeekdayIndex(d)))
-		case 7:
+		case 1:
 			show = show || tasks.WeekdayIndex(d) == 0
 			label = fmt.Sprintf("%02d/%02d", d.Month(), d.Day())
-		case 30:
+		case 2:
 			show = show || d.Day() == 1
-			if int(d.Month()) == 1 {
-				// A new year starts with a year label so cross-year ranges
-				// read 11, 12, 2026, 02 instead of an ambiguous 01.
-				label = strconv.Itoa(d.Year())
-			} else {
-				label = fmt.Sprintf("%02d", d.Month())
-			}
-		case 90:
+			label = fmt.Sprintf("%02d", d.Month())
+		case 3:
 			show = show || (d.Day() == 1 && (int(d.Month())-1)%3 == 0)
 			label = fmt.Sprintf("Q%d", (int(d.Month())-1)/3+1)
-		case 365:
+		case 4:
 			show = show || (d.Day() == 1 && d.Month() == 1)
 			label = strconv.Itoa(d.Year())
 		}

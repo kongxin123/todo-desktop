@@ -495,7 +495,7 @@ func (v *imguiView) drawTimelineExportPNGTile(layout timelineExportLayout, offse
 	contentTop := top + timelineExportHeaderH + timelineExportGap
 	v.drawTimelineExportNamesHead(imguiBoardRect{margin, contentTop, nameWidth, timelineHeaderHeight})
 	axis := imguiBoardRect{chartX, contentTop, chartW, timelineHeaderHeight}
-	major, minor := timelineTicks(layout.from, days, dayWidth)
+	major, minor := timelineTicksForScale(layout.from, days, dayWidth, v.effectiveTimelineAxisScale())
 	v.drawTimelineAxis(axis, layout.from, days, dayWidth, axis.x, axis.w, major, minor)
 	bodyTop := contentTop + timelineHeaderHeight
 	bodyH := layout.contentHeight
@@ -662,7 +662,7 @@ func (v *imguiView) encodeTimelineExportPDF(from, to tasks.Day) ([]byte, error) 
 		chunkFrom := from.Add(startOffset)
 		chunkTo := chunkFrom.Add(chunkDays - 1)
 		chunkW := float32(chunkDays) * plan.dayWidth
-		major, minor := timelineTicks(chunkFrom, chunkDays, plan.dayWidth)
+		major, minor := timelineTicksForScale(chunkFrom, chunkDays, plan.dayWidth, v.effectiveTimelineAxisScale())
 		for rowIndex, rowChunk := range plan.rowChunks {
 			pageIndex := h*rows + rowIndex
 			if err := v.main.surface.BeginExport(appearance, canvas); err != nil {
