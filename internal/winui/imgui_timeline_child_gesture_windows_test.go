@@ -35,7 +35,7 @@ func TestTimelineChildGestureKeepsPressOccurrenceAndRejectsDrags(t *testing.T) {
 					Status: tasks.Pending, Subtasks: []tasks.Subtask{child}})
 			}
 			v := &imguiView{a: &app{today: from, state: s}, mode: imguiTimeline,
-				timelineStart: from, timelineEnd: to, timelinePeriod: timelineWeek,
+				timelineStart: from, timelineEnd: to, timelinePeriod: timelineWeek, timelineAxisScale: timelineScaleDay,
 				selected: tasks.Ref{TaskID: "parent", Day: from.Add(1)}}
 			defer v.cancelClick()
 			viewport := imguiBoardRect{48, 100, 1084, 608}

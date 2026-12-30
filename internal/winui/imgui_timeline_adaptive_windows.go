@@ -75,7 +75,7 @@ func (v *imguiView) timelineAdaptiveDisplayWidth(item tasks.TimelineItem) float3
 }
 
 func (v *imguiView) measureTimelineAdaptive(board *imguiBoardTimeline, textWidth float32) *timelineAdaptiveLayoutCache {
-	return v.measureTimelineAdaptiveGeom(board, timelineGeometry{from: board.from, to: board.to, days: timelineDayCount(board.from, board.to)}, textWidth)
+	return v.measureTimelineAdaptiveGeom(board, timelineGeometry{unit: timelineScaleDay, from: board.from, to: board.to, cells: timelineDayCount(board.from, board.to)}, textWidth)
 }
 
 func (v *imguiView) measureTimelineAdaptiveGeom(board *imguiBoardTimeline, g timelineGeometry, textWidth float32) *timelineAdaptiveLayoutCache {
@@ -89,7 +89,9 @@ func (v *imguiView) measureTimelineAdaptiveGeom(board *imguiBoardTimeline, g tim
 		displayKey ^= uint64(math.Float32bits(v.timelineAdaptiveDisplayWidth(item)))
 		displayKey *= 1099511628211
 	}
-	displayKey ^= uint64(math.Float32bits(float32(timelineDayCount(g.from, g.to))))
+	displayKey ^= uint64(math.Float32bits(float32(g.cells)))
+	displayKey *= 1099511628211
+	displayKey ^= uint64(g.unit)
 	displayKey *= 1099511628211
 	if g.hourly {
 		displayKey ^= 0x6872
@@ -104,13 +106,13 @@ func (v *imguiView) measureTimelineAdaptiveGeom(board *imguiBoardTimeline, g tim
 	for _, row := range board.rows {
 		parentWidth := timelineAdaptivePreferredTextWidth(row.task.Title)
 		for _, item := range row.items {
-			span := g.itemSpanDays(item)
+			span := g.itemSpanCells(item)
 			cached.preferredDayWidth = max(cached.preferredDayWidth, timelineAdaptiveWidthForSpan(parentWidth, 16, span))
 		}
 		for _, child := range row.task.Subtasks {
 			width := timelineAdaptivePreferredTextWidth(child.Title)
 			for _, item := range row.children[child.ID] {
-				span := g.childSpanDays(row, item)
+				span := g.childSpanCells(row, item)
 				cached.preferredDayWidth = max(cached.preferredDayWidth, timelineAdaptiveWidthForSpan(width, 28, span))
 			}
 		}
@@ -146,17 +148,19 @@ func timelineAdaptiveNameHeight(title string, nameWidth float32) float32 {
 }
 
 func (v *imguiView) layoutTimelineAdaptiveCells(board *imguiBoardTimeline, cache *timelineAdaptiveLayoutCache, nameWidth float32, from, to tasks.Day, dayWidth float32) {
-	v.layoutTimelineAdaptiveCellsGeom(board, cache, nameWidth, timelineGeometry{from: from, to: to, days: timelineDayCount(from, to), dayWidth: dayWidth})
+	v.layoutTimelineAdaptiveCellsGeom(board, cache, nameWidth, timelineGeometry{unit: timelineScaleDay, from: from, to: to, cells: timelineDayCount(from, to), dayWidth: dayWidth})
 }
 
 func (v *imguiView) layoutTimelineAdaptiveCellsGeom(board *imguiBoardTimeline, cache *timelineAdaptiveLayoutCache, nameWidth float32, g timelineGeometry) {
-	if board.cellAdaptive && cache.laidOut && cache.nameWidth == nameWidth && cache.dayWidth == g.dayWidth && board.cellHourly == g.hourly && board.cellFrom == g.from {
+	if board.cellAdaptive && cache.laidOut && cache.nameWidth == nameWidth && cache.dayWidth == g.dayWidth &&
+		board.cellHourly == g.hourly && board.cellFrom == g.from && board.cellUnit == g.unit && board.cellCells == g.cells {
 		return
 	}
 	cache.nameWidth, cache.dayWidth, cache.laidOut = nameWidth, g.dayWidth, true
 	board.cellAdaptive = true
 	board.cellTextWidth, board.cellScale = cache.textWidth, cache.scale
 	board.cellFrom, board.cellTo, board.cellDayWidth, board.cellHourly = g.from, g.to, g.dayWidth, g.hourly
+	board.cellUnit, board.cellCells = g.unit, g.cells
 	board.cells = make([]timelineCell, len(board.lines))
 	board.contentHeight = 0
 	for index, line := range board.lines {
@@ -168,7 +172,7 @@ func (v *imguiView) layoutTimelineAdaptiveCellsGeom(board *imguiBoardTimeline, c
 			// day at a range edge still needs enough vertical space for its text.
 			parentWidth := cache.textWidth + 60 - 16
 			for _, item := range row.items {
-				if span := g.itemSpanDays(item); span > 0 {
+				if span := g.itemSpanCells(item); span > 0 {
 					width := max(span*g.dayWidth, v.timelineAdaptiveDisplayWidth(item))
 					parentWidth = min(parentWidth, max(float32(1), width-16))
 				}

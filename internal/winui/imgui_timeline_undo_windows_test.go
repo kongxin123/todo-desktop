@@ -32,7 +32,7 @@ func newTimelineUndoView(t *testing.T, from, to tasks.Day, list ...tasks.Task) *
 		t.Fatal(err)
 	}
 	return &imguiView{a: &app{store: store, state: store.Snapshot(), today: from}, mode: imguiTimeline,
-		timelineStart: from, timelineEnd: to, timelinePeriod: timelineCustom}
+		timelineStart: from, timelineEnd: to, timelinePeriod: timelineCustom, timelineAxisScale: timelineScaleDay}
 }
 
 // Drag a one-off task two days right, then use the footer undo to restore it.

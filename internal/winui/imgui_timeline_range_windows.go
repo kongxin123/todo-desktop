@@ -155,6 +155,8 @@ func (v *imguiView) effectiveTimelineAxisScale() timelineViewScale {
 	case timelineYear:
 		return timelineScaleYear
 	default:
+		// Month ranges and custom ranges use month cells by default; the
+		// toolbar buttons switch to another cell unit without changing range.
 		return timelineScaleMonth
 	}
 }

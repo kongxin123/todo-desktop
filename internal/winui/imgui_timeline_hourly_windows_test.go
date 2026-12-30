@@ -36,7 +36,7 @@ func TestTimelineHourlyGeometryPlacesBlocksByTaskTime(t *testing.T) {
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			const dayWidth = float32(960)
-			g := timelineGeometry{from: day, to: day, days: 1, dayWidth: dayWidth, hourly: true}
+			g := timelineGeometry{unit: timelineScaleDay, from: day, to: day, cells: 1, dayWidth: dayWidth, hourly: true}
 			bar, ok := g.barRect(imguiBoardRect{40, 20, dayWidth, timelineRowHeight}, tc.item)
 			if !ok {
 				t.Fatal("hourly block is not visible")
@@ -65,7 +65,7 @@ func TestTimelineHourlyChildGeometryUsesEffectiveTimes(t *testing.T) {
 		}
 		row.children[child.ID] = []tasks.SubtaskTimelineItem{{Occurrence: anchor, Subtask: child, Start: start, End: end}}
 	}
-	g := timelineGeometry{from: day, to: day, days: 1, dayWidth: dayWidth, hourly: true}
+	g := timelineGeometry{unit: timelineScaleDay, from: day, to: day, cells: 1, dayWidth: dayWidth, hourly: true}
 	for _, tc := range []struct {
 		id         string
 		start, end float64
@@ -94,21 +94,21 @@ func TestTimelineDisplayStartTrimsLeadingEmptyDatesOnly(t *testing.T) {
 			"c": {{Start: "2026-12-08", End: "2026-12-09"}},
 		}}},
 	}
-	if got := timelineDisplayStart(board, from, to, false); got != "2026-12-08" {
+	if got := timelineDisplayStart(board, from, to, timelineScaleDay, false); got != "2026-12-08" {
 		t.Fatalf("display start = %s, want earliest parent/child start 2026-12-08", got)
 	}
 	// A task that started before the range is clipped to the range start, so
 	// nothing is trimmed.
 	board.items[0].Start = "2026-11-20"
-	if got := timelineDisplayStart(board, from, to, false); got != from {
+	if got := timelineDisplayStart(board, from, to, timelineScaleDay, false); got != from {
 		t.Fatalf("display start with clipped task = %s, want range start %s", got, from)
 	}
 	// Empty boards keep the full range; the hourly axis never trims.
 	empty := &imguiBoardTimeline{from: from, to: to}
-	if got := timelineDisplayStart(empty, from, to, false); got != from {
+	if got := timelineDisplayStart(empty, from, to, timelineScaleDay, false); got != from {
 		t.Fatalf("empty board display start = %s, want %s", got, from)
 	}
-	if got := timelineDisplayStart(board, from, to, true); got != from {
+	if got := timelineDisplayStart(board, from, to, timelineScaleDay, true); got != from {
 		t.Fatalf("hourly display start = %s, want %s", got, from)
 	}
 }
@@ -156,7 +156,7 @@ func TestTimelineSingleDayRangeUsesHourlyAxis(t *testing.T) {
 	board := v.boardTimeline(day, day)
 	cell := timelineSubtasksTestCell(t, board, "timed")
 	item := board.items[0]
-	g := timelineGeometry{from: day, to: day, days: 1, dayWidth: dayWidth, hourly: true}
+	g := timelineGeometry{unit: timelineScaleDay, from: day, to: day, cells: 1, dayWidth: dayWidth, hourly: true}
 	bar, ok := g.barRect(imguiBoardRect{l.body.x, l.body.y + cell.top, dayWidth, cell.parentHeight()}, item)
 	if !ok {
 		t.Fatal("hourly block is not visible")
@@ -200,7 +200,7 @@ func TestTimelineMultiDayRangeTrimsLeadingEmptyDates(t *testing.T) {
 	s := tasks.DefaultState()
 	s.Tasks = []tasks.Task{{ID: "late", Title: "Late task", Start: "2026-12-20", Deadline: "2026-12-22", Status: tasks.Pending}}
 	v := &imguiView{a: &app{today: from, state: s}, mode: imguiTimeline,
-		timelineStart: from, timelineEnd: to, timelinePeriod: timelineMonth}
+		timelineStart: from, timelineEnd: to, timelinePeriod: timelineMonth, timelineAxisScale: timelineScaleDay}
 	defer v.cancelClick()
 	viewport := imguiBoardRect{48, 100, 1084, 608}
 	draw := func() { v.drawBoardTimeline(viewport) }
@@ -218,7 +218,7 @@ func TestTimelineMultiDayRangeTrimsLeadingEmptyDates(t *testing.T) {
 	}
 	board := v.boardTimeline(from, to)
 	cell := timelineSubtasksTestCell(t, board, "late")
-	g := timelineGeometry{from: "2026-12-20", to: to, days: 12, dayWidth: dayWidth}
+	g := timelineGeometry{unit: timelineScaleDay, from: "2026-12-20", to: to, cells: 12, dayWidth: dayWidth}
 	bar, ok := g.barRect(imguiBoardRect{l.body.x, l.body.y + cell.top, 12 * dayWidth, cell.parentHeight()}, board.items[0])
 	if !ok || bar.x != l.body.x || math.Abs(float64(bar.w-3*dayWidth)) > 1 {
 		t.Fatalf("late task block = %+v, want first column width 3 days %.2f", bar, 3*dayWidth)
@@ -242,6 +242,7 @@ func TestTimelineHourlyDragShiftsClockTimesAndUndoes(t *testing.T) {
 	const day = tasks.Day("2026-12-10")
 	v := newTimelineUndoView(t, day, day,
 		tasks.Task{ID: "timed", Title: "Timed", Start: day, Clock: "09:00", Deadline: day, DeadlineClock: "11:00", Status: tasks.Pending})
+	v.timelineAxisScale = timelineScaleDay
 	defer v.cancelClick()
 	viewport := imguiBoardRect{48, 100, 1084, 608}
 	draw := func() { v.drawBoardTimeline(viewport) }
@@ -302,4 +303,155 @@ func TestRescheduleTaskTimesValidatesAndKeepsOtherData(t *testing.T) {
 	if got := s.Tasks[0]; got.Clock != "10:00" || got.DeadlineClock != "12:00" {
 		t.Fatalf("rejected reschedule mutated the task: %+v", got)
 	}
+}
+
+// In month view each column is a month, not a day: the current month range is
+// one month cell, and the today badge/guide do not appear.
+func TestTimelineMonthViewUsesMonthCellsAndHidesToday(t *testing.T) {
+	runtime.LockOSThread()
+	defer runtime.UnlockOSThread()
+	h := ui.NewHeadlessWithConfig(ui.HeadlessConfig{LogicalSize: ui.Vec{X: 1180, Y: 760}})
+	defer h.Close()
+	const from, to = tasks.Day("2026-12-01"), tasks.Day("2026-12-31")
+	s := tasks.DefaultState()
+	s.Tasks = []tasks.Task{{ID: "mid", Title: "Mid month", Start: "2026-12-10", Deadline: "2026-12-20", Status: tasks.Pending}}
+	v := &imguiView{a: &app{today: "2026-12-15", state: s}, mode: imguiTimeline,
+		timelineStart: from, timelineEnd: to, timelinePeriod: timelineMonth}
+	defer v.cancelClick()
+	viewport := imguiBoardRect{48, 100, 1084, 608}
+	draw := func() { v.drawBoardTimeline(viewport) }
+	for frame := 0; frame < 3; frame++ {
+		h.Frame(ui.Vec{X: -100, Y: -100}, false, draw)
+	}
+	l := layoutTimeline(viewport)
+	dayWidth := v.timelineRenderedDayWidth
+	if v.effectiveTimelineAxisScale() != timelineScaleMonth {
+		t.Fatalf("month period default scale = %d, want month", v.effectiveTimelineAxisScale())
+	}
+	// The single month cell fills the whole date pane.
+	if math.Abs(float64(dayWidth-(l.body.w-.5))) > 1 {
+		t.Fatalf("month cell width = %g, want pane width %g", dayWidth, l.body.w-.5)
+	}
+	board := v.boardTimeline(from, to)
+	cell := timelineSubtasksTestCell(t, board, "mid")
+	g := timelineGeometry{unit: timelineScaleMonth, from: from, to: to, cells: 1, dayWidth: dayWidth}
+	bar, ok := g.barRect(imguiBoardRect{l.body.x, l.body.y + cell.top, dayWidth, cell.parentHeight()}, board.items[0])
+	if !ok || bar.x != l.body.x || math.Abs(float64(bar.w-dayWidth)) > 1 {
+		t.Fatalf("task inside the month cell = %+v, want the whole cell width %g", bar, dayWidth)
+	}
+	if board.axisHourly || len(board.axisMinor) != 1 || board.axisMinor[0].label != "12 月" {
+		t.Fatalf("month axis = %+v (hourly=%t), want one month label", board.axisMinor, board.axisHourly)
+	}
+	// No today badge or today guide is drawn in month view.
+	if g.showsTodayMarker() {
+		t.Fatal("month cells must not show the today marker")
+	}
+	// No today badge is drawn on the axis row in month view. In day view the
+	// badge's accent-soft rounded box sits on the lower axis row at the today
+	// column; the month view's lower row carries only the month label.
+	dayView := &imguiView{a: &app{today: "2026-12-15", state: s}, mode: imguiTimeline,
+		timelineStart: from, timelineEnd: to, timelinePeriod: timelineMonth, timelineAxisScale: timelineScaleDay}
+	defer dayView.cancelClick()
+	dayViewDraw := func() { dayView.drawBoardTimeline(viewport) }
+	for frame := 0; frame < 3; frame++ {
+		h.Frame(ui.Vec{X: -100, Y: -100}, false, dayViewDraw)
+	}
+	dayL := layoutTimeline(viewport)
+	dayW := dayView.timelineRenderedDayWidth
+	badge := ui.Vec{X: dayL.axis.x + 14.5*dayW, Y: dayL.axis.y + 37}
+	soft := ui.ResolvePaint(ui.AccentSoft)
+	found := false
+	for _, paint := range h.SolidPaintsAt(badge) {
+		found = found || paint == soft
+	}
+	if !found {
+		t.Fatalf("day view did not paint the today badge at %+v: paints=%#v", badge, h.SolidPaintsAt(badge))
+	}
+	if dayGeometry := (timelineGeometry{unit: timelineScaleDay, from: from, to: to, cells: 31, dayWidth: dayW}); !dayGeometry.showsTodayMarker() {
+		t.Fatal("day cells must show the today marker")
+	}
+}
+
+// In week view a week range is one week cell and tasks map to the cell of
+// their week; switching units changes the cell width without changing range.
+func TestTimelineWeekViewUsesWeekCells(t *testing.T) {
+	runtime.LockOSThread()
+	defer runtime.UnlockOSThread()
+	h := ui.NewHeadlessWithConfig(ui.HeadlessConfig{LogicalSize: ui.Vec{X: 1180, Y: 760}})
+	defer h.Close()
+	const from, to = tasks.Day("2026-12-21"), tasks.Day("2026-12-27")
+	s := tasks.DefaultState()
+	s.Tasks = []tasks.Task{{ID: "wed", Title: "Wednesday", Start: "2026-12-23", Deadline: "2026-12-24", Status: tasks.Pending}}
+	v := &imguiView{a: &app{today: "2026-12-23", state: s}, mode: imguiTimeline,
+		timelineStart: from, timelineEnd: to, timelinePeriod: timelineWeek}
+	defer v.cancelClick()
+	viewport := imguiBoardRect{48, 100, 1084, 608}
+	draw := func() { v.drawBoardTimeline(viewport) }
+	for frame := 0; frame < 3; frame++ {
+		h.Frame(ui.Vec{X: -100, Y: -100}, false, draw)
+	}
+	l := layoutTimeline(viewport)
+	dayWidth := v.timelineRenderedDayWidth
+	if math.Abs(float64(dayWidth-(l.body.w-.5))) > 1 {
+		t.Fatalf("week cell width = %g, want pane width %g", dayWidth, l.body.w-.5)
+	}
+	board := v.boardTimeline(from, to)
+	cell := timelineSubtasksTestCell(t, board, "wed")
+	g := timelineGeometry{unit: timelineScaleWeek, from: from, to: to, cells: 1, dayWidth: dayWidth}
+	bar, ok := g.barRect(imguiBoardRect{l.body.x, l.body.y + cell.top, dayWidth, cell.parentHeight()}, board.items[0])
+	if !ok || bar.x != l.body.x || math.Abs(float64(bar.w-dayWidth)) > 1 {
+		t.Fatalf("task inside the week cell = %+v, want the whole week cell %g", bar, dayWidth)
+	}
+	if board.axisHourly || len(board.axisMinor) != 1 || board.axisMinor[0].label != "12/21" {
+		t.Fatalf("week axis = %+v, want one week label 12/21", board.axisMinor)
+	}
+	if g.showsTodayMarker() {
+		t.Fatal("week cells must not show the today marker")
+	}
+}
+
+// Month view drags move tasks by whole months; a task on Jan 31 clamps to the
+// last day of the target month.
+func TestTimelineMonthViewDragShiftsByMonths(t *testing.T) {
+	runtime.LockOSThread()
+	defer runtime.UnlockOSThread()
+	h := ui.NewHeadlessWithConfig(ui.HeadlessConfig{LogicalSize: ui.Vec{X: 1180, Y: 760}})
+	defer h.Close()
+	const from, to = tasks.Day("2026-12-01"), tasks.Day("2027-01-31")
+	v := newTimelineUndoView(t, from, to,
+		tasks.Task{ID: "jan", Title: "Jan task", Start: "2027-01-31", Deadline: "2027-01-31", Status: tasks.Pending},
+		tasks.Task{ID: "dec", Title: "Dec task", Start: "2026-12-10", Deadline: "2026-12-20", Status: tasks.Pending})
+	v.timelineAxisScale = timelineScaleMonth
+	defer v.cancelClick()
+	viewport := imguiBoardRect{48, 100, 1084, 608}
+	draw := func() { v.drawBoardTimeline(viewport) }
+	for frame := 0; frame < 3; frame++ {
+		h.Frame(ui.Vec{X: -100, Y: -100}, false, draw)
+	}
+	l := layoutTimeline(viewport)
+	width := v.timelineRenderedDayWidth
+	// Two month cells: Dec (index 0) and Jan (index 1). Drag the Jan task
+	// left one month cell.
+	cell := timelineSubtasksTestCell(t, v.boardTimeline(from, to), "jan")
+	press := ui.Vec{X: l.body.x + width*1.5, Y: l.body.y + cell.top + timelineRowHeight/2}
+	h.Frame(press, false, draw)
+	h.Frame(press, true, draw)
+	if v.timelineDrag == nil || v.timelineDrag.kind != timelineMove {
+		t.Fatalf("month drag did not start on the Jan cell: drag=%+v", v.timelineDrag)
+	}
+	motion := ui.Vec{X: press.X - width*0.9, Y: press.Y}
+	h.Frame(motion, true, draw)
+	if d := v.timelineDrag; d != nil {
+		t.Logf("month drag delta=%d preview=%s..%s", d.delta, d.previewStart, d.previewDeadline)
+	}
+	h.Frame(motion, false, draw)
+	for _, task := range v.a.state.Tasks {
+		if task.ID == "jan" {
+			if task.Start != "2026-12-31" || task.Deadline != "2026-12-31" {
+				t.Fatalf("month drag moved Jan 31 to %s..%s, want 2026-12-31 clamped", task.Start, task.Deadline)
+			}
+			return
+		}
+	}
+	t.Fatal("Jan task missing after drag")
 }

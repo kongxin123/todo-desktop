@@ -188,7 +188,7 @@ func mergeTimelineChildHit(a, b ui.HitState) ui.HitState {
 // the parent interval entirely. Every occurrence owns its visible block, label,
 // tooltip and input target; no white label card or detached date track exists.
 func (v *imguiView) drawTimelineChildContent(row imguiBoardRect, parent imguiTimelineTaskRow, child tasks.Subtask, from, to tasks.Day, dayWidth, textX, textWidth float32) {
-	v.drawTimelineChildContentGeom(row, parent, child, timelineGeometry{from: from, to: to, days: timelineDayCount(from, to), dayWidth: dayWidth}, textX, textWidth)
+	v.drawTimelineChildContentGeom(row, parent, child, timelineGeometry{unit: timelineScaleDay, from: from, to: to, rangeFrom: from, cells: timelineDayCount(from, to), dayWidth: dayWidth}, textX, textWidth)
 }
 
 func (v *imguiView) drawTimelineChildContentGeom(row imguiBoardRect, parent imguiTimelineTaskRow, child tasks.Subtask, g timelineGeometry, textX, textWidth float32) {

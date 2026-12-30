@@ -26,18 +26,20 @@ type timelineCell struct {
 // date block can show at the current day width. A short block reserves only a
 // compact row; an inherited or long block still wraps its full title.
 func (b *imguiBoardTimeline) layoutCells(textWidth float32, from, to tasks.Day, dayWidth float32) {
-	b.layoutCellsGeom(textWidth, timelineGeometry{from: from, to: to, days: timelineDayCount(from, to), dayWidth: dayWidth})
+	b.layoutCellsGeom(textWidth, timelineGeometry{unit: timelineScaleDay, from: from, to: to, cells: timelineDayCount(from, to), dayWidth: dayWidth})
 }
 
 func (b *imguiBoardTimeline) layoutCellsGeom(textWidth float32, g timelineGeometry) {
 	scale := ui.QuantizedPixels(100)
 	if b.cells != nil && !b.cellAdaptive && b.cellTextWidth == textWidth && b.cellScale == scale &&
-		b.cellFrom == g.from && b.cellTo == g.to && b.cellDayWidth == g.dayWidth && b.cellHourly == g.hourly {
+		b.cellFrom == g.from && b.cellTo == g.to && b.cellDayWidth == g.dayWidth && b.cellHourly == g.hourly &&
+		b.cellUnit == g.unit && b.cellCells == g.cells {
 		return
 	}
 	b.cellAdaptive = false
 	b.cellTextWidth, b.cellScale = textWidth, scale
 	b.cellFrom, b.cellTo, b.cellDayWidth, b.cellHourly = g.from, g.to, g.dayWidth, g.hourly
+	b.cellUnit, b.cellCells = g.unit, g.cells
 	b.cells = make([]timelineCell, len(b.lines))
 	b.contentHeight = 0
 	for index, line := range b.lines {
@@ -101,7 +103,7 @@ func (b *imguiBoardTimeline) shortBodyShift(viewportHeight float32) float32 {
 // can enter or leave the viewport during a drag. Only marker bounds are previews;
 // the original occurrence remains the action/status reference, including fallback.
 func timelineChildPreview(parent imguiTimelineTaskRow, drag *imguiTimelineDrag, from, to tasks.Day) imguiTimelineTaskRow {
-	return timelineChildPreviewGeom(parent, drag, timelineGeometry{from: from, to: to, days: timelineDayCount(from, to)})
+	return timelineChildPreviewGeom(parent, drag, timelineGeometry{unit: timelineScaleDay, from: from, to: to, rangeFrom: from, cells: timelineDayCount(from, to)})
 }
 
 func timelineChildPreviewGeom(parent imguiTimelineTaskRow, drag *imguiTimelineDrag, g timelineGeometry) imguiTimelineTaskRow {
@@ -132,7 +134,7 @@ func timelineChildPreviewGeom(parent imguiTimelineTaskRow, drag *imguiTimelineDr
 }
 
 func (v *imguiView) drawTimelineTaskCell(row imguiBoardRect, cell timelineCell, taskRow imguiTimelineTaskRow, from, to tasks.Day, dayWidth, textX, textWidth float32, major, minor []timelineTick) {
-	v.drawTimelineTaskCellGeom(row, cell, taskRow, timelineGeometry{from: from, to: to, days: timelineDayCount(from, to), dayWidth: dayWidth}, textX, textWidth)
+	v.drawTimelineTaskCellGeom(row, cell, taskRow, timelineGeometry{unit: timelineScaleDay, from: from, to: to, rangeFrom: from, cells: timelineDayCount(from, to), dayWidth: dayWidth}, textX, textWidth)
 }
 
 func (v *imguiView) drawTimelineTaskCellGeom(row imguiBoardRect, cell timelineCell, taskRow imguiTimelineTaskRow, g timelineGeometry, textX, textWidth float32) {

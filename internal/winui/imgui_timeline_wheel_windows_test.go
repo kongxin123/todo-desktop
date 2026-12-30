@@ -35,7 +35,7 @@ func newTimelineWheelFixture(t *testing.T, scale float32) *timelineWheelFixture 
 			Start: from, Deadline: to, Status: tasks.Pending})
 	}
 	v := &imguiView{a: &app{today: from, state: s}, mode: imguiTimeline,
-		timelineStart: from, timelineEnd: to, timelinePeriod: timelineYear}
+		timelineStart: from, timelineEnd: to, timelinePeriod: timelineYear, timelineAxisScale: timelineScaleDay}
 	t.Cleanup(v.cancelClick)
 	f := &timelineWheelFixture{t: t, h: h, v: v, rect: imguiBoardRect{48, 100, 1084, 608}}
 	var err error

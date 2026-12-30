@@ -124,7 +124,7 @@ func TestTimelineDisplayResizeAtScrollLimitDoesNotCancelItself(t *testing.T) {
 		{ID: "parent", Title: "Task", Start: to, Deadline: to, Status: tasks.Pending},
 	}
 	v := &imguiView{a: &app{today: from, state: s}, mode: imguiTimeline,
-		timelineStart: from, timelineEnd: to, timelinePeriod: timelineWeek}
+		timelineStart: from, timelineEnd: to, timelinePeriod: timelineWeek, timelineAxisScale: timelineScaleDay}
 	defer v.cancelClick()
 	viewport := imguiBoardRect{48, 100, 1084, 608}
 	draw := func() { v.drawBoardTimeline(viewport) }
@@ -213,7 +213,7 @@ func TestTimelineTitleOverflowReservesBothScrollbarsWithoutChangingDates(t *test
 		s.Tasks = append(s.Tasks, tasks.Task{ID: fmt.Sprintf("task-%02d", i), Title: "Task", Start: day, Deadline: day, Status: tasks.Pending})
 	}
 	v := &imguiView{a: &app{today: from, state: s}, mode: imguiTimeline,
-		timelineStart: from, timelineEnd: to, timelinePeriod: timelineWeek}
+		timelineStart: from, timelineEnd: to, timelinePeriod: timelineWeek, timelineAxisScale: timelineScaleDay}
 	defer v.cancelClick()
 	viewport := imguiBoardRect{48, 100, 1084, 881.6} // Content fits until the title adds a horizontal scrollbar.
 	ref := tasks.Ref{TaskID: "task-17", Day: to}

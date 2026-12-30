@@ -330,10 +330,11 @@ func timelineExportRowChunks(cells []timelineCell, lineCount int, bodyHeight flo
 // wrapping uses the active font.
 type timelineExportLayout struct {
 	board         *imguiBoardTimeline
-	from, to      tasks.Day // Displayed chart range: leading empty dates are trimmed.
+	from, to      tasks.Day // Displayed chart range: leading empty cells are trimmed.
 	rangeFrom     tasks.Day // Selected range shown in the header summary.
 	rangeTo       tasks.Day
-	days          int
+	unit          timelineViewScale
+	cells         int
 	dayWidth      float32
 	hourly        bool
 	textWidth     float32
@@ -353,14 +354,14 @@ func (v *imguiView) measureTimelineExport(from, to tasks.Day, dayWidth, nameWidt
 		board.layoutCellsGeom(textWidth, geom)
 	}
 	return timelineExportLayout{
-		board: board, from: geom.from, to: to, rangeFrom: from, rangeTo: to, days: geom.days,
+		board: board, from: geom.from, to: to, rangeFrom: from, rangeTo: to, unit: geom.unit, cells: geom.cells,
 		dayWidth: dayWidth, hourly: geom.hourly,
 		textWidth: textWidth, nameWidth: nameWidth, contentHeight: board.contentHeight,
 	}
 }
 
 func (layout timelineExportLayout) geometry() timelineGeometry {
-	return timelineGeometry{from: layout.from, to: layout.to, days: layout.days, dayWidth: layout.dayWidth, hourly: layout.hourly}
+	return timelineGeometry{unit: layout.unit, from: layout.from, to: layout.to, rangeFrom: layout.rangeFrom, cells: layout.cells, dayWidth: layout.dayWidth, hourly: layout.hourly}
 }
 
 // exportMeasureFrame opens a 1x1 offscreen frame to run text measurement and
@@ -389,7 +390,7 @@ func (v *imguiView) encodeTimelineExportPNG(from, to tasks.Day) ([]byte, error) 
 	// measure the geometry once to size the chart columns.
 	board := v.boardTimeline(from, to)
 	geom := v.timelineRangeGeometry(board, from, to)
-	days := geom.days
+	days := geom.cells
 	nameWidth := timelineExportNameW
 	dayWidth, ok := timelineExportPNGDayWidth(days, appearance.Scale, nameWidth, timelineExportMargin)
 	if !ok {
@@ -502,7 +503,7 @@ func (v *imguiView) drawTimelineExportNamesHead(r imguiBoardRect) {
 func (v *imguiView) drawTimelineExportPNGTile(layout timelineExportLayout, offsetY, tileHeight float32) {
 	board := layout.board
 	margin, nameWidth := timelineExportMargin, timelineExportNameW
-	dayWidth, days := layout.dayWidth, layout.days
+	dayWidth, days := layout.dayWidth, layout.cells
 	g := layout.geometry()
 	chartX := margin + nameWidth
 	chartW := float32(days) * dayWidth
@@ -537,10 +538,7 @@ func (v *imguiView) drawTimelineExportPNGTile(layout timelineExportLayout, offse
 }
 
 func (v *imguiView) timelineExportAxisTicks(g timelineGeometry) (major, minor []timelineTick) {
-	if g.hourly {
-		return timelineHourTicks(g.from, g.dayWidth)
-	}
-	return timelineTicksForScale(g.from, g.days, g.dayWidth, v.effectiveTimelineAxisScale())
+	return g.axisTicks()
 }
 
 // drawTimelineExportChartBody paints the grid and the selected rows. Cell
@@ -600,7 +598,7 @@ type timelineExportPDFPlan struct {
 func (v *imguiView) planTimelineExportPDF(from, to tasks.Day, appearance ui.Appearance) (timelineExportPDFPlan, error) {
 	board := v.boardTimeline(from, to)
 	geom := v.timelineRangeGeometry(board, from, to)
-	days := geom.days
+	days := geom.cells
 	margin := timelineExportMargin
 	namesWidth := timelineExportNameW
 	chartX := margin + namesWidth + 1
@@ -676,7 +674,7 @@ func (v *imguiView) encodeTimelineExportPDF(from, to tasks.Day) ([]byte, error) 
 		return nil, err
 	}
 	appearance = plan.appearance
-	days := plan.layout.days
+	days := plan.layout.cells
 	board := plan.layout.board
 	rows := max(1, len(plan.rowChunks))
 	savedSelected := v.selected
@@ -687,10 +685,10 @@ func (v *imguiView) encodeTimelineExportPDF(from, to tasks.Day) ([]byte, error) 
 	for h := 0; h < plan.horizontal; h++ {
 		startOffset := h * plan.columns
 		chunkDays := min(plan.columns, days-startOffset)
-		chunkFrom := plan.layout.from.Add(startOffset)
-		chunkTo := chunkFrom.Add(chunkDays - 1)
+		chunkFrom := timelineCellAdd(plan.layout.unit, plan.layout.from, startOffset)
+		chunkTo := min(plan.layout.to, timelineCellEnd(plan.layout.unit, timelineCellAdd(plan.layout.unit, chunkFrom, chunkDays-1)))
 		chunkW := float32(chunkDays) * plan.dayWidth
-		chunk := timelineGeometry{from: chunkFrom, to: chunkTo, days: chunkDays, dayWidth: plan.dayWidth, hourly: plan.layout.hourly}
+		chunk := timelineGeometry{unit: plan.layout.unit, from: chunkFrom, to: chunkTo, rangeFrom: plan.layout.rangeFrom, cells: chunkDays, dayWidth: plan.dayWidth, hourly: plan.layout.hourly}
 		major, minor := v.timelineExportAxisTicks(chunk)
 		for rowIndex, rowChunk := range plan.rowChunks {
 			pageIndex := h*rows + rowIndex

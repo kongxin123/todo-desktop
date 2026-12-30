@@ -47,7 +47,8 @@ type imguiTimelineDrag struct {
 	barX, barY            float32
 	barW, barH            float32
 	dayWidth              float32
-	hourly                bool // Single-day time axis: drag shifts clock times instead of dates.
+	unit                  timelineViewScale // Drag step: one cell of the current view unit.
+	hourly                bool              // Single-day time axis: drag shifts clock times instead of dates.
 	originalWidth         float32
 	previewWidth          float32
 	minimumWidth          float32
@@ -100,6 +101,8 @@ type imguiBoardTimeline struct {
 	axisDayWidth         float32
 	axisLanguage         string
 	axisScale            timelineViewScale
+	axisUnit             timelineViewScale
+	axisCells            int
 	axisHourly           bool
 	axisFrom             tasks.Day
 	axisMajor, axisMinor []timelineTick
@@ -109,6 +112,8 @@ type imguiBoardTimeline struct {
 	cellFrom, cellTo     tasks.Day
 	cellDayWidth         float32
 	cellHourly           bool
+	cellUnit             timelineViewScale
+	cellCells            int
 	contentHeight        float32
 	cellAdaptive         bool
 	adaptiveLayout       *timelineAdaptiveLayoutCache
@@ -321,20 +326,24 @@ func (v *imguiView) updateTimelineDrag() {
 		return
 	}
 	drag.delta = delta
+	unit := drag.unit
+	if unit < timelineScaleDay || unit > timelineScaleYear {
+		unit = timelineScaleDay
+	}
 	start, deadline := drag.originalStart, drag.originalDeadline
 	legacyReversed := start != "" && deadline != "" && deadline < start
 	switch drag.kind {
 	case timelineMove:
 		if start != "" {
 			var ok bool
-			start, ok = timelineShiftDay(start, drag.delta)
+			start, ok = timelineShiftUnit(unit, start, drag.delta)
 			if !ok {
 				return
 			}
 		}
 		if !legacyReversed && deadline != "" {
 			var ok bool
-			deadline, ok = timelineShiftDay(deadline, drag.delta)
+			deadline, ok = timelineShiftUnit(unit, deadline, drag.delta)
 			if !ok {
 				return
 			}
@@ -345,7 +354,7 @@ func (v *imguiView) updateTimelineDrag() {
 			base = deadline
 		}
 		var ok bool
-		start, ok = timelineShiftDay(base, drag.delta)
+		start, ok = timelineShiftUnit(unit, base, drag.delta)
 		if !ok {
 			return
 		}

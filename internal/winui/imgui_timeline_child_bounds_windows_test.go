@@ -32,7 +32,7 @@ func TestTimelineChildDeadlineBeyondParentDeadlineIsNotClipped(t *testing.T) {
 	s := tasks.DefaultState()
 	s.Tasks = []tasks.Task{parent}
 	v := &imguiView{a: &app{today: from, state: s}, mode: imguiTimeline,
-		timelineStart: from, timelineEnd: to, timelinePeriod: timelineCustom}
+		timelineStart: from, timelineEnd: to, timelinePeriod: timelineCustom, timelineAxisScale: timelineScaleDay}
 	viewport := imguiBoardRect{48, 100, 1084, 608}
 	timelineChildBoundsTheme(h)
 	draw := func() { v.drawBoardTimeline(viewport) }
@@ -45,7 +45,7 @@ func TestTimelineChildDeadlineBeyondParentDeadlineIsNotClipped(t *testing.T) {
 	// Leading empty dates are trimmed: the axis starts at the earliest visible
 	// task (Dec 10). The parent fills Dec 10-20; the child's effective range is
 	// Dec 10-25.
-	displayFrom := timelineDisplayStart(board, from, to, false)
+	displayFrom := timelineDisplayStart(board, from, to, timelineScaleDay, false)
 	if displayFrom != "2026-12-10" {
 		t.Fatalf("display start = %s, want earliest task start 2026-12-10", displayFrom)
 	}
@@ -99,7 +99,7 @@ func TestTimelineChildFullyOutsideParentIntervalStillRenders(t *testing.T) {
 	s := tasks.DefaultState()
 	s.Tasks = []tasks.Task{parent}
 	v := &imguiView{a: &app{today: from, state: s}, mode: imguiTimeline,
-		timelineStart: from, timelineEnd: to, timelinePeriod: timelineCustom}
+		timelineStart: from, timelineEnd: to, timelinePeriod: timelineCustom, timelineAxisScale: timelineScaleDay}
 	viewport := imguiBoardRect{48, 100, 1084, 608}
 	timelineChildBoundsTheme(h)
 	draw := func() { v.drawBoardTimeline(viewport) }
@@ -149,7 +149,7 @@ func TestTimelineMonthViewShortChildBlockStaysCompact(t *testing.T) {
 		{ID: "next", Title: "Next", Start: from.Add(15), Status: tasks.Pending},
 	}
 	v := &imguiView{a: &app{today: from, state: s}, mode: imguiTimeline,
-		timelineStart: from, timelineEnd: to, timelinePeriod: timelineMonth}
+		timelineStart: from, timelineEnd: to, timelinePeriod: timelineMonth, timelineAxisScale: timelineScaleDay}
 	viewport := imguiBoardRect{48, 100, 1084, 608}
 	draw := func() { v.drawBoardTimeline(viewport) }
 	for frame := 0; frame < 3; frame++ {

@@ -154,7 +154,7 @@ func exportTestState() tasks.State {
 
 func exportTestView(s tasks.State) *imguiView {
 	a := &app{state: s, today: "2026-12-15", presets: []theme.Preset{theme.ClassicPreset(false), theme.ClassicPreset(true)}}
-	return &imguiView{a: a, mode: imguiTimeline, timelineStart: "2026-12-01", timelineEnd: "2026-12-31", timelinePeriod: timelineMonth}
+	return &imguiView{a: a, mode: imguiTimeline, timelineStart: "2026-12-01", timelineEnd: "2026-12-31", timelinePeriod: timelineMonth, timelineAxisScale: timelineScaleDay}
 }
 
 func TestTimelineExportPaintersSubmitGeometry(t *testing.T) {
@@ -171,7 +171,7 @@ func TestTimelineExportPaintersSubmitGeometry(t *testing.T) {
 			layout = v.measureTimelineExport("2026-12-01", "2026-12-31", 56, timelineExportNameW, 31*56)
 		})
 	}
-	if layout.days != 31 || len(layout.board.rows) != 2 || layout.contentHeight <= 0 {
+	if layout.cells != 31 || len(layout.board.rows) != 2 || layout.contentHeight <= 0 {
 		t.Fatalf("export layout = %+v", layout)
 	}
 	height := timelineExportMargin + timelineExportHeaderH + timelineExportGap + timelineHeaderHeight + layout.contentHeight + timelineExportMargin
@@ -238,8 +238,8 @@ func TestTimelineExportPDFPlanAndPagePainting(t *testing.T) {
 	if plan.pages < 2 || plan.horizontal < 2 || plan.columns <= 0 || len(plan.rowChunks) == 0 {
 		t.Fatalf("pdf plan = %+v", plan)
 	}
-	chunkDays := min(plan.columns, plan.layout.days)
-	chunk := timelineGeometry{from: plan.layout.from, to: plan.layout.from.Add(chunkDays - 1), days: chunkDays, dayWidth: plan.dayWidth, hourly: plan.layout.hourly}
+	chunkDays := min(plan.columns, plan.layout.cells)
+	chunk := timelineGeometry{unit: plan.layout.unit, from: plan.layout.from, to: plan.layout.from.Add(chunkDays - 1), cells: chunkDays, dayWidth: plan.dayWidth, hourly: plan.layout.hourly}
 	major, minor := timelineTicks("2026-12-01", chunkDays, plan.dayWidth)
 	h.Frame(ui.Vec{X: -100, Y: -100}, false, func() {
 		v.drawTimelineExportPDFPage(plan, plan.layout.board, chunk,
@@ -381,7 +381,7 @@ func TestTimelineExportRealSurfaceWritesPNGAndPDF(t *testing.T) {
 	s := exportTestState()
 	s.Settings.Language = "zh-cn"
 	a := &app{state: s, today: "2026-12-15", dpi: 96, presets: []theme.Preset{theme.ClassicPreset(false), theme.ClassicPreset(true)}}
-	v := &imguiView{a: a, mode: imguiTimeline, timelineStart: "2026-12-01", timelineEnd: "2026-12-31", timelinePeriod: timelineMonth}
+	v := &imguiView{a: a, mode: imguiTimeline, timelineStart: "2026-12-01", timelineEnd: "2026-12-31", timelinePeriod: timelineMonth, timelineAxisScale: timelineScaleDay}
 	v.main.surface = surface
 	defer v.cancelClick()
 

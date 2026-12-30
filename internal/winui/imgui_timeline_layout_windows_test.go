@@ -75,7 +75,7 @@ func TestTimelineLongRangeAllowsHorizontalBrowsing(t *testing.T) {
 	s := tasks.DefaultState()
 	s.Tasks = []tasks.Task{{ID: "daily", Title: "Daily", Start: from, Repeat: tasks.Repeat{Unit: tasks.Daily, Every: 1}}}
 	v := &imguiView{a: &app{today: from, state: s}, mode: imguiTimeline,
-		timelineStart: from, timelineEnd: to, timelinePeriod: timelineYear}
+		timelineStart: from, timelineEnd: to, timelinePeriod: timelineYear, timelineAxisScale: timelineScaleDay}
 	viewport := imguiBoardRect{48, 100, 1084, 608}
 	draw := func() { v.drawBoardTimeline(viewport) }
 	for frame := 0; frame < 2; frame++ {
@@ -142,6 +142,7 @@ func TestTimelineTodayButtonRevealsToday(t *testing.T) {
 				}
 				v := &imguiView{a: &app{today: tc.today, state: state}, mode: imguiTimeline,
 					timelineStart: tc.from, timelineEnd: tc.to, timelinePeriod: tc.period,
+					timelineAxisScale: timelineScaleDay,
 					timelineDayWidth: dayWidth, selected: tasks.Ref{TaskID: "selected", Day: tc.today}}
 				r := imguiBoardRect{48, 100, width, 608}
 				l := layoutTimeline(r)
@@ -247,7 +248,7 @@ func TestTimelineWheelAndShiftWheelScrollTimelineHorizontally(t *testing.T) {
 	const from, to = tasks.Day("2026-01-01"), tasks.Day("2026-12-31")
 	s := tasks.DefaultState()
 	v := &imguiView{a: &app{today: from, state: s}, mode: imguiTimeline,
-		timelineStart: from, timelineEnd: to, timelinePeriod: timelineYear}
+		timelineStart: from, timelineEnd: to, timelinePeriod: timelineYear, timelineAxisScale: timelineScaleDay}
 	viewport := imguiBoardRect{48, 100, 1084, 608}
 	draw := func() { v.drawBoardTimeline(viewport) }
 	for frame := 0; frame < 3; frame++ {
@@ -329,7 +330,7 @@ func TestTimelineShortRangeDoesNotReserveSubpixelScrollbarAt125DPI(t *testing.T)
 		s.Tasks = append(s.Tasks, tasks.Task{ID: fmt.Sprintf("week-task-%02d", i), Title: "Whole week", Start: from, Deadline: to, Status: tasks.Pending})
 	}
 	v := &imguiView{a: &app{today: "2026-12-23", state: s}, mode: imguiTimeline,
-		timelineStart: from, timelineEnd: to, timelinePeriod: timelineWeek}
+		timelineStart: from, timelineEnd: to, timelinePeriod: timelineWeek, timelineAxisScale: timelineScaleDay}
 	// At 125% UI scale these heights quantize to the same physical row count:
 	// 722 logical content pixels and a 721.6 logical body height both become 902.
 	viewport := imguiBoardRect{48, 100, 1084, 881.6}
@@ -381,7 +382,7 @@ func TestTimelineResponsiveFramesKeepRangeAndTaskData(t *testing.T) {
 		s.Tasks = append(s.Tasks, tasks.Task{ID: fmt.Sprintf("task-%02d", i), Title: "A long task title to exercise responsive clipping", Start: "2026-12-10", Deadline: "2027-01-15", Status: tasks.Pending})
 	}
 	s.Tasks = append(s.Tasks, tasks.Task{ID: "repeat", Title: "Daily", Start: "2026-01-01", Repeat: tasks.Repeat{Unit: tasks.Daily, Every: 1}})
-	v := &imguiView{a: &app{today: "2026-12-23", state: s}, mode: imguiTimeline, timelineStart: "2026-01-01", timelineEnd: "2026-12-31", timelinePeriod: timelineCustom}
+	v := &imguiView{a: &app{today: "2026-12-23", state: s}, mode: imguiTimeline, timelineStart: "2026-01-01", timelineEnd: "2026-12-31", timelinePeriod: timelineCustom, timelineAxisScale: timelineScaleDay}
 	for _, scale := range []float32{1, 1.25, 1.5, 2} {
 		for _, size := range []ui.Vec{{X: 930, Y: 565}, {X: 1920, Y: 1080}, {X: 600, Y: 450}, {X: 930, Y: 376}, {X: 1180, Y: 760}} {
 			h.Configure(ui.HeadlessConfig{LogicalSize: size, Scale: scale})

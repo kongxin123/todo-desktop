@@ -71,7 +71,7 @@ func TestTimelineCompressedChildBlockStaysCompactWithoutClippedTitle(t *testing.
 		{ID: "child", Start: "2026-01-01", Deadline: "2026-01-01"},
 	}}}
 	v := &imguiView{a: &app{today: from, state: s}, mode: imguiTimeline,
-		timelineStart: from, timelineEnd: to, timelinePeriod: timelineYear}
+		timelineStart: from, timelineEnd: to, timelinePeriod: timelineYear, timelineAxisScale: timelineScaleDay}
 	viewport := imguiBoardRect{48, 100, 1084, 608}
 	draw := func() { v.drawBoardTimeline(viewport) }
 	for frame := 0; frame < 2; frame++ {
@@ -138,7 +138,7 @@ func TestTimelineShowsChildDeadlineWhenParentHasNoDates(t *testing.T) {
 	// the fourth. It is still content within its measured parent cell, not a
 	// fabricated parent date or today's column.
 	board := v.boardTimeline(from, to)
-	if displayFrom := timelineDisplayStart(board, from, to, false); displayFrom != "2026-12-24" {
+	if displayFrom := timelineDisplayStart(board, from, to, timelineScaleDay, false); displayFrom != "2026-12-24" {
 		t.Fatalf("display start = %s, want earliest child start 2026-12-24", displayFrom)
 	}
 	cell := timelineSubtasksTestCell(t, board, "parent")
@@ -189,7 +189,7 @@ func TestTimelineWrappedChildTextGrowsOneCellAndMovesFollowingTaskHits(t *testin
 				{ID: "next", Title: "Following task", Start: from.Add(1), Deadline: to, Status: tasks.Pending},
 			}
 			v := &imguiView{a: &app{today: from, state: s}, mode: imguiTimeline,
-				timelineStart: from, timelineEnd: to, timelinePeriod: timelineWeek}
+				timelineStart: from, timelineEnd: to, timelinePeriod: timelineWeek, timelineAxisScale: timelineScaleDay}
 			defer v.cancelClick()
 			viewport := imguiBoardRect{48, 100, 1084, 608}
 			draw := func() { v.drawBoardTimeline(viewport) }

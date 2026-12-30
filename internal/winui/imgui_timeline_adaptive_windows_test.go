@@ -111,7 +111,7 @@ func TestTimelineAdaptiveHeadlessToggleRestoresLegacyGeometryWithoutScheduleChan
 		Subtasks: []tasks.Subtask{{ID: "child", Start: from, Deadline: from,
 			Title: "子任务第一行 with English content\nSecond line of the single-day child\nThird line remains visible"}}}}
 	v := &imguiView{a: &app{state: s, today: from}, mode: imguiTimeline,
-		timelineStart: from, timelineEnd: to, timelinePeriod: timelineCustom}
+		timelineStart: from, timelineEnd: to, timelinePeriod: timelineCustom, timelineAxisScale: timelineScaleDay}
 	defer v.cancelClick()
 	r := imguiBoardRect{48, 100, 1084, 608}
 	draw := func() { v.drawBoardTimeline(r) }
@@ -177,7 +177,7 @@ func TestTimelineAdaptiveSingleDayFillsPaneAndRendersMultilineTitles(t *testing.
 	s.Tasks = []tasks.Task{{ID: "one-day", Title: "Parent first line\nParent second line\nParent third line", Start: day, Deadline: day,
 		Subtasks: []tasks.Subtask{{ID: "single-child", Title: "Child first line\nChild second line\nChild third line\nChild fourth line", Start: day, Deadline: day}}}}
 	v := &imguiView{a: &app{state: s, today: day}, mode: imguiTimeline,
-		timelineStart: day, timelineEnd: day, timelinePeriod: timelineCustom}
+		timelineStart: day, timelineEnd: day, timelinePeriod: timelineCustom, timelineAxisScale: timelineScaleDay}
 	defer v.cancelClick()
 	r := imguiBoardRect{48, 100, 1084, 608}
 	before := adaptiveTimelineState(t, v)
@@ -228,7 +228,7 @@ func TestTimelineAdaptiveHeadlessZoomScrollScaleAndContentInvalidation(t *testin
 						Title: "A long single-day 子任务 title that should remain readable while zooming"}}})
 			}
 			v := &imguiView{a: &app{state: s, today: from}, mode: imguiTimeline,
-				timelineStart: from, timelineEnd: to, timelinePeriod: timelineCustom}
+				timelineStart: from, timelineEnd: to, timelinePeriod: timelineCustom, timelineAxisScale: timelineScaleDay}
 			defer v.cancelClick()
 			r := imguiBoardRect{48, 100, 1084, 608}
 			draw := func() { v.drawBoardTimeline(r) }
@@ -308,7 +308,7 @@ func TestTimelineAdaptiveManualCaptionWidthDoesNotExpandDatesOrJumpToOneLine(t *
 	s.Settings.TimelineAdaptive = true
 	s.Tasks = []tasks.Task{{ID: "manual", Title: strings.Repeat("Long task title with 中英文内容 ", 25), Start: from, Deadline: from}}
 	v := &imguiView{a: &app{state: s, today: from}, mode: imguiTimeline,
-		timelineStart: from, timelineEnd: to, timelinePeriod: timelineMonth}
+		timelineStart: from, timelineEnd: to, timelinePeriod: timelineMonth, timelineAxisScale: timelineScaleDay}
 	defer v.cancelClick()
 	r := imguiBoardRect{48, 100, 1084, 608}
 	draw := func() { v.drawBoardTimeline(r) }
