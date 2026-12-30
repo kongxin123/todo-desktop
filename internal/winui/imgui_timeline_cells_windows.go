@@ -26,14 +26,18 @@ type timelineCell struct {
 // date block can show at the current day width. A short block reserves only a
 // compact row; an inherited or long block still wraps its full title.
 func (b *imguiBoardTimeline) layoutCells(textWidth float32, from, to tasks.Day, dayWidth float32) {
+	b.layoutCellsGeom(textWidth, timelineGeometry{from: from, to: to, days: timelineDayCount(from, to), dayWidth: dayWidth})
+}
+
+func (b *imguiBoardTimeline) layoutCellsGeom(textWidth float32, g timelineGeometry) {
 	scale := ui.QuantizedPixels(100)
 	if b.cells != nil && !b.cellAdaptive && b.cellTextWidth == textWidth && b.cellScale == scale &&
-		b.cellFrom == from && b.cellTo == to && b.cellDayWidth == dayWidth {
+		b.cellFrom == g.from && b.cellTo == g.to && b.cellDayWidth == g.dayWidth && b.cellHourly == g.hourly {
 		return
 	}
 	b.cellAdaptive = false
 	b.cellTextWidth, b.cellScale = textWidth, scale
-	b.cellFrom, b.cellTo, b.cellDayWidth = from, to, dayWidth
+	b.cellFrom, b.cellTo, b.cellDayWidth, b.cellHourly = g.from, g.to, g.dayWidth, g.hourly
 	b.cells = make([]timelineCell, len(b.lines))
 	b.contentHeight = 0
 	for index, line := range b.lines {
@@ -45,7 +49,7 @@ func (b *imguiBoardTimeline) layoutCells(textWidth float32, from, to tasks.Day, 
 				// a separate date-marker lane.
 				labelWidth := float32(0)
 				for _, item := range row.children[child.ID] {
-					labelWidth = max(labelWidth, timelineChildLabelWidth(item, from, to, dayWidth, textWidth))
+					labelWidth = max(labelWidth, g.childLabelWidth(row, item, textWidth))
 				}
 				height := timelineChildBandHeight(child.Title, labelWidth)
 				cell.children = append(cell.children, timelineChildBand{child, cell.height, height})
@@ -97,11 +101,19 @@ func (b *imguiBoardTimeline) shortBodyShift(viewportHeight float32) float32 {
 // can enter or leave the viewport during a drag. Only marker bounds are previews;
 // the original occurrence remains the action/status reference, including fallback.
 func timelineChildPreview(parent imguiTimelineTaskRow, drag *imguiTimelineDrag, from, to tasks.Day) imguiTimelineTaskRow {
+	return timelineChildPreviewGeom(parent, drag, timelineGeometry{from: from, to: to, days: timelineDayCount(from, to)})
+}
+
+func timelineChildPreviewGeom(parent imguiTimelineTaskRow, drag *imguiTimelineDrag, g timelineGeometry) imguiTimelineTaskRow {
+	from, to := g.from, g.to
 	if drag == nil || !drag.moved || drag.kind == timelineResizeDisplay || drag.ref.TaskID != parent.task.ID || parent.task.Repeats() {
 		return parent
 	}
 	preview := parent.task
 	preview.Start, preview.Deadline = drag.previewStart, drag.previewDeadline
+	if drag.hourly {
+		preview.Clock, preview.DeadlineClock = drag.previewStartClock, drag.previewDeadlineClock
+	}
 	parent.items = append([]tasks.TimelineItem(nil), parent.items...)
 	for index := range parent.items {
 		parent.items[index] = timelineItemPreview(parent.items[index], drag)
@@ -120,14 +132,18 @@ func timelineChildPreview(parent imguiTimelineTaskRow, drag *imguiTimelineDrag, 
 }
 
 func (v *imguiView) drawTimelineTaskCell(row imguiBoardRect, cell timelineCell, taskRow imguiTimelineTaskRow, from, to tasks.Day, dayWidth, textX, textWidth float32, major, minor []timelineTick) {
+	v.drawTimelineTaskCellGeom(row, cell, taskRow, timelineGeometry{from: from, to: to, days: timelineDayCount(from, to), dayWidth: dayWidth}, textX, textWidth)
+}
+
+func (v *imguiView) drawTimelineTaskCellGeom(row imguiBoardRect, cell timelineCell, taskRow imguiTimelineTaskRow, g timelineGeometry, textX, textWidth float32) {
 	// There is no all-month substitute for the parent bar. Its real date fill
 	// spans the entire cell height; children are overlays inside that container.
 	// Today's guide stays behind the opaque schedule, visible in empty dates.
-	v.drawTimelineToday(row, from, timelineDayCount(from, to), dayWidth)
+	v.drawTimelineTodayGeom(row, g)
 	for _, item := range taskRow.items {
-		v.drawTimelineItemHeader(row, item, from, to, dayWidth, cell.parentHeight(), textX-30, textWidth+60)
+		v.drawTimelineItemHeaderGeom(row, item, g, cell.parentHeight(), textX-30, textWidth+60)
 	}
-	taskRow = timelineChildPreview(taskRow, v.timelineDrag, from, to)
+	taskRow = timelineChildPreviewGeom(taskRow, v.timelineDrag, g)
 	if len(cell.children) > 0 {
 		// Inset only vertically: horizontal padding would trim the first/last
 		// date columns, shifting child marker edges away from the shared axis.
@@ -137,6 +153,6 @@ func (v *imguiView) drawTimelineTaskCell(row imguiBoardRect, cell timelineCell, 
 	}
 	for _, band := range cell.children {
 		child := imguiBoardRect{row.x, row.y + band.offset, row.w, band.height}
-		v.drawTimelineChildContent(child, taskRow, band.subtask, from, to, dayWidth, textX, textWidth)
+		v.drawTimelineChildContentGeom(child, taskRow, band.subtask, g, textX, textWidth)
 	}
 }

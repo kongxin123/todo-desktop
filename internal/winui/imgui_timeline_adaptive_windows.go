@@ -55,11 +55,11 @@ func timelineVisibleSpan(start, end, from, to tasks.Day) int {
 
 // A preferred pixel width is shared across every date column; neither a short
 // task nor an exceptionally long title is allowed to distort the time scale.
-func timelineAdaptiveWidthForSpan(textWidth, padding float32, days int) float32 {
+func timelineAdaptiveWidthForSpan(textWidth, padding float32, days float32) float32 {
 	if days <= 0 {
 		return 0
 	}
-	return min(timelineAdaptiveMaxDayWidth, max(timelineAdaptiveMinDayWidth, (textWidth+padding)/float32(days)))
+	return min(timelineAdaptiveMaxDayWidth, max(timelineAdaptiveMinDayWidth, (textWidth+padding)/days))
 }
 
 func (v *imguiView) timelineAdaptiveDisplayWidth(item tasks.TimelineItem) float32 {
@@ -75,6 +75,10 @@ func (v *imguiView) timelineAdaptiveDisplayWidth(item tasks.TimelineItem) float3
 }
 
 func (v *imguiView) measureTimelineAdaptive(board *imguiBoardTimeline, textWidth float32) *timelineAdaptiveLayoutCache {
+	return v.measureTimelineAdaptiveGeom(board, timelineGeometry{from: board.from, to: board.to, days: timelineDayCount(board.from, board.to)}, textWidth)
+}
+
+func (v *imguiView) measureTimelineAdaptiveGeom(board *imguiBoardTimeline, g timelineGeometry, textWidth float32) *timelineAdaptiveLayoutCache {
 	scale := ui.QuantizedPixels(100)
 	fontStyle := v.a.state.Settings.FontStyle
 	probe := ui.TextSize("MWil 汉字", epFontSize)
@@ -84,6 +88,11 @@ func (v *imguiView) measureTimelineAdaptive(board *imguiBoardTimeline, textWidth
 	for _, item := range board.items {
 		displayKey ^= uint64(math.Float32bits(v.timelineAdaptiveDisplayWidth(item)))
 		displayKey *= 1099511628211
+	}
+	displayKey ^= uint64(math.Float32bits(float32(timelineDayCount(g.from, g.to))))
+	displayKey *= 1099511628211
+	if g.hourly {
+		displayKey ^= 0x6872
 	}
 	cached := board.adaptiveLayout
 	if cached != nil && cached.scale == scale && cached.fontStyle == fontStyle && cached.fontProbe == probe &&
@@ -95,13 +104,13 @@ func (v *imguiView) measureTimelineAdaptive(board *imguiBoardTimeline, textWidth
 	for _, row := range board.rows {
 		parentWidth := timelineAdaptivePreferredTextWidth(row.task.Title)
 		for _, item := range row.items {
-			span := timelineVisibleSpan(item.Start, item.End, board.from, board.to)
+			span := g.itemSpanDays(item)
 			cached.preferredDayWidth = max(cached.preferredDayWidth, timelineAdaptiveWidthForSpan(parentWidth, 16, span))
 		}
 		for _, child := range row.task.Subtasks {
 			width := timelineAdaptivePreferredTextWidth(child.Title)
 			for _, item := range row.children[child.ID] {
-				span := timelineVisibleSpan(item.Start, item.End, board.from, board.to)
+				span := g.childSpanDays(row, item)
 				cached.preferredDayWidth = max(cached.preferredDayWidth, timelineAdaptiveWidthForSpan(width, 28, span))
 			}
 		}
@@ -137,13 +146,17 @@ func timelineAdaptiveNameHeight(title string, nameWidth float32) float32 {
 }
 
 func (v *imguiView) layoutTimelineAdaptiveCells(board *imguiBoardTimeline, cache *timelineAdaptiveLayoutCache, nameWidth float32, from, to tasks.Day, dayWidth float32) {
-	if board.cellAdaptive && cache.laidOut && cache.nameWidth == nameWidth && cache.dayWidth == dayWidth {
+	v.layoutTimelineAdaptiveCellsGeom(board, cache, nameWidth, timelineGeometry{from: from, to: to, days: timelineDayCount(from, to), dayWidth: dayWidth})
+}
+
+func (v *imguiView) layoutTimelineAdaptiveCellsGeom(board *imguiBoardTimeline, cache *timelineAdaptiveLayoutCache, nameWidth float32, g timelineGeometry) {
+	if board.cellAdaptive && cache.laidOut && cache.nameWidth == nameWidth && cache.dayWidth == g.dayWidth && board.cellHourly == g.hourly && board.cellFrom == g.from {
 		return
 	}
-	cache.nameWidth, cache.dayWidth, cache.laidOut = nameWidth, dayWidth, true
+	cache.nameWidth, cache.dayWidth, cache.laidOut = nameWidth, g.dayWidth, true
 	board.cellAdaptive = true
 	board.cellTextWidth, board.cellScale = cache.textWidth, cache.scale
-	board.cellFrom, board.cellTo, board.cellDayWidth = from, to, dayWidth
+	board.cellFrom, board.cellTo, board.cellDayWidth, board.cellHourly = g.from, g.to, g.dayWidth, g.hourly
 	board.cells = make([]timelineCell, len(board.lines))
 	board.contentHeight = 0
 	for index, line := range board.lines {
@@ -155,8 +168,8 @@ func (v *imguiView) layoutTimelineAdaptiveCells(board *imguiBoardTimeline, cache
 			// day at a range edge still needs enough vertical space for its text.
 			parentWidth := cache.textWidth + 60 - 16
 			for _, item := range row.items {
-				if span := timelineVisibleSpan(item.Start, item.End, from, to); span > 0 {
-					width := max(float32(span)*dayWidth, v.timelineAdaptiveDisplayWidth(item))
+				if span := g.itemSpanDays(item); span > 0 {
+					width := max(span*g.dayWidth, v.timelineAdaptiveDisplayWidth(item))
 					parentWidth = min(parentWidth, max(float32(1), width-16))
 				}
 			}
@@ -165,7 +178,7 @@ func (v *imguiView) layoutTimelineAdaptiveCells(board *imguiBoardTimeline, cache
 			for _, child := range row.task.Subtasks {
 				widths := make([]float32, 0, len(row.children[child.ID]))
 				for _, item := range row.children[child.ID] {
-					widths = append(widths, timelineChildLabelWidth(item, from, to, dayWidth, cache.textWidth))
+					widths = append(widths, g.childLabelWidth(row, item, cache.textWidth))
 				}
 				height := timelineAdaptiveChildBandHeight(child.Title, widths)
 				cell.children = append(cell.children, timelineChildBand{child, cell.height, height})

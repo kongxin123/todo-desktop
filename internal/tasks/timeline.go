@@ -165,6 +165,78 @@ func (s *State) RescheduleTask(id string, start, deadline Day) error {
 	return s.PutTask(edited)
 }
 
+// RescheduleTaskTimes changes the dates and clock times of a one-off task,
+// used by the single-day time axis where dragging shifts clock times. Empty
+// clocks clear the matching time. Everything else follows RescheduleTask.
+func (s *State) RescheduleTaskTimes(id string, start, deadline Day, startClock, deadlineClock string) error {
+	if startClock != "" {
+		if _, ok := ParseClock(startClock); !ok {
+			return i18n.Error("validation.task.time")
+		}
+	}
+	if deadlineClock != "" {
+		if _, ok := ParseClock(deadlineClock); !ok {
+			return i18n.Error("validation.task.deadlineTime")
+		}
+	}
+	i := s.taskIndex(id)
+	if i < 0 {
+		return i18n.Error("validation.task.notFound")
+	}
+	if s.Tasks[i].Repeats() {
+		return i18n.Error("timeline.validation.recurring")
+	}
+	if start == "" && deadline == "" {
+		return i18n.Error("timeline.validation.datesRequired")
+	}
+	if start != "" {
+		if _, ok := ParseDay(string(start)); !ok {
+			return i18n.Error("validation.task.date")
+		}
+	}
+	if deadline != "" {
+		if _, ok := ParseDay(string(deadline)); !ok {
+			return i18n.Error("validation.task.deadlineDate")
+		}
+	}
+	if start != "" && deadline != "" && deadline < start {
+		return i18n.Error("timeline.validation.dateOrder")
+	}
+	if startClock != "" && start == "" {
+		return i18n.Error("validation.task.time")
+	}
+	if deadlineClock != "" && deadline == "" {
+		return i18n.Error("validation.task.deadlineTime")
+	}
+	old := s.Tasks[i]
+	if old.Start == start && old.Deadline == deadline && old.Clock == startClock && old.DeadlineClock == deadlineClock {
+		return nil
+	}
+	edited := old
+	edited.Start, edited.Deadline, edited.Clock, edited.DeadlineClock = start, deadline, startClock, deadlineClock
+	if len(edited.Subtasks) > 0 {
+		edited.Subtasks = slices.Clone(edited.Subtasks)
+		for j := range edited.Subtasks {
+			normalizeRescheduledSubtask(&edited.Subtasks[j], start)
+			normalizeRescheduledSubtaskClock(&edited.Subtasks[j], start, startClock)
+		}
+	}
+	return s.PutTask(edited)
+}
+
+// normalizeRescheduledSubtaskClock keeps an explicit child start on the moved
+// parent's start day from preceding the parent's new start time, matching the
+// timeline preview. Children on other days or without their own clock are
+// already valid or inherit the parent clock.
+func normalizeRescheduledSubtaskClock(item *Subtask, parentStart Day, parentClock string) {
+	if parentStart == "" || parentClock == "" || item.Start != parentStart || item.Clock == "" {
+		return
+	}
+	if item.Clock < parentClock {
+		item.Clock = parentClock
+	}
+}
+
 // normalizeRescheduledSubtask matches the timeline drag preview: a child with
 // an explicit start is clamped up to the moved parent start, and a deadline
 // that would precede the resulting start is normalized to that start. Children

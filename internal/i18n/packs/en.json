@@ -68,6 +68,7 @@
     "board.tab.timeline": "Timeline",
     "timeline.scheduleDragHint": "Drag the date bar to move dates; left edge changes the start; right edge only widens the title",
     "timeline.displayHint": "Title display only: click to select; drag the right edge to change width, never dates or schedules",
+    "timeline.hourDragHint": "Drag the block to shift its time; the left edge changes the start time; the right edge only widens the title",
     "timeline.empty": "No tasks in this date range match the current filters",
     "timeline.interactionHelp": "Task colors follow their category. Drag the date bar to move the schedule; the left edge changes the start, the right edge only changes title width. Title overflow never moves dates. Recurring tasks appear per occurrence.",
     "timeline.itemTip": "{1}\n{2} — {3}\nStatus: {4}",

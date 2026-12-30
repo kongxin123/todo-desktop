@@ -52,7 +52,8 @@ func TestTimelineDragCommitOffersOneShotUndo(t *testing.T) {
 	}
 	l := layoutTimeline(viewport)
 	dayWidth := v.timelineRenderedDayWidth
-	press := ui.Vec{X: l.body.x + 3.5*dayWidth, Y: l.body.y + timelineRowHeight*1.5}
+	// Leading empty dates are trimmed: the task starts Dec 10, the first column.
+	press := ui.Vec{X: l.body.x + 0.5*dayWidth, Y: l.body.y + timelineRowHeight*1.5}
 	h.Frame(press, false, draw)
 	h.Frame(press, true, draw)
 	motion := ui.Vec{X: press.X + 2*dayWidth, Y: press.Y}
@@ -109,7 +110,8 @@ func TestTimelineUndoClearsAfterAnotherChange(t *testing.T) {
 	}
 	l := layoutTimeline(viewport)
 	dayWidth := v.timelineRenderedDayWidth
-	press := ui.Vec{X: l.body.x + 3.5*dayWidth, Y: l.body.y + timelineRowHeight*1.5}
+	// Leading empty dates are trimmed: the task starts Dec 10, the first column.
+	press := ui.Vec{X: l.body.x + 0.5*dayWidth, Y: l.body.y + timelineRowHeight*1.5}
 	h.Frame(press, false, draw)
 	h.Frame(press, true, draw)
 	motion := ui.Vec{X: press.X + 2*dayWidth, Y: press.Y}

@@ -239,10 +239,10 @@ func TestTimelineExportPDFPlanAndPagePainting(t *testing.T) {
 		t.Fatalf("pdf plan = %+v", plan)
 	}
 	chunkDays := min(plan.columns, plan.layout.days)
-	chunkTo := tasks.Day("2026-12-01").Add(chunkDays - 1)
+	chunk := timelineGeometry{from: plan.layout.from, to: plan.layout.from.Add(chunkDays - 1), days: chunkDays, dayWidth: plan.dayWidth, hourly: plan.layout.hourly}
 	major, minor := timelineTicks("2026-12-01", chunkDays, plan.dayWidth)
 	h.Frame(ui.Vec{X: -100, Y: -100}, false, func() {
-		v.drawTimelineExportPDFPage(plan, plan.layout.board, "2026-12-01", chunkTo, chunkDays,
+		v.drawTimelineExportPDFPage(plan, plan.layout.board, chunk,
 			float32(chunkDays)*plan.dayWidth, plan.rowChunks[0], 1, plan.pages, major, minor)
 	})
 	if h.VertexCount() == 0 {

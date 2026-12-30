@@ -40,24 +40,29 @@ const (
 )
 
 type imguiTimelineDrag struct {
-	ref              tasks.Ref
-	row              tasks.Occurrence
-	kind             timelineDragKind
-	pressX, pressY   float32
-	barX, barY       float32
-	barW, barH       float32
-	dayWidth         float32
-	originalWidth    float32
-	previewWidth     float32
-	minimumWidth     float32
-	fullTitleWidth   float32
-	clickCanceled    bool
-	originalStart    tasks.Day
-	originalDeadline tasks.Day
-	previewStart     tasks.Day
-	previewDeadline  tasks.Day
-	delta            int
-	moved, double    bool
+	ref                   tasks.Ref
+	row                   tasks.Occurrence
+	kind                  timelineDragKind
+	pressX, pressY        float32
+	barX, barY            float32
+	barW, barH            float32
+	dayWidth              float32
+	hourly                bool // Single-day time axis: drag shifts clock times instead of dates.
+	originalWidth         float32
+	previewWidth          float32
+	minimumWidth          float32
+	fullTitleWidth        float32
+	clickCanceled         bool
+	originalStart         tasks.Day
+	originalDeadline      tasks.Day
+	originalStartClock    string
+	originalDeadlineClock string
+	previewStart          tasks.Day
+	previewDeadline       tasks.Day
+	previewStartClock     string
+	previewDeadlineClock  string
+	delta                 int
+	moved, double         bool
 }
 
 type timelineDragKind uint8
@@ -95,12 +100,15 @@ type imguiBoardTimeline struct {
 	axisDayWidth         float32
 	axisLanguage         string
 	axisScale            timelineViewScale
+	axisHourly           bool
+	axisFrom             tasks.Day
 	axisMajor, axisMinor []timelineTick
 	cells                []timelineCell
 	cellTextWidth        float32
 	cellScale            int
 	cellFrom, cellTo     tasks.Day
 	cellDayWidth         float32
+	cellHourly           bool
 	contentHeight        float32
 	cellAdaptive         bool
 	adaptiveLayout       *timelineAdaptiveLayoutCache
@@ -301,6 +309,10 @@ func (v *imguiView) updateTimelineDrag() {
 		}
 		return // Pure view geometry: never convert pixels to dates.
 	}
+	if drag.hourly {
+		v.updateTimelineHourlyDrag(drag, pixels)
+		return
+	}
 	delta := timelineDragOffset(pixels, drag.dayWidth)
 	if delta != 0 && (pixels > ui.MouseClickSlop() || pixels < -ui.MouseClickSlop()) {
 		drag.moved = true
@@ -364,6 +376,97 @@ func timelineShiftDay(day tasks.Day, delta int) (tasks.Day, bool) {
 	return shifted, shifted != ""
 }
 
+// timelineHourlyDragStep is the time granularity of a horizontal drag on the
+// single-day axis. Snapping to five minutes absorbs pixel rounding so a
+// one-hour drag commits exactly one hour.
+const timelineHourlyDragStep = 5
+
+// timelineDragMinutes rounds a horizontal drag to the nearest time step on a
+// 24-hour day axis.
+func timelineDragMinutes(pixels, dayWidth float32) int {
+	if dayWidth <= 0 {
+		return 0
+	}
+	steps := int(pixels*1440/dayWidth/float32(timelineHourlyDragStep) + signFloat(pixels)*.5)
+	return steps * timelineHourlyDragStep
+}
+
+// updateTimelineHourlyDrag shifts clock times in the single-day time axis.
+// Moving shifts every stored clock on the day by the same amount so the block
+// keeps its duration; the left handle adjusts only the start time and stays
+// within the day and before the deadline time. Untimed whole-day blocks stay.
+func (v *imguiView) updateTimelineHourlyDrag(drag *imguiTimelineDrag, pixels float32) {
+	delta := timelineDragMinutes(pixels, drag.dayWidth)
+	if delta != 0 && (pixels > ui.MouseClickSlop() || pixels < -ui.MouseClickSlop()) {
+		drag.moved = true
+	}
+	if !drag.moved {
+		return
+	}
+	drag.delta = delta
+	drag.previewStart, drag.previewDeadline = drag.originalStart, drag.originalDeadline
+	drag.previewStartClock, drag.previewDeadlineClock = drag.originalStartClock, drag.originalDeadlineClock
+	day := drag.row.Day
+	if day == "" {
+		day = drag.originalStart
+		if day == "" {
+			day = drag.originalDeadline
+		}
+	}
+	if day == "" {
+		return
+	}
+	startClock, startValid := timelineClockMinutes(drag.originalStartClock)
+	deadlineClock, deadlineValid := timelineClockMinutes(drag.originalDeadlineClock)
+	startOnDay := drag.originalStart == day && startValid
+	deadlineOnDay := drag.originalDeadline == day && deadlineValid
+	if !startOnDay && !deadlineOnDay {
+		return // Whole-day or untimed block has no clock to shift.
+	}
+	switch drag.kind {
+	case timelineMove:
+		// Clamp the shift so every stored clock stays inside the day and the
+		// start stays before the deadline when both share this day. A block
+		// with only one clock (an all-day deadline or an untimed start) moves
+		// that clock freely within the day.
+		low, high := -1440, 1440
+		if startOnDay {
+			low, high = max(low, -startClock), min(high, 1439-startClock)
+		}
+		if deadlineOnDay {
+			low, high = max(low, -deadlineClock), min(high, 1439-deadlineClock)
+		}
+		delta = min(max(delta, low), high)
+		if startOnDay {
+			drag.previewStartClock = timelineMinutesClock(startClock + delta)
+		}
+		if deadlineOnDay {
+			drag.previewDeadlineClock = timelineMinutesClock(deadlineClock + delta)
+		}
+	case timelineResizeStart:
+		if drag.originalStart != day {
+			return
+		}
+		// The visible end is the deadline time, or the end of the day when the
+		// deadline has no time.
+		endClock := 1440
+		if deadlineOnDay {
+			endClock = deadlineClock
+		}
+		maxStart := min(endClock, 1439)
+		base := 0
+		if startValid {
+			base = startClock
+		}
+		newStart := min(max(0, base+delta), maxStart)
+		if newStart == 0 && drag.originalStartClock == "" {
+			drag.previewStartClock = ""
+		} else {
+			drag.previewStartClock = timelineMinutesClock(newStart)
+		}
+	}
+}
+
 func signFloat(v float32) float32 {
 	if v < 0 {
 		return -1
@@ -400,10 +503,18 @@ func (v *imguiView) finishTimelineDrag() {
 		return
 	}
 	start, deadline := drag.previewStart, drag.previewDeadline
-	if start == drag.originalStart && deadline == drag.originalDeadline {
+	startClock, deadlineClock := drag.previewStartClock, drag.previewDeadlineClock
+	if !drag.hourly {
+		startClock, deadlineClock = drag.originalStartClock, drag.originalDeadlineClock
+	}
+	if start == drag.originalStart && deadline == drag.originalDeadline &&
+		(!drag.hourly || startClock == drag.originalStartClock && deadlineClock == drag.originalDeadlineClock) {
 		return
 	}
 	if err := v.update(func(s *tasks.State) error {
+		if drag.hourly {
+			return s.RescheduleTaskTimes(drag.ref.TaskID, start, deadline, startClock, deadlineClock)
+		}
 		return s.RescheduleTask(drag.ref.TaskID, start, deadline)
 	}); err != nil {
 		v.warn(trError(err))
@@ -416,7 +527,11 @@ func (v *imguiView) finishTimelineDrag() {
 	v.selected = keep
 	v.setTimelineUndo(&imguiTimelineUndo{
 		taskID: drag.ref.TaskID, oldStart: drag.originalStart, oldDeadline: drag.originalDeadline,
-		newStart: start, newDeadline: deadline, revision: v.revision,
+		newStart: start, newDeadline: deadline,
+		oldStartClock: drag.originalStartClock, oldDeadlineClock: drag.originalDeadlineClock,
+		newStartClock: startClock, newDeadlineClock: deadlineClock,
+		hourly:   drag.hourly,
+		revision: v.revision,
 	})
 	v.notice(tr("timeline.saved"))
 }
@@ -427,6 +542,11 @@ type imguiTimelineUndo struct {
 	taskID                string
 	oldStart, oldDeadline tasks.Day
 	newStart, newDeadline tasks.Day
+	oldStartClock         string
+	oldDeadlineClock      string
+	newStartClock         string
+	newDeadlineClock      string
+	hourly                bool
 	// revision is the board revision right after the drag committed. Any
 	// later edit, status change, deletion or another drag bumps it and
 	// invalidates the one-shot undo.
@@ -459,7 +579,8 @@ func (v *imguiView) timelineUndoValid() bool {
 	}
 	for _, task := range v.a.state.Tasks {
 		if task.ID == u.taskID {
-			return !task.Repeats() && task.Start == u.newStart && task.Deadline == u.newDeadline
+			return !task.Repeats() && task.Start == u.newStart && task.Deadline == u.newDeadline &&
+				(!u.hourly || task.Clock == u.newStartClock && task.DeadlineClock == u.newDeadlineClock)
 		}
 	}
 	return false
@@ -472,6 +593,9 @@ func (v *imguiView) undoLastTimelineDrag() {
 	}
 	u := v.timelineUndoEntry()
 	if err := v.update(func(s *tasks.State) error {
+		if u.hourly {
+			return s.RescheduleTaskTimes(u.taskID, u.oldStart, u.oldDeadline, u.oldStartClock, u.oldDeadlineClock)
+		}
 		return s.RescheduleTask(u.taskID, u.oldStart, u.oldDeadline)
 	}); err != nil {
 		v.warn(trError(err))

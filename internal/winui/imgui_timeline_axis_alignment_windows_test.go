@@ -23,8 +23,8 @@ func TestTimelineAxisLabelsCenterInCalendarCellsAcrossScale(t *testing.T) {
 	for _, scale := range []float32{1, 1.25, 1.5, 2} {
 		h.Configure(ui.HeadlessConfig{LogicalSize: ui.Vec{X: 1000, Y: 400}, Scale: scale})
 		for _, tc := range []struct {
-			name, label string
-			x, dayWidth float32
+			name, label  string
+			x, dayWidth  float32
 			offset, span int
 		}{
 			{"date", "01 Tue", 40, 128, 1, 1},
@@ -35,7 +35,7 @@ func TestTimelineAxisLabelsCenterInCalendarCellsAcrossScale(t *testing.T) {
 		} {
 			for _, major := range []bool{false, true} {
 				t.Run(fmt.Sprintf("scale=%g/%s/major=%t", scale, tc.name, major), func(t *testing.T) {
-					tick := timelineTick{offset: tc.offset, span: tc.span, label: tc.label, major: major}
+					tick := timelineTick{offset: float32(tc.offset), span: float32(tc.span), label: tc.label, major: major}
 					var majorTicks, minorTicks []timelineTick
 					y := viewport.y + 25
 					if major {

@@ -117,13 +117,18 @@ func TestTimelineDisplayResizeAtScrollLimitDoesNotCancelItself(t *testing.T) {
 	defer h.Close()
 	const from, to = tasks.Day("2026-12-01"), tasks.Day("2026-12-07")
 	s := tasks.DefaultState()
-	s.Tasks = []tasks.Task{{ID: "parent", Title: "Task", Start: to, Deadline: to, Status: tasks.Pending}}
+	s.Tasks = []tasks.Task{
+		// Anchor the trimmed axis at the range start so the parent stays on the
+		// last day and its expanded caption reaches the scroll limit.
+		{ID: "anchor", Title: "Anchor", Start: from, Deadline: from, Status: tasks.Pending},
+		{ID: "parent", Title: "Task", Start: to, Deadline: to, Status: tasks.Pending},
+	}
 	v := &imguiView{a: &app{today: from, state: s}, mode: imguiTimeline,
 		timelineStart: from, timelineEnd: to, timelinePeriod: timelineWeek}
 	defer v.cancelClick()
 	viewport := imguiBoardRect{48, 100, 1084, 608}
 	draw := func() { v.drawBoardTimeline(viewport) }
-	ref := v.boardTimeline(from, to).items[0].Ref()
+	ref := tasks.Ref{TaskID: "parent", Day: to}
 	v.timelineDisplayWidths = map[tasks.Ref]float32{ref: 400}
 	v.timelineScrollX, v.timelineScrollReset = 100000, true
 	for frame := 0; frame < 4; frame++ {
@@ -133,7 +138,8 @@ func TestTimelineDisplayResizeAtScrollLimitDoesNotCancelItself(t *testing.T) {
 		t.Fatal("expanded title did not create scrollable overflow")
 	}
 	l := layoutTimeline(viewport)
-	mouse := ui.Vec{X: l.body.x + 6*v.timelineRenderedDayWidth - v.timelineScrollX + 398, Y: l.body.y + timelineRowHeight*1.5}
+	// Category header, then the anchor task, then the expanded parent task.
+	mouse := ui.Vec{X: l.body.x + 6*v.timelineRenderedDayWidth - v.timelineScrollX + 398, Y: l.body.y + timelineRowHeight*2.5}
 	h.Frame(mouse, false, draw)
 	h.Frame(mouse, true, draw)
 	if v.timelineDrag == nil || v.timelineDrag.kind != timelineResizeDisplay {
@@ -150,7 +156,7 @@ func TestTimelineDisplayResizeAtScrollLimitDoesNotCancelItself(t *testing.T) {
 	if v.timelineDisplayWidths[ref] != 320 {
 		t.Fatalf("display shrink was not committed: got %g, want 320", v.timelineDisplayWidths[ref])
 	}
-	if v.a.state.Tasks[0].Start != to || v.a.state.Tasks[0].Deadline != to || v.revision != 0 {
+	if v.a.state.Tasks[1].Start != to || v.a.state.Tasks[1].Deadline != to || v.revision != 0 {
 		t.Fatal("display shrink changed the task schedule")
 	}
 }
@@ -199,13 +205,18 @@ func TestTimelineTitleOverflowReservesBothScrollbarsWithoutChangingDates(t *test
 	const from, to = tasks.Day("2026-12-21"), tasks.Day("2026-12-27")
 	s := tasks.DefaultState()
 	for i := 0; i < 18; i++ {
-		s.Tasks = append(s.Tasks, tasks.Task{ID: fmt.Sprintf("task-%02d", i), Title: "Task", Start: to, Deadline: to, Status: tasks.Pending})
+		day := to
+		if i == 0 {
+			// Anchor the trimmed axis at the range start so the 7-day week is kept.
+			day = from
+		}
+		s.Tasks = append(s.Tasks, tasks.Task{ID: fmt.Sprintf("task-%02d", i), Title: "Task", Start: day, Deadline: day, Status: tasks.Pending})
 	}
 	v := &imguiView{a: &app{today: from, state: s}, mode: imguiTimeline,
 		timelineStart: from, timelineEnd: to, timelinePeriod: timelineWeek}
 	defer v.cancelClick()
 	viewport := imguiBoardRect{48, 100, 1084, 881.6} // Content fits until the title adds a horizontal scrollbar.
-	ref := v.boardTimeline(from, to).items[0].Ref()
+	ref := tasks.Ref{TaskID: "task-17", Day: to}
 	v.timelineDisplayWidths = map[tasks.Ref]float32{ref: 400}
 	draw := func() { v.drawBoardTimeline(viewport) }
 	before, _ := json.Marshal(v.a.state)
@@ -224,7 +235,7 @@ func TestTimelineTitleOverflowReservesBothScrollbarsWithoutChangingDates(t *test
 		h.Frame(ui.Vec{X: -100, Y: -100}, false, draw)
 	}
 	if chartWidth = float32(7) * v.timelineRenderedDayWidth; chartWidth < l.body.w-1 {
-		t.Fatal("removing display overflow left an unnecessary scrollbar reservation")
+		t.Fatalf("removing display overflow left an unnecessary scrollbar reservation: chart=%g body=%g scrollbar=%g dayWidth=%g", chartWidth, l.body.w, scrollbar, v.timelineRenderedDayWidth)
 	}
 	after, _ := json.Marshal(v.a.state)
 	if string(before) != string(after) || v.revision != 0 {

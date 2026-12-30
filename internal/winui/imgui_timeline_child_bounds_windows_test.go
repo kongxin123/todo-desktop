@@ -42,15 +42,21 @@ func TestTimelineChildDeadlineBeyondParentDeadlineIsNotClipped(t *testing.T) {
 	board := v.boardTimeline(from, to)
 	cell := timelineSubtasksTestCell(t, board, "parent")
 	dayWidth := v.timelineRenderedDayWidth
-	// The parent fills Dec 10-20; the child's effective range is Dec 10-25.
-	parentBar, ok := timelineBarRect(imguiBoardRect{0, 0, 31 * dayWidth, timelineRowHeight},
-		tasks.TimelineItem{Start: "2026-12-10", End: "2026-12-20"}, from, to, dayWidth)
+	// Leading empty dates are trimmed: the axis starts at the earliest visible
+	// task (Dec 10). The parent fills Dec 10-20; the child's effective range is
+	// Dec 10-25.
+	displayFrom := timelineDisplayStart(board, from, to, false)
+	if displayFrom != "2026-12-10" {
+		t.Fatalf("display start = %s, want earliest task start 2026-12-10", displayFrom)
+	}
+	parentBar, ok := timelineBarRect(imguiBoardRect{0, 0, 22 * dayWidth, timelineRowHeight},
+		tasks.TimelineItem{Start: "2026-12-10", End: "2026-12-20"}, displayFrom, to, dayWidth)
 	if !ok {
 		t.Fatal("parent bar is not visible")
 	}
-	childBar, ok := timelineNestedChildRect(imguiBoardRect{0, 0, 31 * dayWidth, timelineRowHeight},
+	childBar, ok := timelineNestedChildRect(imguiBoardRect{0, 0, 22 * dayWidth, timelineRowHeight},
 		board.rows[board.rowByID["parent"]], board.rows[board.rowByID["parent"]].children["child"][0],
-		from, to, dayWidth)
+		displayFrom, to, dayWidth)
 	if !ok {
 		t.Fatal("child beyond parent deadline was hidden")
 	}
@@ -61,10 +67,11 @@ func TestTimelineChildDeadlineBeyondParentDeadlineIsNotClipped(t *testing.T) {
 		t.Fatalf("child was clipped to the parent deadline: child=%+v want right %.2f parent=%+v", childBar, wantRight, parentBar)
 	}
 	// Paint check: a point on Dec 24 (inside the child, beyond the parent) must
-	// carry the child fill, not just the panel background.
+	// carry the child fill, not just the panel background. Dec 24 is offset 14
+	// from the trimmed display start Dec 10.
 	l := layoutTimeline(viewport)
 	band := cell.children[0]
-	point := ui.Vec{X: l.body.x + 23.5*dayWidth, Y: l.body.y + cell.top + band.offset + band.height/2}
+	point := ui.Vec{X: l.body.x + 14.5*dayWidth, Y: l.body.y + cell.top + band.offset + band.height/2}
 	var childFill uint32
 	h.Frame(ui.Vec{X: -100, Y: -100}, false, func() {
 		panel := ui.ResolvePaint(ui.Panel)

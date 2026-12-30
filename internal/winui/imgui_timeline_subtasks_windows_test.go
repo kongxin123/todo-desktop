@@ -133,11 +133,17 @@ func TestTimelineShowsChildDeadlineWhenParentHasNoDates(t *testing.T) {
 		h.Frame(ui.Vec{X: -100, Y: -100}, false, draw)
 	}
 	l := layoutTimeline(viewport)
-	// The child is content within its measured parent cell. Its deadline
-	// occupies Thursday, not a fabricated parent date or today's column.
-	cell := timelineSubtasksTestCell(t, v.boardTimeline(from, to), "parent")
+	// Leading empty dates are trimmed: the axis starts at the child's earliest
+	// visible block (Dec 24), so the child occupies the first column instead of
+	// the fourth. It is still content within its measured parent cell, not a
+	// fabricated parent date or today's column.
+	board := v.boardTimeline(from, to)
+	if displayFrom := timelineDisplayStart(board, from, to, false); displayFrom != "2026-12-24" {
+		t.Fatalf("display start = %s, want earliest child start 2026-12-24", displayFrom)
+	}
+	cell := timelineSubtasksTestCell(t, board, "parent")
 	child := cell.children[0]
-	mouse := ui.Vec{X: l.body.x + v.timelineRenderedDayWidth*3.5, Y: l.body.y + cell.top + child.offset + child.height/2}
+	mouse := ui.Vec{X: l.body.x + v.timelineRenderedDayWidth*0.5, Y: l.body.y + cell.top + child.offset + child.height/2}
 	h.Frame(mouse, false, draw)
 	h.Frame(mouse, true, draw)
 	if v.selected != (tasks.Ref{TaskID: "parent"}) {

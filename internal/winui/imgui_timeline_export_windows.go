@@ -37,20 +37,21 @@ type timelineExportRequest struct {
 }
 
 const (
-	timelineExportMargin          = float32(24)
-	timelineExportHeaderH         = float32(40)
-	timelineExportGap             = float32(8)
-	timelineExportNameW           = float32(240)
-	timelineExportPageW           = float32(1120)
-	timelineExportPageH           = float32(792)
-	timelineExportPDFWidthPt      = 841.89 // A4 landscape
-	timelineExportPDFHeightPt     = 595.28
-	timelineExportMaxDim          = 16384 // D3D11_REQ_TEXTURE2D_U_OR_V_DIMENSION
-	timelineExportMaxPNGWidth     = 8192  // Keep long-range PNGs openable in common viewers.
-	timelineExportMaxPixels       = 48_000_000
-	timelineExportPNGDefaultDayW  = float32(56)
-	timelineExportPDFBaseDayWidth = float32(56)
-	timelineExportMinDayWidth     = float32(0.25)
+	timelineExportMargin           = float32(24)
+	timelineExportHeaderH          = float32(40)
+	timelineExportGap              = float32(8)
+	timelineExportNameW            = float32(240)
+	timelineExportPageW            = float32(1120)
+	timelineExportPageH            = float32(792)
+	timelineExportPDFWidthPt       = 841.89 // A4 landscape
+	timelineExportPDFHeightPt      = 595.28
+	timelineExportMaxDim           = 16384 // D3D11_REQ_TEXTURE2D_U_OR_V_DIMENSION
+	timelineExportMaxPNGWidth      = 8192  // Keep long-range PNGs openable in common viewers.
+	timelineExportMaxPixels        = 48_000_000
+	timelineExportPNGDefaultDayW   = float32(56)
+	timelineExportPNGMaxHourlyDayW = float32(1440)
+	timelineExportPDFBaseDayWidth  = float32(56)
+	timelineExportMinDayWidth      = float32(0.25)
 )
 
 var getSaveFileName = commonDialogs.NewProc("GetSaveFileNameW")
@@ -329,9 +330,12 @@ func timelineExportRowChunks(cells []timelineCell, lineCount int, bodyHeight flo
 // wrapping uses the active font.
 type timelineExportLayout struct {
 	board         *imguiBoardTimeline
-	from, to      tasks.Day
+	from, to      tasks.Day // Displayed chart range: leading empty dates are trimmed.
+	rangeFrom     tasks.Day // Selected range shown in the header summary.
+	rangeTo       tasks.Day
 	days          int
 	dayWidth      float32
+	hourly        bool
 	textWidth     float32
 	nameWidth     float32
 	contentHeight float32
@@ -339,18 +343,24 @@ type timelineExportLayout struct {
 
 func (v *imguiView) measureTimelineExport(from, to tasks.Day, dayWidth, nameWidth, chartWidth float32) timelineExportLayout {
 	board := v.boardTimeline(from, to)
-	days := timelineDayCount(from, to)
+	geom := v.timelineRangeGeometry(board, from, to)
+	geom.dayWidth = dayWidth
 	textWidth := max(float32(1), chartWidth-60)
 	if v.a.state.Settings.TimelineAdaptive {
-		adaptive := v.measureTimelineAdaptive(board, textWidth)
-		v.layoutTimelineAdaptiveCells(board, adaptive, nameWidth, from, to, dayWidth)
+		adaptive := v.measureTimelineAdaptiveGeom(board, geom, textWidth)
+		v.layoutTimelineAdaptiveCellsGeom(board, adaptive, nameWidth, geom)
 	} else {
-		board.layoutCells(textWidth, from, to, dayWidth)
+		board.layoutCellsGeom(textWidth, geom)
 	}
 	return timelineExportLayout{
-		board: board, from: from, to: to, days: days, dayWidth: dayWidth,
+		board: board, from: geom.from, to: to, rangeFrom: from, rangeTo: to, days: geom.days,
+		dayWidth: dayWidth, hourly: geom.hourly,
 		textWidth: textWidth, nameWidth: nameWidth, contentHeight: board.contentHeight,
 	}
+}
+
+func (layout timelineExportLayout) geometry() timelineGeometry {
+	return timelineGeometry{from: layout.from, to: layout.to, days: layout.days, dayWidth: layout.dayWidth, hourly: layout.hourly}
 }
 
 // exportMeasureFrame opens a 1x1 offscreen frame to run text measurement and
@@ -375,11 +385,19 @@ func (v *imguiView) encodeTimelineExportPNG(from, to tasks.Day) ([]byte, error) 
 	if appearance.Scale > 4 {
 		appearance.Scale = 4
 	}
-	days := timelineDayCount(from, to)
+	// Leading empty dates are trimmed and one-day ranges use the time axis, so
+	// measure the geometry once to size the chart columns.
+	board := v.boardTimeline(from, to)
+	geom := v.timelineRangeGeometry(board, from, to)
+	days := geom.days
 	nameWidth := timelineExportNameW
 	dayWidth, ok := timelineExportPNGDayWidth(days, appearance.Scale, nameWidth, timelineExportMargin)
 	if !ok {
 		return nil, i18n.Error("timeline.export.tooLarge")
+	}
+	if geom.hourly {
+		// A single-day time axis exports wider so clock positions are readable.
+		dayWidth = min(dayWidth, timelineExportPNGMaxHourlyDayW)
 	}
 	totalW := 2*timelineExportMargin + nameWidth + float32(days)*dayWidth
 	var layout timelineExportLayout
@@ -485,18 +503,19 @@ func (v *imguiView) drawTimelineExportPNGTile(layout timelineExportLayout, offse
 	board := layout.board
 	margin, nameWidth := timelineExportMargin, timelineExportNameW
 	dayWidth, days := layout.dayWidth, layout.days
+	g := layout.geometry()
 	chartX := margin + nameWidth
 	chartW := float32(days) * dayWidth
 	totalW := chartX + chartW + margin
 	top := margin - offsetY
 	v.timelineExportPainting = true
 	defer func() { v.timelineExportPainting = false }()
-	v.drawTimelineExportHeader(imguiBoardRect{margin, top, totalW - 2*margin, timelineExportHeaderH}, layout.from, layout.to, len(board.rows), "")
+	v.drawTimelineExportHeader(imguiBoardRect{margin, top, totalW - 2*margin, timelineExportHeaderH}, layout.rangeFrom, layout.rangeTo, len(board.rows), "")
 	contentTop := top + timelineExportHeaderH + timelineExportGap
 	v.drawTimelineExportNamesHead(imguiBoardRect{margin, contentTop, nameWidth, timelineHeaderHeight})
 	axis := imguiBoardRect{chartX, contentTop, chartW, timelineHeaderHeight}
-	major, minor := timelineTicksForScale(layout.from, days, dayWidth, v.effectiveTimelineAxisScale())
-	v.drawTimelineAxis(axis, layout.from, days, dayWidth, axis.x, axis.w, major, minor)
+	major, minor := v.timelineExportAxisTicks(g)
+	v.drawTimelineAxisGeom(axis, g, axis.x, axis.w, major, minor)
 	bodyTop := contentTop + timelineHeaderHeight
 	bodyH := layout.contentHeight
 	if bodyH <= 0 {
@@ -507,7 +526,7 @@ func (v *imguiView) drawTimelineExportPNGTile(layout timelineExportLayout, offse
 	} else {
 		chartBody := imguiBoardRect{chartX, bodyTop, chartW, bodyH}
 		ui.PushClipRect(chartBody.start(), chartBody.end())
-		v.drawTimelineExportChartBody(chartBody, layout, 0, len(board.lines), layout.from, layout.to, days, major, minor)
+		v.drawTimelineExportChartBody(chartBody, layout, 0, len(board.lines), g, major, minor)
 		ui.PopClipRect()
 		namesBody := imguiBoardRect{margin, bodyTop, nameWidth, bodyH}
 		ui.PushClipRect(namesBody.start(), namesBody.end())
@@ -517,10 +536,17 @@ func (v *imguiView) drawTimelineExportPNGTile(layout timelineExportLayout, offse
 	imguiBoardRect{chartX - 1, contentTop, 1, timelineHeaderHeight + bodyH}.box(ui.Divider, ui.NoColor, 0)
 }
 
+func (v *imguiView) timelineExportAxisTicks(g timelineGeometry) (major, minor []timelineTick) {
+	if g.hourly {
+		return timelineHourTicks(g.from, g.dayWidth)
+	}
+	return timelineTicksForScale(g.from, g.days, g.dayWidth, v.effectiveTimelineAxisScale())
+}
+
 // drawTimelineExportChartBody paints the grid and the selected rows. Cell
-// heights come from the full-range measurement; drawFrom/drawTo clip bars to
-// the current PNG image or PDF date chunk.
-func (v *imguiView) drawTimelineExportChartBody(chartBody imguiBoardRect, layout timelineExportLayout, firstLine, lastLine int, drawFrom, drawTo tasks.Day, drawDays int, major, minor []timelineTick) {
+// heights come from the full-range measurement; g clips bars to the current
+// PNG image or PDF date chunk.
+func (v *imguiView) drawTimelineExportChartBody(chartBody imguiBoardRect, layout timelineExportLayout, firstLine, lastLine int, g timelineGeometry, major, minor []timelineTick) {
 	board := layout.board
 	cells := make([]timelineCell, 0, max(0, lastLine-firstLine))
 	top := float32(0)
@@ -531,8 +557,8 @@ func (v *imguiView) drawTimelineExportChartBody(chartBody imguiBoardRect, layout
 		top += c.height
 	}
 	gridRect := imguiBoardRect{chartBody.x, chartBody.y, chartBody.w, top}
-	v.drawTimelineGrid(gridRect, drawFrom, drawDays, layout.dayWidth, cells, major, minor)
-	v.drawTimelineToday(gridRect, drawFrom, drawDays, layout.dayWidth)
+	v.drawTimelineGridGeom(gridRect, g, cells, major, minor)
+	v.drawTimelineTodayGeom(gridRect, g)
 	for idx, c := range cells {
 		line := board.lines[firstLine+idx]
 		rowRect := imguiBoardRect{chartBody.x, chartBody.y + c.top, chartBody.w, c.height}
@@ -542,7 +568,7 @@ func (v *imguiView) drawTimelineExportChartBody(chartBody imguiBoardRect, layout
 			continue
 		}
 		row := board.rows[board.rowByID[line.taskID]]
-		v.drawTimelineTaskCell(rowRect, c, row, drawFrom, drawTo, layout.dayWidth, chartBody.x+30, layout.textWidth, major, minor)
+		v.drawTimelineTaskCellGeom(rowRect, c, row, g, chartBody.x+30, layout.textWidth)
 	}
 }
 
@@ -572,7 +598,9 @@ type timelineExportPDFPlan struct {
 }
 
 func (v *imguiView) planTimelineExportPDF(from, to tasks.Day, appearance ui.Appearance) (timelineExportPDFPlan, error) {
-	days := timelineDayCount(from, to)
+	board := v.boardTimeline(from, to)
+	geom := v.timelineRangeGeometry(board, from, to)
+	days := geom.days
 	margin := timelineExportMargin
 	namesWidth := timelineExportNameW
 	chartX := margin + namesWidth + 1
@@ -659,16 +687,17 @@ func (v *imguiView) encodeTimelineExportPDF(from, to tasks.Day) ([]byte, error) 
 	for h := 0; h < plan.horizontal; h++ {
 		startOffset := h * plan.columns
 		chunkDays := min(plan.columns, days-startOffset)
-		chunkFrom := from.Add(startOffset)
+		chunkFrom := plan.layout.from.Add(startOffset)
 		chunkTo := chunkFrom.Add(chunkDays - 1)
 		chunkW := float32(chunkDays) * plan.dayWidth
-		major, minor := timelineTicksForScale(chunkFrom, chunkDays, plan.dayWidth, v.effectiveTimelineAxisScale())
+		chunk := timelineGeometry{from: chunkFrom, to: chunkTo, days: chunkDays, dayWidth: plan.dayWidth, hourly: plan.layout.hourly}
+		major, minor := v.timelineExportAxisTicks(chunk)
 		for rowIndex, rowChunk := range plan.rowChunks {
 			pageIndex := h*rows + rowIndex
 			if err := v.main.surface.BeginExport(appearance, canvas); err != nil {
 				return nil, i18n.Wrap("timeline.export.failed", err)
 			}
-			v.drawTimelineExportPDFPage(plan, board, chunkFrom, chunkTo, chunkDays, chunkW, rowChunk, pageIndex+1, plan.pages, major, minor)
+			v.drawTimelineExportPDFPage(plan, board, chunk, chunkW, rowChunk, pageIndex+1, plan.pages, major, minor)
 			pixels, w, hpx, err := v.main.surface.EndExport(canvas)
 			if err != nil {
 				return nil, i18n.Wrap("timeline.export.failed", err)
@@ -682,17 +711,17 @@ func (v *imguiView) encodeTimelineExportPDF(from, to tasks.Day) ([]byte, error) 
 	return exportimg.EncodePDF(pages)
 }
 
-func (v *imguiView) drawTimelineExportPDFPage(plan timelineExportPDFPlan, board *imguiBoardTimeline, chunkFrom, chunkTo tasks.Day, chunkDays int, chunkW float32, rowChunk [2]int, page, pageCount int, major, minor []timelineTick) {
+func (v *imguiView) drawTimelineExportPDFPage(plan timelineExportPDFPlan, board *imguiBoardTimeline, chunk timelineGeometry, chunkW float32, rowChunk [2]int, page, pageCount int, major, minor []timelineTick) {
 	margin := timelineExportMargin
 	v.timelineExportPainting = true
 	defer func() { v.timelineExportPainting = false }()
 	v.drawTimelineExportHeader(imguiBoardRect{margin, margin, plan.pageW - 2*margin, timelineExportHeaderH},
-		plan.layout.from, plan.layout.to, len(board.rows), tr("timeline.export.page", page, pageCount))
+		plan.layout.rangeFrom, plan.layout.rangeTo, len(board.rows), tr("timeline.export.page", page, pageCount))
 	contentTop := margin + timelineExportHeaderH + timelineExportGap
 	v.drawTimelineExportNamesHead(imguiBoardRect{margin, contentTop, plan.namesWidth, timelineHeaderHeight})
 	chartX := margin + plan.namesWidth + 1
 	axis := imguiBoardRect{chartX, contentTop, chunkW, timelineHeaderHeight}
-	v.drawTimelineAxis(axis, chunkFrom, chunkDays, plan.dayWidth, 0, axis.w, major, minor)
+	v.drawTimelineAxisGeom(axis, chunk, 0, axis.w, major, minor)
 	bodyTop := contentTop + timelineHeaderHeight
 	bodyH := plan.bodyHeight
 	chartBody := imguiBoardRect{chartX, bodyTop, chunkW, bodyH}
@@ -701,7 +730,7 @@ func (v *imguiView) drawTimelineExportPDFPage(plan timelineExportPDFPlan, board 
 		chartBody.text(tr("timeline.empty"), ui.MutedInk, epFontSize, .5)
 	} else {
 		ui.PushClipRect(chartBody.start(), chartBody.end())
-		v.drawTimelineExportChartBody(chartBody, plan.layout, rowChunk[0], rowChunk[1], chunkFrom, chunkTo, chunkDays, major, minor)
+		v.drawTimelineExportChartBody(chartBody, plan.layout, rowChunk[0], rowChunk[1], chunk, major, minor)
 		ui.PopClipRect()
 		ui.PushClipRect(namesBody.start(), namesBody.end())
 		v.drawTimelineExportNames(namesBody, plan.layout, rowChunk[0], rowChunk[1])

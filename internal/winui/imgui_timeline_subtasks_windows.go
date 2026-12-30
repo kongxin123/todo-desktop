@@ -188,6 +188,10 @@ func mergeTimelineChildHit(a, b ui.HitState) ui.HitState {
 // the parent interval entirely. Every occurrence owns its visible block, label,
 // tooltip and input target; no white label card or detached date track exists.
 func (v *imguiView) drawTimelineChildContent(row imguiBoardRect, parent imguiTimelineTaskRow, child tasks.Subtask, from, to tasks.Day, dayWidth, textX, textWidth float32) {
+	v.drawTimelineChildContentGeom(row, parent, child, timelineGeometry{from: from, to: to, days: timelineDayCount(from, to), dayWidth: dayWidth}, textX, textWidth)
+}
+
+func (v *imguiView) drawTimelineChildContentGeom(row imguiBoardRect, parent imguiTimelineTaskRow, child tasks.Subtask, g timelineGeometry, textX, textWidth float32) {
 	items := parent.children[child.ID]
 	if len(items) == 0 {
 		return
@@ -204,7 +208,7 @@ func (v *imguiView) drawTimelineChildContent(row imguiBoardRect, parent imguiTim
 	var pointerItem, focusedItem tasks.SubtaskTimelineItem
 	var hasPointer, hasFocused bool
 	for _, candidate := range items {
-		block, ok := timelineNestedChildRect(row, parent, candidate, from, to, dayWidth)
+		block, ok := g.childRect(row, parent, candidate)
 		if !ok || block.w <= 0 || block.h <= 0 {
 			continue
 		}
@@ -249,7 +253,7 @@ func (v *imguiView) drawTimelineChildContent(row imguiBoardRect, parent imguiTim
 		content := timelineChildLabelRect(block, textX-30, textWidth+60)
 		// Measure and draw with the same visible label width: a short block
 		// stays compact and shows only its colored chip and status marker.
-		labelWidth := timelineChildLabelWidth(occurrence.item, from, to, dayWidth, textWidth)
+		labelWidth := g.childLabelWidth(parent, occurrence.item, textWidth)
 		label := imguiBoardRect{content.x + 22, content.y + 3, min(max(float32(0), content.w-28), labelWidth), max(float32(0), content.h-6)}
 		if v.a.state.Settings.TimelineAdaptive {
 			// Panning clips a measured label instead of rewrapping it into a

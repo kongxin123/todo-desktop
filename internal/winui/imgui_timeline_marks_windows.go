@@ -115,10 +115,14 @@ func (v *imguiView) timelineDisplayRect(bar imguiBoardRect, item tasks.TimelineI
 	return bar
 }
 
-// Preview changes date geometry only; the occurrence remains the action reference.
+// Preview changes date/time geometry only; the occurrence remains the action
+// reference.
 func timelineItemPreview(item tasks.TimelineItem, drag *imguiTimelineDrag) tasks.TimelineItem {
 	if drag != nil && drag.ref == item.Ref() && drag.moved && drag.kind != timelineResizeDisplay && drag.kind != timelineTitleOnly {
 		item.Start, item.End = drag.previewStart, drag.previewDeadline
+		if drag.hourly {
+			item.Task.Clock, item.Task.DeadlineClock = drag.previewStartClock, drag.previewDeadlineClock
+		}
 		if item.Start == "" {
 			item.Start = item.End
 		}
@@ -134,8 +138,12 @@ func (v *imguiView) drawTimelineItem(rowRect imguiBoardRect, item tasks.Timeline
 }
 
 func (v *imguiView) drawTimelineItemHeader(rowRect imguiBoardRect, item tasks.TimelineItem, from, to tasks.Day, dayWidth, headerHeight, viewportLeft, viewportWidth float32) {
+	v.drawTimelineItemHeaderGeom(rowRect, item, timelineGeometry{from: from, to: to, days: timelineDayCount(from, to), dayWidth: dayWidth}, headerHeight, viewportLeft, viewportWidth)
+}
+
+func (v *imguiView) drawTimelineItemHeaderGeom(rowRect imguiBoardRect, item tasks.TimelineItem, g timelineGeometry, headerHeight, viewportLeft, viewportWidth float32) {
 	headerHeight = min(rowRect.h, headerHeight)
-	bar, ok := timelineBarRect(rowRect, item, from, to, dayWidth)
+	bar, ok := g.barRect(rowRect, item)
 	if !ok {
 		return
 	}
@@ -147,14 +155,18 @@ func (v *imguiView) drawTimelineItemHeader(rowRect imguiBoardRect, item tasks.Ti
 	hitRect := timelineHitRect(display)
 	if item.Task.Repeats() {
 		// Never expand an occurrence's input target into a neighboring date cell.
-		hitRect.w = min(hitRect.w, dayWidth)
+		cellWidth := g.dayWidth
+		if g.hourly {
+			cellWidth = g.dayWidth / 24
+		}
+		hitRect.w = min(hitRect.w, cellWidth)
 		hitRect.x = bar.x + (bar.w-hitRect.w)/2
 	}
 	ui.Place(imguiBoardPoint(hitRect.x, rowRect.y))
 	hit := ui.Hit(id, ui.Vec{X: hitRect.w, Y: headerHeight})
 	if hit.Left && !item.Task.Repeats() && v.timelineDrag == nil && len(v.modals) == 0 && v.alert == nil {
 		mouse := ui.MousePos()
-		kind := timelineDragMode(item.Task, mouse.X, display.x, display.w, from, to)
+		kind := timelineDragMode(item.Task, mouse.X, display.x, display.w, g.from, g.to)
 		if kind == timelineMove && display.w > bar.w && mouse.X >= bar.x+bar.w {
 			kind = timelineTitleOnly
 		}
@@ -168,9 +180,13 @@ func (v *imguiView) drawTimelineItemHeader(rowRect imguiBoardRect, item tasks.Ti
 		}
 		v.timelineDrag = &imguiTimelineDrag{
 			ref: ref, row: item.Occurrence, kind: kind, pressX: mouse.X, pressY: mouse.Y,
-			barX: hitRect.x, barY: rowRect.y, barW: hitRect.w, barH: headerHeight, dayWidth: dayWidth,
+			barX: hitRect.x, barY: rowRect.y, barW: hitRect.w, barH: headerHeight, dayWidth: g.dayWidth,
+			hourly:        g.hourly,
 			originalStart: item.Task.Start, originalDeadline: item.Task.Deadline,
-			previewStart: item.Task.Start, previewDeadline: item.Task.Deadline, double: double,
+			originalStartClock: item.Task.Clock, originalDeadlineClock: item.Task.DeadlineClock,
+			previewStart: item.Task.Start, previewDeadline: item.Task.Deadline,
+			previewStartClock: item.Task.Clock, previewDeadlineClock: item.Task.DeadlineClock,
+			double:        double,
 			originalWidth: display.w, previewWidth: display.w, minimumWidth: bar.w,
 			fullTitleWidth: fullTitleWidth,
 		}
@@ -182,7 +198,7 @@ func (v *imguiView) drawTimelineItemHeader(rowRect imguiBoardRect, item tasks.Ti
 		v.updateTimelineDrag()
 		if drag := v.timelineDrag; drag != nil && drag.moved && drag.kind != timelineResizeDisplay && drag.kind != timelineTitleOnly {
 			item = timelineItemPreview(item, drag)
-			bar, ok = timelineBarRect(rowRect, item, from, to, dayWidth)
+			bar, ok = g.barRect(rowRect, item)
 			if !ok {
 				return
 			}
@@ -211,7 +227,7 @@ func (v *imguiView) drawTimelineItemHeader(rowRect imguiBoardRect, item tasks.Ti
 	} else {
 		drawTimelineTitle(display, item.Task.Title, titleFill, item.Status == tasks.Done)
 	}
-	startEndpoint, _ := timelineEndpointVisibility(item, from, to)
+	startEndpoint, _ := timelineEndpointVisibility(item, g.from, g.to)
 	if bar.w >= 10 && (hit.Hovered || v.selected == ref || v.timelineDrag != nil && v.timelineDrag.ref == ref) {
 		if startEndpoint {
 			imguiBoardRect{bar.x + 2, bar.y + 4, 2, headerHeight - 8}.box(ui.Panel, ui.NoColor, 0)
@@ -228,9 +244,16 @@ func (v *imguiView) drawTimelineItemHeader(rowRect imguiBoardRect, item tasks.Ti
 		if display.w > bar.w && ui.MousePos().X >= bar.x+bar.w {
 			help = tr("timeline.displayHint")
 		}
+		if g.hourly {
+			help = tr("timeline.hourDragHint")
+		}
 		if item.Task.Repeats() {
 			help = tr("timeline.repeatHint")
 		}
-		ui.Tip(tr("timeline.itemTip", item.Task.Title, item.Start, item.End, statusText(item.Status)) + "\n" + help + "\n" + tr("timeline.wheelHint"))
+		span := string(item.Start) + " — " + string(item.End)
+		if g.hourly {
+			span = timelineHourlyTipSpan(item, g.from)
+		}
+		ui.Tip(tr("timeline.itemTip", item.Task.Title, span, statusText(item.Status)) + "\n" + help + "\n" + tr("timeline.wheelHint"))
 	}
 }

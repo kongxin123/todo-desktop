@@ -68,6 +68,7 @@
     "board.tab.timeline": "时间线",
     "timeline.scheduleDragHint": "拖动日期色带可平移排期；左端改开始日，右端仅加宽标题",
     "timeline.displayHint": "标题显示区：点击可选择任务；拖动右边缘仅调整宽度，不改变日期或排期",
+    "timeline.hourDragHint": "拖动色块按时间平移任务；左端调整开始时间，右端仅加宽标题",
     "timeline.empty": "当前时间范围没有符合筛选条件的任务",
     "timeline.interactionHelp": "任务颜色跟随分类设置；拖动日期色带可平移排期，左端修改开始日期，右端仅调整标题显示宽度；标题扩展区不会移动日期。重复任务按每次发生日期显示。",
     "timeline.itemTip": "{1}\n{2} — {3}\n状态：{4}",
