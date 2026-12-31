@@ -58,28 +58,20 @@ func newHiddenTestWindow(t *testing.T) uintptr {
 	return h
 }
 
-func TestTimelineExportPDFColumnsBalancePages(t *testing.T) {
+func TestTimelineExportColumnsBalanceBands(t *testing.T) {
 	for _, tc := range []struct {
-		days             int
-		chartWidth, base float32
-		wantCol          int
+		cells, maxColumns, wantCols, wantBands int
 	}{
-		{days: 31, chartWidth: 860, base: 56, wantCol: 11}, // 15 fit; balanced over 3 pages => 11 columns
-		{days: 7, chartWidth: 860, base: 56, wantCol: 7},
-		{days: 365, chartWidth: 860, base: 56, wantCol: 15},
-		{days: 400, chartWidth: 860, base: 56, wantCol: 15},
-		{days: 1, chartWidth: 10, base: 56, wantCol: 1},
+		{cells: 31, maxColumns: 16, wantCols: 16, wantBands: 2},
+		{cells: 7, maxColumns: 16, wantCols: 7, wantBands: 1},
+		{cells: 365, maxColumns: 16, wantCols: 16, wantBands: 23},
+		{cells: 730, maxColumns: 19, wantCols: 19, wantBands: 39},
+		{cells: 12, maxColumns: 16, wantCols: 12, wantBands: 1},
+		{cells: 1, maxColumns: 16, wantCols: 1, wantBands: 1},
 	} {
-		cols, width := timelineExportPDFColumns(tc.days, tc.chartWidth, tc.base)
-		if cols != tc.wantCol {
-			t.Errorf("days=%d cols=%d want %d", tc.days, cols, tc.wantCol)
-		}
-		if width <= 0 {
-			t.Errorf("days=%d day width %g", tc.days, width)
-		}
-		pages := (tc.days + cols - 1) / cols
-		if pages < 1 || cols*pages < tc.days {
-			t.Errorf("days=%d cols=%d does not cover range in %d pages", tc.days, cols, pages)
+		cols, bands := timelineExportColumns(tc.cells, tc.maxColumns)
+		if cols != tc.wantCols || bands != tc.wantBands {
+			t.Errorf("cells=%d max=%d => %d cols/%d bands, want %d/%d", tc.cells, tc.maxColumns, cols, bands, tc.wantCols, tc.wantBands)
 		}
 	}
 }
@@ -139,6 +131,10 @@ func TestTimelineExportDefaultNameAndExtension(t *testing.T) {
 			t.Errorf("extension %q %v = %q, want %q", tc.path, tc.fmt, got, tc.want)
 		}
 	}
+	if parts := timelineExportPartPaths("C:/out/timeline.png", 3); len(parts) != 3 ||
+		parts[0] != "C:/out/timeline.png" || parts[1] != "C:/out/timeline_2.png" || parts[2] != "C:/out/timeline_3.png" {
+		t.Errorf("part paths = %v", parts)
+	}
 }
 
 func exportTestState() tasks.State {
@@ -165,25 +161,30 @@ func TestTimelineExportPaintersSubmitGeometry(t *testing.T) {
 	h.SetTheme(theme.ClassicPreset(false).Scheme)
 	v := exportTestView(exportTestState())
 	defer v.cancelClick()
-	var layout timelineExportLayout
+	appearance := v.timelineExportAppearance()
+	var plan timelineExportPNGPlan
 	for frame := 0; frame < 2; frame++ {
 		h.Frame(ui.Vec{X: -100, Y: -100}, false, func() {
-			layout = v.measureTimelineExport("2026-12-01", "2026-12-31", 56, timelineExportNameW, 31*56)
+			board := v.boardTimeline("2026-12-01", "2026-12-31")
+			geom := v.timelineRangeGeometry(board, "2026-12-01", "2026-12-31")
+			cols, bands := timelineExportColumns(geom.cells, 8)
+			cellW := timelineExportPNGCellW
+			layout := v.measureTimelineExport("2026-12-01", "2026-12-31", cellW, timelineExportNameW, float32(cols)*cellW)
+			plan = timelineExportPNGPlan{layout: layout, columns: cols, bands: bands, cellWidth: cellW,
+				namesWidth: timelineExportNameW, imageW: 2*timelineExportMargin + timelineExportNameW + float32(cols)*cellW, appearance: appearance}
 		})
 	}
-	if layout.cells != 31 || len(layout.board.rows) != 2 || layout.contentHeight <= 0 {
-		t.Fatalf("export layout = %+v", layout)
+	if plan.bands != 4 || plan.columns != 8 || plan.layout.cells != 31 || len(plan.layout.board.rows) != 2 {
+		t.Fatalf("PNG plan = %+v layout cells=%d rows=%d", plan, plan.layout.cells, len(plan.layout.board.rows))
 	}
-	height := timelineExportMargin + timelineExportHeaderH + timelineExportGap + timelineHeaderHeight + layout.contentHeight + timelineExportMargin
+	chunkCells := min(plan.columns, plan.layout.cells)
+	chunk := timelineGeometry{unit: plan.layout.unit, from: plan.layout.from, to: plan.layout.from.Add(chunkCells - 1), cells: chunkCells, dayWidth: plan.cellWidth}
+	major, minor := chunk.axisTicks()
 	h.Frame(ui.Vec{X: -100, Y: -100}, false, func() {
-		v.drawTimelineExportPNGTile(layout, 0, height)
+		v.drawTimelineExportPNGPage(plan, plan.layout.board, chunk, float32(chunkCells)*plan.cellWidth, 1, plan.bands, major, minor, 0)
 	})
 	if h.VertexCount() == 0 {
 		t.Fatal("PNG export painting submitted no geometry")
-	}
-	// The full-width export draws the weekday wash even for compressed columns.
-	if v.timelineExportPainting {
-		t.Fatal("export paint flag was not reset after painting")
 	}
 
 	// Empty range still paints the header, axis, and empty-state text.
@@ -193,12 +194,20 @@ func TestTimelineExportPaintersSubmitGeometry(t *testing.T) {
 		return s
 	}())
 	defer empty.cancelClick()
-	var emptyLayout timelineExportLayout
+	var emptyPlan timelineExportPNGPlan
 	h.Frame(ui.Vec{X: -100, Y: -100}, false, func() {
-		emptyLayout = empty.measureTimelineExport("2026-12-01", "2026-12-31", 56, timelineExportNameW, 31*56)
+		board := empty.boardTimeline("2026-12-01", "2026-12-31")
+		geom := empty.timelineRangeGeometry(board, "2026-12-01", "2026-12-31")
+		cellW := timelineExportPNGCellW
+		layout := empty.measureTimelineExport("2026-12-01", "2026-12-31", cellW, timelineExportNameW, float32(geom.cells)*cellW)
+		emptyPlan = timelineExportPNGPlan{layout: layout, columns: geom.cells, bands: 1, cellWidth: cellW,
+			namesWidth: timelineExportNameW, imageW: 2*timelineExportMargin + timelineExportNameW + float32(geom.cells)*cellW, appearance: appearance}
 	})
-	emptyHeight := timelineExportMargin + timelineExportHeaderH + timelineExportGap + timelineHeaderHeight + max(float32(80), emptyLayout.contentHeight) + timelineExportMargin
-	h.Frame(ui.Vec{X: -100, Y: -100}, false, func() { empty.drawTimelineExportPNGTile(emptyLayout, 0, emptyHeight) })
+	emptyChunk := timelineGeometry{unit: emptyPlan.layout.unit, from: emptyPlan.layout.from, to: emptyPlan.layout.to, cells: emptyPlan.layout.cells, dayWidth: emptyPlan.cellWidth}
+	major, minor = emptyChunk.axisTicks()
+	h.Frame(ui.Vec{X: -100, Y: -100}, false, func() {
+		empty.drawTimelineExportPNGPage(emptyPlan, emptyPlan.layout.board, emptyChunk, float32(emptyPlan.columns)*emptyPlan.cellWidth, 1, 1, major, minor, 0)
+	})
 	if h.VertexCount() == 0 {
 		t.Fatal("empty-range export painted nothing")
 	}
@@ -219,37 +228,31 @@ func TestTimelineExportPDFPlanAndPagePainting(t *testing.T) {
 	h.Frame(ui.Vec{X: -100, Y: -100}, false, func() {
 		// Headless has no D3D surface, so build the plan from its public
 		// pieces with the same geometry the encoder uses.
-		namesWidth := timelineExportNameW
-		chartX := timelineExportMargin + namesWidth + 1
-		chartWidth := timelineExportPageW - timelineExportMargin - chartX
-		days := timelineDayCount(v.timelineStart, v.timelineEnd)
-		columns, dayWidth := timelineExportPDFColumns(days, chartWidth, timelineExportPDFBaseDayWidth)
-		bodyTop := timelineExportMargin + timelineExportHeaderH + timelineExportGap + timelineHeaderHeight
-		bodyHeight := timelineExportPageH - timelineExportMargin - bodyTop
-		layout := v.measureTimelineExport(v.timelineStart, v.timelineEnd, dayWidth, namesWidth, chartWidth)
-		chunks := timelineExportRowChunks(layout.board.cells, len(layout.board.lines), bodyHeight)
+		board := v.boardTimeline(v.timelineStart, v.timelineEnd)
+		geom := v.timelineRangeGeometry(board, v.timelineStart, v.timelineEnd)
+		chartW := float32(timelineExportChartW)
+		columns, horizontal := timelineExportColumns(geom.cells, max(1, int(chartW/timelineExportPDFCellW)))
+		cellWidth := timelineExportChartW / float32(columns)
+		layout := v.measureTimelineExport(v.timelineStart, v.timelineEnd, cellWidth, timelineExportNameW, timelineExportChartW)
+		chunks := timelineExportRowChunks(layout.board.cells, len(layout.board.lines), timelineExportBodyH)
 		plan = timelineExportPDFPlan{
-			layout: layout, dayWidth: dayWidth, columns: columns, horizontal: (days + columns - 1) / columns,
-			rowChunks: chunks, namesWidth: namesWidth, chartWidth: chartWidth,
-			pageW: timelineExportPageW, pageH: timelineExportPageH, bodyHeight: bodyHeight,
-			pages: max(1, (days+columns-1)/columns) * max(1, len(chunks)), appearance: appearance,
+			layout: layout, columns: columns, horizontal: horizontal, cellWidth: cellWidth,
+			rowChunks: chunks, namesWidth: timelineExportNameW, pageW: timelineExportPageW,
+			bodyHeight: timelineExportBodyH, pages: horizontal * max(1, len(chunks)), appearance: appearance,
 		}
 	})
-	if plan.pages < 2 || plan.horizontal < 2 || plan.columns <= 0 || len(plan.rowChunks) == 0 {
+	if plan.horizontal < 2 || plan.columns <= 0 || len(plan.rowChunks) == 0 {
 		t.Fatalf("pdf plan = %+v", plan)
 	}
-	chunkDays := min(plan.columns, plan.layout.cells)
-	chunk := timelineGeometry{unit: plan.layout.unit, from: plan.layout.from, to: plan.layout.from.Add(chunkDays - 1), cells: chunkDays, dayWidth: plan.dayWidth, hourly: plan.layout.hourly}
-	major, minor := timelineTicks("2026-12-01", chunkDays, plan.dayWidth)
+	chunkCells := min(plan.columns, plan.layout.cells)
+	chunk := timelineGeometry{unit: plan.layout.unit, from: plan.layout.from, to: plan.layout.from.Add(chunkCells - 1), cells: chunkCells, dayWidth: plan.cellWidth}
+	major, minor := chunk.axisTicks()
 	h.Frame(ui.Vec{X: -100, Y: -100}, false, func() {
 		v.drawTimelineExportPDFPage(plan, plan.layout.board, chunk,
-			float32(chunkDays)*plan.dayWidth, plan.rowChunks[0], 1, plan.pages, major, minor)
+			float32(chunkCells)*plan.cellWidth, plan.rowChunks[0], 1, plan.pages, major, minor)
 	})
 	if h.VertexCount() == 0 {
 		t.Fatal("PDF page painting submitted no geometry")
-	}
-	if v.timelineExportPainting {
-		t.Fatal("PDF paint flag was not reset")
 	}
 }
 
@@ -324,13 +327,13 @@ func TestTimelineExportEncodingAndUnavailableSurface(t *testing.T) {
 	// writing a corrupt file, and no partial destination is left behind.
 	v := exportTestView(exportTestState())
 	path := filepath.Join(t.TempDir(), "timeline.png")
-	if err := v.writeTimelineExport(path, timelineExportPNG, "2026-12-01", "2026-12-31"); err == nil {
+	if _, err := v.writeTimelineExport(path, timelineExportPNG, "2026-12-01", "2026-12-31"); err == nil {
 		t.Fatal("expected unavailable surface error")
 	}
 	if _, statErr := os.Stat(path); !os.IsNotExist(statErr) {
 		t.Fatalf("failed export created a file: %v", statErr)
 	}
-	if err := v.writeTimelineExport(filepath.Join(t.TempDir(), "timeline.pdf"), timelineExportPDF, "2026-12-01", "2026-12-31"); err == nil {
+	if _, err := v.writeTimelineExport(filepath.Join(t.TempDir(), "timeline.pdf"), timelineExportPDF, "2026-12-01", "2026-12-31"); err == nil {
 		t.Fatal("expected unavailable surface error for PDF")
 	}
 }
@@ -387,37 +390,43 @@ func TestTimelineExportRealSurfaceWritesPNGAndPDF(t *testing.T) {
 
 	dir := t.TempDir()
 	pngPath := filepath.Join(dir, "timeline.png")
-	if err := v.writeTimelineExport(pngPath, timelineExportPNG, "2026-12-01", "2026-12-31"); err != nil {
+	paths, err := v.writeTimelineExport(pngPath, timelineExportPNG, "2026-12-01", "2026-12-31")
+	if err != nil {
 		t.Fatalf("PNG export failed: %v", err)
 	}
-	pngBytes, err := os.ReadFile(pngPath)
-	if err != nil {
-		t.Fatal(err)
+	if len(paths) < 1 {
+		t.Fatal("PNG export wrote no files")
 	}
-	img, err := png.Decode(bytes.NewReader(pngBytes))
-	if err != nil {
-		t.Fatalf("exported PNG does not decode: %v", err)
-	}
-	bounds := img.Bounds()
-	if bounds.Dx() < 1000 || bounds.Dy() < 200 {
-		t.Fatalf("exported PNG is too small: %dx%d", bounds.Dx(), bounds.Dy())
-	}
-	// The header text and task bars must have painted non-background pixels.
-	nonBackground := 0
-	for y := 0; y < bounds.Dy(); y += 4 {
-		for x := 0; x < bounds.Dx(); x += 4 {
-			r, g, b, _ := img.At(x, y).RGBA()
-			if r>>8 != 0xff || g>>8 != 0xff || b>>8 != 0xff {
-				nonBackground++
+	for _, path := range paths {
+		pngBytes, err := os.ReadFile(path)
+		if err != nil {
+			t.Fatal(err)
+		}
+		img, err := png.Decode(bytes.NewReader(pngBytes))
+		if err != nil {
+			t.Fatalf("exported PNG %s does not decode: %v", path, err)
+		}
+		bounds := img.Bounds()
+		if bounds.Dx() < 1800 || bounds.Dy() < 300 {
+			t.Fatalf("exported PNG %s is too small for readable 2x output: %dx%d", path, bounds.Dx(), bounds.Dy())
+		}
+		// The header text and task bars must have painted non-background pixels.
+		nonBackground := 0
+		for y := 0; y < bounds.Dy(); y += 6 {
+			for x := 0; x < bounds.Dx(); x += 6 {
+				r, g, b, _ := img.At(x, y).RGBA()
+				if r>>8 != 0xff || g>>8 != 0xff || b>>8 != 0xff {
+					nonBackground++
+				}
 			}
 		}
-	}
-	if nonBackground < 50 {
-		t.Fatalf("exported PNG looks blank: %d non-white samples", nonBackground)
+		if nonBackground < 50 {
+			t.Fatalf("exported PNG %s looks blank: %d non-white samples", path, nonBackground)
+		}
 	}
 
 	pdfPath := filepath.Join(dir, "timeline.pdf")
-	if err := v.writeTimelineExport(pdfPath, timelineExportPDF, "2026-12-01", "2026-12-31"); err != nil {
+	if _, err := v.writeTimelineExport(pdfPath, timelineExportPDF, "2026-12-01", "2026-12-31"); err != nil {
 		t.Fatalf("PDF export failed: %v", err)
 	}
 	pdfBytes, err := os.ReadFile(pdfPath)
@@ -436,8 +445,15 @@ func TestTimelineExportRealSurfaceWritesPNGAndPDF(t *testing.T) {
 			t.Fatalf("PDF page size = %s x %s, want A4 landscape", box[1], box[2])
 		}
 	}
-	images := pdfImageObj.FindAllSubmatch(pdfBytes, -1)
+	images := pdfImageObj.FindAllSubmatchIndex(pdfBytes, -1)
 	if len(images) != len(boxes) {
 		t.Fatalf("PDF images = %d pages = %d", len(images), len(boxes))
+	}
+	for _, m := range images {
+		w, _ := strconv.Atoi(string(pdfBytes[m[2]:m[3]]))
+		h, _ := strconv.Atoi(string(pdfBytes[m[4]:m[5]]))
+		if w < 2000 || h < 1400 {
+			t.Fatalf("PDF page image is %dx%d, want high-resolution 2x rendering", w, h)
+		}
 	}
 }

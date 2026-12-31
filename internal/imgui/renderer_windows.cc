@@ -44,6 +44,7 @@ struct tc_surface {
     // Offscreen export frame (see tc_export_begin/tc_export_end).
     bool exporting = false;
     ImVec2 saved_display{};
+    ImVec2 saved_framebuffer_scale{};
     float saved_delta = 0;
 };
 
@@ -340,6 +341,7 @@ int32_t tc_export_begin(tc_surface* s, int dark, int font, float scale, const tc
     if (FAILED(hr)) return hr;
     auto& io = ImGui::GetIO();
     s->saved_display = io.DisplaySize;
+    s->saved_framebuffer_scale = io.DisplayFramebufferScale;
     s->saved_delta = io.DeltaTime;
     s->exporting = true;
     apply_appearance(s, dark != 0, font, scale, *colors);
@@ -351,6 +353,7 @@ int32_t tc_export_begin(tc_surface* s, int dark, int font, float scale, const tc
     io.ClearInputKeys();
     io.ClearInputMouse();
     io.DisplaySize = ImVec2(float(width), float(height));
+    io.DisplayFramebufferScale = ImVec2(1.0f, 1.0f);
     io.DeltaTime = 1.0f / 60.0f;
     ImGui_ImplDX11_NewFrame();
     // No ImGui_ImplWin32_NewFrame: this is an offscreen frame, so it does not
@@ -384,6 +387,7 @@ int32_t tc_export_end(tc_surface* s, int width, int height, unsigned char** pixe
     // Restore the surface to its pre-export state on every exit path.
     const auto restore = [&]() {
         io.DisplaySize = s->saved_display;
+        io.DisplayFramebufferScale = s->saved_framebuffer_scale;
         io.DeltaTime = s->saved_delta;
         s->exporting = false;
         ImGui::SetCurrentContext(nullptr);

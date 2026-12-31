@@ -49,7 +49,6 @@ type imguiView struct {
 	timelineChildGesture       *imguiTimelineChildGesture
 	timelineExportPending      *timelineExportRequest
 	timelineExportBusy         bool
-	timelineExportPainting     bool
 	filter                     tasks.Filter
 	selected                   tasks.Ref
 	revision                   uint64

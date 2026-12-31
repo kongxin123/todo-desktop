@@ -829,7 +829,7 @@ func (v *imguiView) drawTimelineGrid(r imguiBoardRect, from tasks.Day, days int,
 }
 
 func (v *imguiView) drawTimelineGridGeom(r imguiBoardRect, g timelineGeometry, cells []timelineCell, major, minor []timelineTick) {
-	if !g.hourly && timelineCellUnit(g.unit) == timelineScaleDay && (g.dayWidth >= 18 || v.timelineExportPainting) {
+	if !g.hourly && timelineCellUnit(g.unit) == timelineScaleDay && g.dayWidth >= 18 {
 		for offset := 0; offset < g.cells; offset++ {
 			d := g.from.Add(offset).CalendarTime()
 			if tasks.WeekdayIndex(d) >= 5 {
@@ -841,7 +841,7 @@ func (v *imguiView) drawTimelineGridGeom(r imguiBoardRect, g timelineGeometry, c
 		// Hourly day view: hour lines when each hour has room, otherwise only
 		// the labeled ticks. The day's left edge always gets a divider.
 		hourWidth := g.dayWidth / 24
-		if hourWidth >= 12 || v.timelineExportPainting {
+		if hourWidth >= 12 {
 			for hour := 0; hour < 24; hour++ {
 				x := float32(hour) * hourWidth
 				ink := ui.LightBorder

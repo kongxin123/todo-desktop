@@ -373,3 +373,42 @@ func TestFormatPt(t *testing.T) {
 		}
 	}
 }
+
+func TestPDFWriterStreamsSameDocumentAsEncodePDF(t *testing.T) {
+	page1 := []byte{255, 0, 0, 255, 0, 255, 0, 255, 0, 0, 255, 255, 255, 255, 255, 255}
+	page2 := []byte{10, 20, 30, 255}
+	var buf bytes.Buffer
+	w, err := NewPDF(&buf, 100, 200.5)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := w.AddPage(2, 2, page1); err != nil {
+		t.Fatal(err)
+	}
+	if err := w.AddPage(1, 1, page2); err != nil {
+		t.Fatal(err)
+	}
+	if err := w.Close(); err != nil {
+		t.Fatal(err)
+	}
+	direct, err := EncodePDF([]Page{
+		{Width: 2, Height: 2, Pixels: page1, WidthPt: 100, HeightPt: 200.5},
+		{Width: 1, Height: 1, Pixels: page2, WidthPt: 100, HeightPt: 200.5},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !bytes.Equal(buf.Bytes(), direct) {
+		t.Fatal("streamed PDF differs from EncodePDF output")
+	}
+	pdf := parsePDF(t, buf.Bytes())
+	if len(pdf.objects) != 8 || !strings.Contains(pdf.objects[2], "/Count 2") {
+		t.Fatalf("streamed PDF objects = %d", len(pdf.objects))
+	}
+	if err := w.AddPage(1, 1, page2); err == nil {
+		t.Fatal("AddPage after Close succeeded")
+	}
+	if _, err := NewPDF(&buf, 0, 10); err == nil {
+		t.Fatal("NewPDF accepted zero page size")
+	}
+}
